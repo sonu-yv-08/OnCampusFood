@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>HostelBites — Campus Kitchen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Sticky Glass Header with Transparent PNG Logo -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="#" class="brand-logo-link" aria-label="HostelBites Home">
+        <img src="logo.png" alt="HostelBites Campus Kitchen" class="brand-logo-img" />
+      </a>
+
+      <nav id="nav-actions" class="nav-links">
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="container">
+    <!-- CUSTOMER VIEW -->
+    <section id="customer-view">
+      <!-- Rich Espresso Hero Card -->
+      <div class="hero-banner">
+        <div class="hero-copy">
+          <span class="live-pill">
+            <span class="pulse-dot"></span> Campus Kitchens Open • Free Floor Delivery
+          </span>
+          <h2>Late-night  like Snacks,drinks etc, <em>at your room door.</em></h2>
+          <p>Skip the walk to the night canteen. Order straight from verified campus kitchens and get hot delivery in ~10 minutes.</p>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <strong>~10 min</strong>
+            <span>Avg. Floor Drop</span>
+          </div>
+          <div class="metric-box">
+            <strong>₹0</strong>
+            <span>Delivery Fee</span>
+          </div>
+          <div class="metric-box">
+            <strong>2-Min Cancel</strong>
+            <span>Flexible Order</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Pills + Live Search -->
+      <div class="toolbar">
+        <div class="filter-pills">
+          <button type="button" class="pill active" onclick="filterFood('All', this)">All Cravings</button>
+          <button type="button" class="pill" onclick="filterFood('Snacks', this)">Chips & Snacks</button>
+          <button type="button" class="pill" onclick="filterFood('Biscuits', this)">Biscuits & Cookies</button>
+          <button type="button" class="pill" onclick="filterFood('Meals', this)">Meals & Bowls</button>
+          <button type="button" class="pill" onclick="filterFood('Beverages', this)">Coffee & Drinks</button>
+          <button type="button" class="pill" onclick="filterFood('Late Night', this)">Late Night</button>
+        </div>
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input type="text" id="food-search" placeholder="Search Kurkure, Lay's, biscuit, roll..." oninput="searchFood()" />
+        </div>
+      </div>
+
+      <div class="catalog-meta-bar">
+        <span id="catalog-count-label" class="muted">Showing campus products</span>
+      </div>
+
+      <!-- Storefront Grid + Sticky Cart -->
+      <div class="store-grid">
+        <div>
+          <div id="food-grid" class="food-grid"></div>
+          <div id="load-more-wrap" class="load-more-wrap hidden">
+            <button type="button" class="btn-outline" onclick="showMoreCatalog()">Show More Products</button>
+          </div>
+        </div>
+
+        <!-- Tactile Order Tray -->
+        <aside id="cart-section" class="cart-box">
+          <div class="cart-head">
+            <div>
+              <h3>Order Tray</h3>
+              <span class="muted" style="font-size:0.78rem;">Direct hostel room drop</span>
+            </div>
+            <span id="cart-count" class="count-chip">0 items</span>
+          </div>
+
+          <div id="cart-items" class="cart-items">
+            <div class="empty-tray">
+              <div class="empty-icon">🥡</div>
+              <p><strong>Tray is empty</strong></p>
+              <span class="muted">Tap "+ Add" on any available item to start your order.</span>
+            </div>
+          </div>
+
+          <div class="cart-footer">
+            <div class="bill-summary">
+              <div class="row">
+                <span>Hostel Floor Delivery</span>
+                <span class="free">FREE</span>
+              </div>
+              <div class="row total">
+                <span>Total Payable</span>
+                <span id="cart-total">₹0</span>
+              </div>
+            </div>
+
+            <input type="text" id="delivery-address" placeholder="Hostel Block & Room (e.g. Block A, 402)" />
+
+            <div class="pay-selector">
+              <label class="pay-option">
+                <input type="radio" name="payMode" value="UPI_QR" checked />
+                <span>UPI QR Scan</span>
+              </label>
+              <label class="pay-option">
+                <input type="radio" name="payMode" value="COD" />
+                <span>Cash on Delivery</span>
+              </label>
+            </div>
+
+            <button type="button" class="btn-primary full" onclick="initiateCheckout()">Place Order Now →</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Customer Order Tracking -->
+      <div id="customer-orders-section" class="panel hidden" style="margin-top:34px;">
+        <div class="panel-header-row">
+          <div>
+            <h3>Your Live Orders</h3>
+            <p class="muted">Cancel within 2 minutes if needed • Chat directly with the seller</p>
+          </div>
+          <button type="button" class="btn-outline" onclick="loadOrders()">Refresh Status</button>
+        </div>
+        <div id="customer-orders-list" class="order-list"></div>
+      </div>
+    </section>
+
+    <!-- SELLER DASHBOARD VIEW -->
+    <section id="seller-view" class="hidden">
+      <div class="dash-header">
+        <div>
+          <span class="brand-sub">Kitchen Partner Portal</span>
+          <h2>Seller Kitchen Dashboard</h2>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn-outline" onclick="loadOrders()">Refresh Orders</button>
+          <span id="seller-shop-badge" class="stat-pill"></span>
+        </div>
+      </div>
+
+      <div class="dash-split">
+        <div class="panel">
+          <h3>Publish Product / Dish</h3>
+          <p class="muted">Choose from top 15 campus favorites or select "Other" to add your own product.</p>
+
+          <form id="add-food-form" onsubmit="addFoodItem(event)">
+            <label for="food-preset" class="field-label">Select Product (Top 15 Campus Favorites)</label>
+            <select id="food-preset" onchange="handlePresetSelect()" required>
+              <option value="">-- Choose a Popular Product --</option>
+              <optgroup label="Top 15 Most-Ordered Items">
+                <option value="Kurkure Masala Munch (75g)|20|Snacks">1. Kurkure Masala Munch (75g) — ₹20</option>
+                <option value="Lay's India's Magic Masala (50g)|20|Snacks">2. Lay's India's Magic Masala (50g) — ₹20</option>
+                <option value="Lay's Classic Salted Chips (50g)|20|Snacks">3. Lay's Classic Salted Chips (50g) — ₹20</option>
+                <option value="Bingo! Mad Angles Achaari Masti|20|Snacks">4. Bingo! Mad Angles Achaari Masti — ₹20</option>
+                <option value="Cadbury Oreo Vanilla Creme Biscuits|30|Biscuits">5. Cadbury Oreo Vanilla Creme Biscuits — ₹30</option>
+                <option value="Parle-G Gold Biscuits Pack|20|Biscuits">6. Parle-G Gold Biscuits Pack — ₹20</option>
+                <option value="Sunfeast Dark Fantasy Choco Fills|40|Biscuits">7. Sunfeast Dark Fantasy Choco Fills — ₹40</option>
+                <option value="Maggi 2-Minute Masala Noodles|45|Late Night">8. Maggi 2-Minute Masala Noodles — ₹45</option>
+                <option value="Cheese Corn Maggi Bowl|65|Late Night">9. Cheese Corn Maggi Bowl — ₹65</option>
+                <option value="Double Egg Roll|75|Meals">10. Double Egg Roll — ₹75</option>
+                <option value="Paneer Tikka Roll|85|Meals">11. Paneer Tikka Roll — ₹85</option>
+                <option value="Iced Cold Coffee (300ml)|60|Beverages">12. Iced Cold Coffee (300ml) — ₹60</option>
+                <option value="Sting Energy Drink (250ml)|20|Beverages">13. Sting Energy Drink (250ml) — ₹20</option>
+                <option value="Cadbury Dairy Milk Silk|80|Snacks">14. Cadbury Dairy Milk Silk — ₹80</option>
+                <option value="Crispy Aloo Samosa (2 Pcs)|30|Snacks">15. Crispy Aloo Samosa (2 Pcs) — ₹30</option>
+              </optgroup>
+              <optgroup label="Custom Item">
+                <option value="OTHER">+ Other (Add Custom Product Name & Price)</option>
+              </optgroup>
+            </select>
+
+            <div id="custom-product-box" class="custom-product-box">
+              <input type="text" id="food-name" placeholder="Product / Dish Name" required />
+              <input type="number" id="food-price" min="1" placeholder="Price in ₹ (e.g. 50)" required />
+            </div>
+
+            <select id="food-category">
+              <option value="Snacks">Snacks & Chips</option>
+              <option value="Biscuits">Biscuits & Cookies</option>
+              <option value="Meals">Meals & Rolls</option>
+              <option value="Beverages">Coffee & Drinks</option>
+              <option value="Late Night">Late Night</option>
+            </select>
+
+            <label class="availability-toggle">
+              <input type="checkbox" id="food-available" checked />
+              <span>Mark as Available Now (Uncheck to list as Black & White / Unavailable)</span>
+            </label>
+
+            <div class="photo-upload-box">
+              <label for="food-file" class="file-picker-label">
+                <span class="file-picker-icon">📷</span>
+                <div>
+                  <strong id="file-picker-title">Choose Product Photo from Device</strong>
+                  <span class="muted" style="display:block; font-size:0.76rem;">JPG, PNG or WebP from Phone Gallery / Laptop</span>
+                </div>
+              </label>
+              <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
+
+              <div id="dish-preview-wrap" class="dish-preview-wrap hidden">
+                <img id="dish-preview-img" src="" alt="Product Preview" />
+                <button type="button" class="remove-photo-btn" onclick="clearDishPhoto()">✕ Remove</button>
+              </div>
+            </div>
+
+            <input type="url" id="food-image" placeholder="Or paste Photo URL (Optional)" oninput="handleDishUrlInput()" />
+            <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
+          </form>
+
+          <h3 style="margin-top:26px;">Your Listed Products</h3>
+          <p class="muted" style="font-size:0.8rem;">Toggle availability anytime — unavailable items turn black & white and cannot be ordered.</p>
+          <div id="seller-menu-list" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="panel">
+          <h3>Incoming Student Orders</h3>
+          <p class="muted">Accept or reject orders and chat directly with students.</p>
+          <div id="seller-orders-list" class="order-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ADMIN PANEL VIEW -->
+    <section id="admin-view" class="hidden">
+      <div class="dash-header">
+        <div>
+          <span class="brand-sub">Admin Settlement & Oversight</span>
+          <h2>Admin Panel</h2>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <span class="stat-pill" id="stat-online-pool">Online Payments in Admin Pool: ₹0</span>
+          <span class="stat-pill" id="stat-sellers">Sellers: 0</span>
+        </div>
+      </div>
+
+      <div class="dash-split">
+        <div class="panel">
+          <h3>Seller Approvals & Online Payment Settlement</h3>
+          <p class="muted">Approve sellers once. Online payments appear here to settle with sellers.</p>
+          <div id="admin-users-list" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="panel">
+          <h3>Order Chats & Online Payment Log</h3>
+          <p class="muted">Monitor customer-seller chats and online payment records.</p>
+          <div id="admin-orders-list" class="order-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- CENTERED DEVELOPER FOOTER -->
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-socials">
+        <a href="https://www.instagram.com/sonu.yv_08?knvt=NGhjOHhzcWtmdnM3" target="_blank" rel="noopener" class="social-icon" aria-label="Instagram" title="Instagram">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+          </svg>
+        </a>
+
+        <a href="https://www.facebook.com/share/1EtmhvkAkR/" target="_blank" rel="noopener" class="social-icon" aria-label="Facebook" title="Facebook">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
+          </svg>
+        </a>
+
+        <a href="https://www.linkedin.com/in/sonuyv08" target="_blank" rel="noopener" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"></path>
+            <rect x="2" y="9" width="4" height="12"></rect>
+            <circle cx="4" cy="4" r="2"></circle>
+          </svg>
+        </a>
+
+        <a href="mailto:hostelbites14@gmail.com" class="social-icon" aria-label="Email" title="Email Developer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+          </svg>
+        </a>
+      </div>
+
+      <div class="footer-divider"></div>
+
+      <div class="footer-bottom">
+        <span>Designed & Developed by <strong>Sonu Kumar</strong></span>
+        <span class="footer-dot">•</span>
+        <span>© 2026 HostelBites. All rights reserved.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MOBILE FLOATING TRAY BAR -->
+  <div id="mobile-cart-bar" class="mobile-cart-bar hidden" onclick="scrollToCart()">
+    <div>
+      <strong id="mobile-bar-count">0 items</strong>
+      <span> · <strong id="mobile-bar-total">₹0</strong> (Free Delivery)</span>
+    </div>
+    <span class="mobile-bar-cta">View Tray ↓</span>
+  </div>
+
+  <!-- AUTH MODAL (Login / Sign Up / Forgot Password) -->
+  <div id="auth-modal" class="modal hidden">
+    <div class="modal-card">
+      <button type="button" class="close-btn" onclick="closeModals()">✕</button>
+      <h3 id="auth-title">Welcome back</h3>
+      <p id="auth-subtitle" class="muted" style="margin-bottom:8px;">Sign in to order food to your hostel room.</p>
+      <form onsubmit="handleAuth(event)">
+        <div id="register-fields" class="hidden">
+          <input type="text" id="auth-name" placeholder="Full Name" />
+          <input type="tel" id="auth-phone" maxlength="10" placeholder="10-Digit Mobile Number (e.g. 9876543210)" />
+          <select id="auth-role" onchange="toggleRoleFields()">
+            <option value="customer">Student (Customer)</option>
+            <option value="seller">Canteen / Shop Owner (Seller)</option>
+          </select>
+          <div id="student-fields">
+            <input type="text" id="auth-tower" placeholder="Hostel Block / Tower (e.g. Block A)" />
+            <input type="text" id="auth-room" placeholder="Room Number (e.g. 305)" />
+          </div>
+          <div id="seller-fields" class="hidden">
+            <input type="text" id="auth-shop" placeholder="Canteen / Shop Name" />
+          </div>
+        </div>
+
+        <input type="email" id="auth-email" placeholder="Email Address" required />
+
+        <div id="otp-section" class="hidden">
+          <div class="otp-row">
+            <input type="text" id="auth-otp" maxlength="6" placeholder="6-Digit Email OTP" />
+            <button type="button" id="send-otp-btn" class="btn-dark" onclick="sendEmailOtp()">Send OTP</button>
+          </div>
+          <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
+        </div>
+
+        <input type="password" id="auth-password" placeholder="Password" required />
+
+        <div id="auth-switch-links" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:0.82rem;">
+          <button type="button" id="forgot-toggle-btn" class="btn-sm" style="background:transparent; border:none; color:var(--brand); padding:0; min-height:auto;" onclick="openAuthModal('forgot')">
+            Forgot Password?
+          </button>
+          <button type="button" id="back-login-btn" class="btn-sm hidden" style="background:transparent; border:none; color:var(--ink-secondary); padding:0; min-height:auto;" onclick="openAuthModal('login')">
+            ← Back to Login
+          </button>
+        </div>
+
+        <button type="submit" id="auth-submit-btn" class="btn-primary full">Continue</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- DYNAMIC UPI QR + UTR VERIFICATION MODAL -->
+  <div id="upi-modal" class="modal hidden">
+    <div class="modal-card center">
+      <button type="button" class="close-btn" onclick="closeModals()">✕</button>
+      <h3>Scan & Pay via UPI</h3>
+      <p class="muted">Online payment will be recorded in Admin account for seller payout.</p>
+      <img id="upi-qr-img" src="" alt="Dynamic UPI QR" class="qr-box" />
+      <p style="font-size:1.15rem; margin-bottom:2px;">
+        Payable: <strong id="upi-pay-amount" style="color:var(--forest);">₹0</strong>
+      </p>
+      <p class="muted" style="font-size:0.82rem;">UPI ID: <strong id="upi-merchant-id"></strong></p>
+      <a id="upi-deep-link" href="#" class="btn-outline" style="display:inline-block; margin-top:12px; text-decoration:none; font-size:0.85rem;">
+        Open UPI App on Phone
+      </a>
+      <div style="margin-top:16px; text-align:left;">
+        <label for="upi-utr-input" class="muted" style="font-size:0.8rem; font-weight:700;">12-Digit UPI Reference / UTR Number:</label>
+        <input type="text" id="upi-utr-input" maxlength="12" inputmode="numeric" autocomplete="off" placeholder="e.g. 434512987654" />
+      </div>
+      <button type="button" class="btn-primary full" onclick="confirmUtrOrder()">Verify Payment & Place Order</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
