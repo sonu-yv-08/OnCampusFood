@@ -1,7 +1,6 @@
 import {
-  sendPhoneOtp,
-  confirmPhoneOtpAndGetToken,
-  sendOptionalEmailVerification
+  sendFirebaseEmailLink,
+  checkFirebaseEmailVerified
 } from './phoneAuth.js';
 
 const isLocalHost =
@@ -222,7 +221,6 @@ let pendingTotal = 0;
 let uploadedDishDataUrl = '';
 let visibleLimit = 36;
 let latestOrdersCache = [];
-let optionalEmailLinkSent = false;
 
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
@@ -445,7 +443,6 @@ function updateMobileBar() {
 
 function openAuthModal(mode) {
   authMode = mode;
-  optionalEmailLinkSent = false;
   document.getElementById('auth-modal').classList.remove('hidden');
 
   const isLogin = mode === 'login';
@@ -461,7 +458,7 @@ function openAuthModal(mode) {
   document.getElementById('auth-subtitle').innerText = isLogin
     ? 'Sign in with your email and password.'
     : isRegister
-      ? 'Verify your mobile via SMS OTP. Email verification link is optional.'
+      ? 'Enter your details and verify via Firebase email link.'
       : 'Enter your registered email and new password.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
@@ -472,15 +469,9 @@ function openAuthModal(mode) {
   document.getElementById('auth-submit-btn').innerText = isLogin
     ? 'Continue'
     : isRegister
-      ? 'Verify SMS OTP & Create Account'
+      ? 'Create Account'
       : 'Update Password';
-
   document.getElementById('otp-hint').innerText = '';
-  const optStatus = document.getElementById('optional-email-status');
-  if (optStatus) {
-    optStatus.innerText = 'Optional • Not required to register';
-    optStatus.style.color = 'var(--ink-secondary)';
-  }
 }
 
 function toggleRoleFields() {
@@ -494,10 +485,15 @@ function closeModals() {
   document.getElementById('upi-modal').classList.add('hidden');
 }
 
-async function sendSmsOtp() {
-  const phone = document.getElementById('auth-phone').value.trim();
-  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
-    return alert('Please enter a valid 10-digit Indian mobile number (starting with 6-9) first!');
+async function sendEmailVerificationLink() {
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+
+  if (!email.includes('@')) {
+    return alert('Please enter a valid Email address first!');
+  }
+  if (password.length < 6) {
+    return alert('Please enter a Password (min 6 characters) first!');
   }
 
   const btn = document.getElementById('send-otp-btn');
@@ -506,34 +502,15 @@ async function sendSmsOtp() {
   btn.innerText = 'Sending...';
 
   try {
-    await sendPhoneOtp(phone);
-    hint.innerText = `SMS OTP sent to +91${phone}. Enter the 6-digit code below.`;
+    await sendFirebaseEmailLink(email, password);
+    hint.innerText = `Verification link sent to ${email}. Check inbox/spam and click the link.`;
     hint.style.color = 'var(--forest)';
-    btn.innerText = 'Resend OTP';
+    btn.innerText = 'Resend Link';
   } catch (err) {
-    hint.innerText = err.message || 'Could not send SMS OTP.';
+    hint.innerText = err.message || 'Could not send verification link.';
     hint.style.color = 'var(--crimson)';
-    btn.innerText = 'Send SMS OTP';
-    alert('SMS OTP Error: ' + (err.message || 'Could not send OTP.'));
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-async function sendOptionalEmailLink() {
-  const optStatus = document.getElementById('optional-email-status');
-  const btn = document.getElementById('optional-email-link-btn');
-  if (!optStatus || !btn) return;
-
-  btn.disabled = true;
-  try {
-    await sendOptionalEmailVerification();
-    optionalEmailLinkSent = true;
-    optStatus.innerText = 'Verification link sent! (Optional — you can register anytime)';
-    optStatus.style.color = 'var(--forest)';
-  } catch (err) {
-    optStatus.innerText = err.message || 'Optional link skipped (not required)';
-    optStatus.style.color = 'var(--ink-secondary)';
+    btn.innerText = 'Send Verification Link';
+    alert('Email Link Error: ' + (err.message || 'Could not send link.'));
   } finally {
     btn.disabled = false;
   }
@@ -556,7 +533,7 @@ async function handleAuth(e) {
       });
       const { ok, data } = await parseJsonSafe(res);
       if (!ok) return alert(data.message || 'Could not reset password.');
-      alert(data.message || 'Password updated! Please login with your new password.');
+      alert(data.message || 'Password updated! Please login.');
       document.getElementById('auth-password').value = '';
       openAuthModal('login');
       return;
@@ -575,6 +552,16 @@ async function handleAuth(e) {
       const { ok, data } = await parseJsonSafe(res);
       if (!ok) return alert(data.message || 'Login failed.');
 
+      const statusCheck = await checkFirebaseEmailVerified(email, password);
+      if (statusCheck.emailVerified && !data.user.isEmailVerified) {
+        data.user.isEmailVerified = true;
+        fetch(`${API_URL}/auth/sync-email-verified`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        }).catch(() => {});
+      }
+
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
@@ -587,10 +574,8 @@ async function handleAuth(e) {
     }
   }
 
-  // Register flow: Mandatory Firebase Phone SMS OTP + Optional Email Link status
   const name = document.getElementById('auth-name').value.trim();
   const phone = document.getElementById('auth-phone').value.trim();
-  const otp = document.getElementById('auth-otp').value.trim();
   const role = document.getElementById('auth-role').value;
   const hostelTower = document.getElementById('auth-tower').value.trim();
   const roomNumber = document.getElementById('auth-room').value.trim();
@@ -600,9 +585,6 @@ async function handleAuth(e) {
   if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
-  if (!/^\d{6}$/.test(otp)) {
-    return alert('Please enter the 6-digit SMS OTP!');
-  }
   if (password.length < 6) {
     return alert('Password must be at least 6 characters!');
   }
@@ -611,15 +593,15 @@ async function handleAuth(e) {
   submitBtn.disabled = true;
 
   try {
-    const verified = await confirmPhoneOtpAndGetToken(otp);
+    const fbCheck = await checkFirebaseEmailVerified(email, password);
 
     const payload = {
       name,
       email,
       password,
       phone,
-      firebaseIdToken: verified.idToken,
-      isEmailVerified: Boolean(verified.isEmailVerified || optionalEmailLinkSent),
+      firebaseUid: fbCheck.uid || '',
+      isEmailVerified: Boolean(fbCheck.emailVerified),
       role,
       hostelTower,
       roomNumber,
@@ -635,11 +617,10 @@ async function handleAuth(e) {
 
     if (!ok) return alert(data.message || 'Registration failed.');
 
-    alert(data.message || 'Phone verified & registration successful!');
-    document.getElementById('auth-otp').value = '';
+    alert(data.message || 'Registration successful!');
     openAuthModal('login');
   } catch (err) {
-    alert('Registration Error: ' + (err.message || 'OTP verification failed.'));
+    alert('Registration Error: ' + (err.message || 'Could not complete registration.'));
   } finally {
     submitBtn.disabled = false;
   }
@@ -1480,8 +1461,7 @@ Object.assign(window, {
   openAuthModal,
   toggleRoleFields,
   closeModals,
-  sendSmsOtp,
-  sendOptionalEmailLink,
+  sendEmailVerificationLink,
   handleAuth,
   logout,
   filterFood,
