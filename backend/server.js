@@ -18,6 +18,11 @@ app.use(express.urlencoded({ limit: '10mb', extended: true }));
 // Frontend folder ko direct serve karega
 app.use(express.static(path.join(__dirname, '../frontend')));
 
+// Logo route taaki /logo.png direct serve ho sake
+app.get('/logo.png', (req, res) => {
+  res.sendFile(path.join(__dirname, '../frontend/logo.png'));
+});
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/food', foodRoutes);
