@@ -2,7 +2,8 @@ import {
   sendFirebaseEmailLink,
   checkFirebaseEmailVerified,
   sendFirebasePasswordResetLink,
-  verifyFirebasePasswordLogin
+  verifyFirebasePasswordLogin,
+  signInWithGooglePopup
 } from './phoneAuth.js';
 
 const isLocalHost =
@@ -549,6 +550,7 @@ function openAuthModal(mode) {
 
   const passInput = document.getElementById('auth-password');
   const submitBtn = document.getElementById('auth-submit-btn');
+  const googleWrap = document.getElementById('google-auth-wrap');
 
   document.getElementById('auth-title').innerText = isLogin
     ? 'Welcome back'
@@ -557,15 +559,15 @@ function openAuthModal(mode) {
       : 'Reset your password';
 
   document.getElementById('auth-subtitle').innerText = isLogin
-    ? 'Sign in with your email and password.'
+    ? 'Sign in with your email and password or Google.'
     : isRegister
-      ? 'First verify your email via link, then Create Account will unlock.'
+      ? 'First verify your email via link, then Create Account will unlock (or use Google).'
       : 'Enter your registered email to receive a password reset link.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
   document.getElementById('otp-section').classList.toggle('hidden', !isRegister);
+  if (googleWrap) googleWrap.classList.toggle('hidden', isForgot);
 
-  // Hide password field in Forgot Password mode (reset happens via email link)
   passInput.classList.toggle('hidden', isForgot);
   passInput.required = !isForgot;
   if (isForgot) passInput.value = '';
@@ -594,6 +596,59 @@ function closeModals() {
   stopVerifyPolling();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
+}
+
+async function handleGoogleSignIn() {
+  const gBtn = document.getElementById('google-signin-btn');
+  const origHtml = gBtn ? gBtn.innerHTML : '';
+  if (gBtn) {
+    gBtn.disabled = true;
+    gBtn.innerHTML = '<span>Signing in with Google...</span>';
+  }
+
+  try {
+    const googleUser = await signInWithGooglePopup();
+    if (!googleUser.email) {
+      throw new Error('Google account email is not available.');
+    }
+
+    const isReg = authMode === 'register';
+    const payload = {
+      name: isReg ? (document.getElementById('auth-name')?.value.trim() || googleUser.name) : googleUser.name,
+      email: googleUser.email,
+      firebaseUid: googleUser.uid,
+      role: isReg ? (document.getElementById('auth-role')?.value || 'customer') : 'customer',
+      phone: isReg ? (document.getElementById('auth-phone')?.value.trim() || '') : '',
+      hostelTower: isReg ? (document.getElementById('auth-tower')?.value.trim() || '') : '',
+      roomNumber: isReg ? (document.getElementById('auth-room')?.value.trim() || '') : '',
+      shopName: isReg ? (document.getElementById('auth-shop')?.value.trim() || '') : ''
+    };
+
+    const res = await fetch(`${API_URL}/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const { ok, data } = await parseJsonSafe(res);
+    if (!ok) {
+      return alert(data.message || 'Google sign-in failed.');
+    }
+
+    localStorage.setItem('hb_user', JSON.stringify(data.user));
+    localStorage.setItem('hb_token', data.token);
+    currentUser = data.user;
+    closeModals();
+    updateUIByRole();
+    fetchFood();
+  } catch (err) {
+    if (err?.code === 'auth/popup-closed-by-user') return;
+    alert('Google Sign-In Error: ' + (err.message || 'Could not sign in with Google.'));
+  } finally {
+    if (gBtn) {
+      gBtn.disabled = false;
+      gBtn.innerHTML = origHtml;
+    }
+  }
 }
 
 async function sendEmailVerificationLink() {
@@ -1633,6 +1688,7 @@ Object.assign(window, {
   openAuthModal,
   toggleRoleFields,
   closeModals,
+  handleGoogleSignIn,
   sendEmailVerificationLink,
   verifyEmailClickStatus,
   handleAuth,

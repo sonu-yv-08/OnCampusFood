@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { db } = require('../firebase');
@@ -94,6 +95,7 @@ router.post('/register', async (req, res) => {
       password: hashedPassword,
       phone: phoneInfo.cleanPhone,
       firebaseUid: firebaseUid || '',
+      authProvider: 'email',
       isEmailVerified: true,
       role: userRole,
       hostelTower: hostelTower || '',
@@ -113,6 +115,92 @@ router.post('/register', async (req, res) => {
   } catch (err) {
     console.error('❌ Register Error:', err.message);
     res.status(500).json({ message: err.message || 'Registration failed!' });
+  }
+});
+
+// Sign in / Link with Google account using the same Firestore users collection
+router.post('/google', async (req, res) => {
+  try {
+    const { name, email, firebaseUid, role, phone, hostelTower, roomNumber, shopName } = req.body;
+    const cleanEmail = validateEmail(email);
+
+    if (!cleanEmail) {
+      return res.status(400).json({ message: 'Valid Google email is required!' });
+    }
+
+    const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
+    let docId = '';
+    let userData = null;
+
+    if (!snapshot.empty) {
+      const doc = snapshot.docs[0];
+      docId = doc.id;
+      const existing = doc.data();
+
+      const updates = {
+        isEmailVerified: true
+      };
+      if (firebaseUid && !existing.firebaseUid) updates.firebaseUid = firebaseUid;
+      if (!existing.authProvider) updates.authProvider = 'google';
+      if (name && !existing.name) updates.name = String(name).trim();
+
+      await doc.ref.update(updates);
+      userData = { ...existing, ...updates };
+    } else {
+      const userRole = role === 'seller' ? 'seller' : 'customer';
+      const phoneInfo = normalizeIndianPhone(phone);
+      const cleanPhone = (phoneInfo.valid && !/^(\d)\1{9}$/.test(phoneInfo.cleanPhone))
+        ? phoneInfo.cleanPhone
+        : '';
+
+      const randomSecret = crypto.randomBytes(24).toString('hex');
+      const hashedPassword = await bcrypt.hash(randomSecret, 10);
+
+      const newGoogleUser = {
+        name: String(name || cleanEmail.split('@')[0]).trim(),
+        email: cleanEmail,
+        password: hashedPassword,
+        phone: cleanPhone,
+        firebaseUid: firebaseUid || '',
+        authProvider: 'google',
+        isEmailVerified: true,
+        role: userRole,
+        hostelTower: hostelTower || '',
+        roomNumber: roomNumber || '',
+        shopName: userRole === 'seller' ? (shopName || '') : '',
+        isApproved: userRole === 'seller' ? false : true,
+        createdAt: Date.now()
+      };
+
+      const createdRef = await usersCol.add(newGoogleUser);
+      docId = createdRef.id;
+      userData = newGoogleUser;
+    }
+
+    if (userData.role === 'seller' && !userData.isApproved) {
+      return res.status(403).json({
+        message: 'Google account linked! Your Seller account is waiting for Admin approval.'
+      });
+    }
+
+    const token = jwt.sign({ id: docId, role: userData.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    res.json({
+      token,
+      user: {
+        id: docId,
+        name: userData.name,
+        email: userData.email,
+        phone: userData.phone || '',
+        isEmailVerified: true,
+        role: userData.role,
+        hostelTower: userData.hostelTower || '',
+        roomNumber: userData.roomNumber || '',
+        shopName: userData.shopName || ''
+      }
+    });
+  } catch (err) {
+    console.error('❌ Google Auth Error:', err.message);
+    res.status(500).json({ message: err.message || 'Google sign-in failed!' });
   }
 });
 

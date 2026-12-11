@@ -4,7 +4,9 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  GoogleAuthProvider,
+  signInWithPopup
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
 const isLocalHost =
@@ -32,7 +34,7 @@ async function getFirebaseAuth() {
   return authInstance;
 }
 
-// Existing working email verification link sender (untouched core logic)
+// Existing working email verification link sender
 export async function sendFirebaseEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
@@ -127,4 +129,21 @@ export async function verifyFirebasePasswordLogin(email, password) {
   } catch {
     return { verified: false, uid: '', emailVerified: false };
   }
+}
+
+// Sign in / Sign up with Google Popup
+export async function signInWithGooglePopup() {
+  const auth = await getFirebaseAuth();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const result = await signInWithPopup(auth, provider);
+  const user = result.user;
+
+  return {
+    uid: user.uid,
+    name: user.displayName || '',
+    email: (user.email || '').trim().toLowerCase(),
+    emailVerified: true
+  };
 }
