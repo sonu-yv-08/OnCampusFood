@@ -1,7 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const admin = require('firebase-admin');
 const { db } = require('../firebase');
 
 const router = express.Router();
@@ -10,11 +9,10 @@ const usersCol = db.collection('users');
 function normalizeIndianPhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
-    return { cleanPhone: digits, e164: `+91${digits}`, valid: true };
+    return { cleanPhone: digits, valid: true };
   }
   if (digits.length === 12 && digits.startsWith('91') && /^[6-9]\d{9}$/.test(digits.slice(2))) {
-    const cleanPhone = digits.slice(2);
-    return { cleanPhone, e164: `+${digits}`, valid: true };
+    return { cleanPhone: digits.slice(2), valid: true };
   }
   return { valid: false };
 }
@@ -25,7 +23,7 @@ function validateEmail(email) {
   return emailRegex.test(cleanEmail) ? cleanEmail : null;
 }
 
-// Register user after Firebase Phone OTP verification (Email verification link is optional)
+// Register user (Email verification link flow)
 router.post('/register', async (req, res) => {
   try {
     const {
@@ -33,8 +31,8 @@ router.post('/register', async (req, res) => {
       email,
       password,
       phone,
-      firebaseIdToken,
       isEmailVerified,
+      firebaseUid,
       role,
       hostelTower,
       roomNumber,
@@ -58,25 +56,11 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 6 characters!' });
     }
 
-    if (!firebaseIdToken) {
-      return res.status(400).json({ message: 'Please verify your mobile OTP first!' });
-    }
-
-    // Verify Firebase Phone ID Token using Firebase Admin SDK
-    const decodedToken = await admin.auth().verifyIdToken(String(firebaseIdToken));
-    if (decodedToken.phone_number !== phoneInfo.e164) {
-      return res.status(400).json({
-        message: 'Verified phone number does not match the entered mobile number!'
-      });
-    }
-
-    // Block duplicate email
     const existingEmail = await usersCol.where('email', '==', cleanEmail).limit(1).get();
     if (!existingEmail.empty) {
       return res.status(400).json({ message: 'This Email is already registered!' });
     }
 
-    // Block duplicate phone number
     const existingPhone = await usersCol.where('phone', '==', phoneInfo.cleanPhone).limit(1).get();
     if (!existingPhone.empty) {
       return res.status(400).json({ message: 'This Mobile Number is already registered with another account!' });
@@ -94,9 +78,8 @@ router.post('/register', async (req, res) => {
       email: cleanEmail,
       password: hashedPassword,
       phone: phoneInfo.cleanPhone,
-      firebaseUid: decodedToken.uid,
-      isPhoneVerified: true,
-      isEmailVerified: Boolean(isEmailVerified), // Optional: false by default, true if user clicked Firebase email link
+      firebaseUid: firebaseUid || '',
+      isEmailVerified: Boolean(isEmailVerified),
       role: userRole,
       hostelTower: hostelTower || '',
       roomNumber: roomNumber || '',
@@ -109,16 +92,16 @@ router.post('/register', async (req, res) => {
 
     res.status(201).json({
       message: userRole === 'seller'
-        ? 'Phone Verified & Registered! Ask Admin to approve your shop before login.'
-        : 'Phone Verified & Registration Successful! Please login.'
+        ? 'Registered! Ask Admin to approve your shop before login.'
+        : 'Registration Successful! Please login.'
     });
   } catch (err) {
     console.error('❌ Register Error:', err.message);
-    res.status(400).json({ message: err.message || 'OTP token verification failed!' });
+    res.status(500).json({ message: err.message || 'Registration failed!' });
   }
 });
 
-// Optional endpoint: Sync email verification status anytime (does not block login/orders)
+// Sync email verification status after user clicks Firebase link
 router.post('/sync-email-verified', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
@@ -138,7 +121,33 @@ router.post('/sync-email-verified', async (req, res) => {
   }
 });
 
-// Login (Never blocked by optional isEmailVerified)
+// Forgot password reset
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const cleanEmail = validateEmail(req.body.email);
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!cleanEmail) {
+      return res.status(400).json({ message: 'Please enter a valid Email Address!' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters!' });
+    }
+
+    const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
+    if (snapshot.empty) {
+      return res.status(404).json({ message: 'No account found with this email!' });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await snapshot.docs[0].ref.update({ password: hashedPassword });
+    res.json({ message: 'Password updated successfully! Please login.' });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not reset password.' });
+  }
+});
+
+// Login
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -169,7 +178,6 @@ router.post('/login', async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
-        isPhoneVerified: Boolean(user.isPhoneVerified),
         isEmailVerified: Boolean(user.isEmailVerified),
         role: user.role,
         hostelTower: user.hostelTower,

@@ -1,67 +1,76 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import {
   getAuth,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   sendEmailVerification
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "AIzaSyCDmT0d4JRMzAb5Bo_uiwCwuviqZSvTL84",
-  authDomain: "hostel-food-delivery-2c45b.firebaseapp.com",
-  projectId: "hostel-food-delivery-2c45b",
+  apiKey: 'YOUR_FIREBASE_WEB_API_KEY',
+  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
+  projectId: 'YOUR_PROJECT_ID'
 };
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-let confirmationResult = null;
+export async function sendFirebaseEmailLink(email, password) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const pass = String(password || '');
 
-function ensureRecaptcha() {
-  if (!window.recaptchaVerifier) {
-    window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-      size: 'invisible'
-    });
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid Email Address first!');
   }
-  return window.recaptchaVerifier;
-}
-
-export async function sendPhoneOtp(tenDigitPhone) {
-  const cleanPhone = String(tenDigitPhone || '').replace(/\D/g, '');
-  if (!/^[6-9]\d{9}$/.test(cleanPhone) || /^(\d)\1{9}$/.test(cleanPhone)) {
-    throw new Error('Enter a valid 10-digit Indian mobile number (starting with 6-9)!');
+  if (pass.length < 6) {
+    throw new Error('Password must be at least 6 characters to send verification link!');
   }
 
-  const appVerifier = ensureRecaptcha();
-  confirmationResult = await signInWithPhoneNumber(auth, `+91${cleanPhone}`, appVerifier);
-  return true;
-}
-
-export async function confirmPhoneOtpAndGetToken(otpCode) {
-  if (!confirmationResult) {
-    throw new Error('Please click Send OTP first!');
-  }
-  const cleanOtp = String(otpCode || '').trim();
-  if (!/^\d{6}$/.test(cleanOtp)) {
-    throw new Error('Enter a valid 6-digit OTP!');
+  let userCredential;
+  try {
+    userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
+  } catch (err) {
+    if (err.code === 'auth/email-already-in-use') {
+      userCredential = await signInWithEmailAndPassword(auth, cleanEmail, pass);
+    } else {
+      throw err;
+    }
   }
 
-  const credential = await confirmationResult.confirm(cleanOtp);
-  const idToken = await credential.user.getIdToken();
+  await sendEmailVerification(userCredential.user);
   return {
-    user: credential.user,
-    idToken,
-    isEmailVerified: Boolean(credential.user.emailVerified)
+    uid: userCredential.user.uid,
+    emailVerified: Boolean(userCredential.user.emailVerified)
   };
 }
 
-// Optional: Sends Firebase email verification link without blocking registration/login
-export async function sendOptionalEmailVerification() {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Pehle mobile OTP verify karein, uske baad optional email verification link bhej sakte hain.');
+export async function checkFirebaseEmailVerified(email, password) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const pass = String(password || '');
+
+  if (auth.currentUser && auth.currentUser.email?.toLowerCase() === cleanEmail) {
+    await auth.currentUser.reload();
+    return {
+      uid: auth.currentUser.uid,
+      emailVerified: Boolean(auth.currentUser.emailVerified)
+    };
   }
-  await sendEmailVerification(currentUser);
-  return true;
+
+  if (pass.length >= 6) {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
+      await cred.user.reload();
+      return {
+        uid: cred.user.uid,
+        emailVerified: Boolean(cred.user.emailVerified)
+      };
+    } catch {
+      // Ignore if not yet created in Firebase Auth
+    }
+  }
+
+  return {
+    uid: auth.currentUser?.uid || '',
+    emailVerified: Boolean(auth.currentUser?.emailVerified)
+  };
 }

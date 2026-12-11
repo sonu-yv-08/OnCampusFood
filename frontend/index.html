@@ -354,7 +354,7 @@
     <span class="mobile-bar-cta">View Tray ↓</span>
   </div>
 
-  <!-- AUTH MODAL (Login / Sign Up with Mandatory SMS OTP + Optional Email Link) -->
+  <!-- AUTH MODAL (Login / Sign Up with Firebase Email Verification Link) -->
   <div id="auth-modal" class="modal hidden">
     <div class="modal-card">
       <button type="button" class="close-btn" onclick="closeModals()">✕</button>
@@ -379,26 +379,17 @@
 
         <input type="email" id="auth-email" placeholder="Email Address" required />
 
-        <!-- Mandatory Firebase SMS OTP + Optional Firebase Email Verification Link -->
+        <!-- Firebase Email Verification Link -->
         <div id="otp-section" class="hidden">
           <div class="otp-row">
-            <input type="text" id="auth-otp" maxlength="6" inputmode="numeric" placeholder="6-Digit SMS OTP" />
-            <button type="button" id="send-otp-btn" class="btn-dark" onclick="sendSmsOtp()">Send SMS OTP</button>
-          </div>
-
-          <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="optional-email-link-btn" class="btn-outline btn-sm" onclick="sendOptionalEmailLink()">
-              Send Email Link (Optional)
+            <button type="button" id="send-otp-btn" class="btn-dark full" onclick="sendEmailVerificationLink()">
+              Send Verification Link
             </button>
-            <span id="optional-email-status" class="muted" style="font-size:0.75rem;">Optional • Not required to register</span>
           </div>
-
           <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
         </div>
 
         <input type="password" id="auth-password" placeholder="Password" required />
-
-        <div id="recaptcha-container" style="margin-top:8px;"></div>
 
         <div id="auth-switch-links" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:0.82rem;">
           <button type="button" id="forgot-toggle-btn" class="btn-sm" style="background:transparent; border:none; color:var(--brand); padding:0; min-height:auto;" onclick="openAuthModal('forgot')">
