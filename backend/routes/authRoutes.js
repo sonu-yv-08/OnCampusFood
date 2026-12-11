@@ -32,7 +32,7 @@ router.get('/firebase-config', (req, res) => {
   });
 });
 
-// Register user (Email verification link flow)
+// Register user (requires verified email)
 router.post('/register', async (req, res) => {
   try {
     const {
@@ -52,6 +52,12 @@ router.post('/register', async (req, res) => {
     const cleanEmail = validateEmail(email);
     if (!cleanEmail) {
       return res.status(400).json({ message: 'Please enter a valid Email Address!' });
+    }
+
+    if (!isEmailVerified) {
+      return res.status(400).json({
+        message: 'Please verify your email via the verification link before creating your account!'
+      });
     }
 
     const phoneInfo = normalizeIndianPhone(phone);
@@ -88,7 +94,7 @@ router.post('/register', async (req, res) => {
       password: hashedPassword,
       phone: phoneInfo.cleanPhone,
       firebaseUid: firebaseUid || '',
-      isEmailVerified: Boolean(isEmailVerified),
+      isEmailVerified: true,
       role: userRole,
       hostelTower: hostelTower || '',
       roomNumber: roomNumber || '',
@@ -101,8 +107,8 @@ router.post('/register', async (req, res) => {
 
     res.status(201).json({
       message: userRole === 'seller'
-        ? 'Registered! Ask Admin to approve your shop before login.'
-        : 'Registration Successful! Please login.'
+        ? 'Email Verified & Registered! Ask Admin to approve your shop before login.'
+        : 'Email Verified & Registration Successful! Please login.'
     });
   } catch (err) {
     console.error('❌ Register Error:', err.message);
@@ -110,7 +116,7 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// Sync email verification status after user clicks Firebase link
+// Sync email verification status
 router.post('/sync-email-verified', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
@@ -130,36 +136,10 @@ router.post('/sync-email-verified', async (req, res) => {
   }
 });
 
-// Forgot password reset
-router.post('/forgot-password', async (req, res) => {
-  try {
-    const cleanEmail = validateEmail(req.body.email);
-    const newPassword = String(req.body.newPassword || '');
-
-    if (!cleanEmail) {
-      return res.status(400).json({ message: 'Please enter a valid Email Address!' });
-    }
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: 'New password must be at least 6 characters!' });
-    }
-
-    const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
-    if (snapshot.empty) {
-      return res.status(404).json({ message: 'No account found with this email!' });
-    }
-
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await snapshot.docs[0].ref.update({ password: hashedPassword });
-    res.json({ message: 'Password updated successfully! Please login.' });
-  } catch (err) {
-    res.status(500).json({ message: err.message || 'Could not reset password.' });
-  }
-});
-
-// Login
+// Login (also syncs password if user reset it via Firebase email reset link)
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, firebasePasswordVerified } = req.body;
     const cleanEmail = String(email || '').trim().toLowerCase();
 
     const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
@@ -170,7 +150,14 @@ router.post('/login', async (req, res) => {
     const doc = snapshot.docs[0];
     const user = doc.data();
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    let isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch && firebasePasswordVerified && String(password || '').length >= 6) {
+      const updatedHash = await bcrypt.hash(String(password), 10);
+      await doc.ref.update({ password: updatedHash, isEmailVerified: true });
+      isMatch = true;
+    }
+
     if (!isMatch) {
       return res.status(400).json({ message: 'Invalid email or password' });
     }

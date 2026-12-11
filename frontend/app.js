@@ -1,6 +1,8 @@
 import {
   sendFirebaseEmailLink,
-  checkFirebaseEmailVerified
+  checkFirebaseEmailVerified,
+  sendFirebasePasswordResetLink,
+  verifyFirebasePasswordLogin
 } from './phoneAuth.js';
 
 const isLocalHost =
@@ -222,6 +224,12 @@ let uploadedDishDataUrl = '';
 let visibleLimit = 36;
 let latestOrdersCache = [];
 
+// Email verification state for Sign Up gate
+let isSignupEmailVerified = false;
+let verifiedSignupUid = '';
+let verifiedSignupEmail = '';
+let verifyPollTimer = null;
+
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
 let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
@@ -359,6 +367,30 @@ function initApp() {
   updateUIByRole();
   fetchFood();
 
+  const emailEl = document.getElementById('auth-email');
+  if (emailEl) {
+    emailEl.addEventListener('input', () => {
+      if (authMode === 'register' && isSignupEmailVerified) {
+        const currentTyped = emailEl.value.trim().toLowerCase();
+        if (currentTyped !== verifiedSignupEmail) {
+          resetSignupVerificationState();
+        }
+      }
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && authMode === 'register' && !isSignupEmailVerified) {
+      verifyEmailClickStatus(true);
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    if (authMode === 'register' && !isSignupEmailVerified) {
+      verifyEmailClickStatus(true);
+    }
+  });
+
   setInterval(() => {
     updateLiveCancelCountdowns();
   }, 1000);
@@ -441,13 +473,82 @@ function updateMobileBar() {
   }
 }
 
+function stopVerifyPolling() {
+  if (verifyPollTimer) {
+    clearInterval(verifyPollTimer);
+    verifyPollTimer = null;
+  }
+}
+
+function startVerifyPolling() {
+  stopVerifyPolling();
+  verifyPollTimer = setInterval(() => {
+    if (authMode !== 'register' || isSignupEmailVerified) {
+      stopVerifyPolling();
+      return;
+    }
+    verifyEmailClickStatus(true);
+  }, 4000);
+}
+
+function resetSignupVerificationState() {
+  isSignupEmailVerified = false;
+  verifiedSignupUid = '';
+  verifiedSignupEmail = '';
+
+  const submitBtn = document.getElementById('auth-submit-btn');
+  const badge = document.getElementById('verify-status-badge');
+  if (authMode === 'register' && submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.style.opacity = '0.55';
+    submitBtn.style.cursor = 'not-allowed';
+    submitBtn.innerText = 'Verify Email First to Create Account';
+  }
+  if (badge) {
+    badge.innerText = 'Status: Not Verified — Click "Send Verification Link", then click the link in your email.';
+    badge.style.background = 'rgba(0,0,0,0.05)';
+    badge.style.color = 'var(--ink-secondary)';
+  }
+}
+
+function setSignupVerifiedConfirmed(uid, email) {
+  isSignupEmailVerified = true;
+  verifiedSignupUid = uid || '';
+  verifiedSignupEmail = String(email || '').trim().toLowerCase();
+  stopVerifyPolling();
+
+  const submitBtn = document.getElementById('auth-submit-btn');
+  const badge = document.getElementById('verify-status-badge');
+  const hint = document.getElementById('otp-hint');
+
+  if (badge) {
+    badge.innerText = `✓ Verified (${verifiedSignupEmail}) — You can now click Create Account.`;
+    badge.style.background = 'var(--forest-tint, #e8f5e9)';
+    badge.style.color = 'var(--forest, #1b5e20)';
+  }
+  if (hint) {
+    hint.innerText = 'Email verification confirmed!';
+    hint.style.color = 'var(--forest)';
+  }
+  if (authMode === 'register' && submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.style.opacity = '1';
+    submitBtn.style.cursor = 'pointer';
+    submitBtn.innerText = 'Create Account';
+  }
+}
+
 function openAuthModal(mode) {
   authMode = mode;
+  stopVerifyPolling();
   document.getElementById('auth-modal').classList.remove('hidden');
 
   const isLogin = mode === 'login';
   const isRegister = mode === 'register';
   const isForgot = mode === 'forgot';
+
+  const passInput = document.getElementById('auth-password');
+  const submitBtn = document.getElementById('auth-submit-btn');
 
   document.getElementById('auth-title').innerText = isLogin
     ? 'Welcome back'
@@ -458,20 +559,29 @@ function openAuthModal(mode) {
   document.getElementById('auth-subtitle').innerText = isLogin
     ? 'Sign in with your email and password.'
     : isRegister
-      ? 'Enter your details and verify via Firebase email link.'
-      : 'Enter your registered email and new password.';
+      ? 'First verify your email via link, then Create Account will unlock.'
+      : 'Enter your registered email to receive a password reset link.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
   document.getElementById('otp-section').classList.toggle('hidden', !isRegister);
-  document.getElementById('auth-password').placeholder = isForgot ? 'New Password (min 6 chars)' : 'Password';
+
+  // Hide password field in Forgot Password mode (reset happens via email link)
+  passInput.classList.toggle('hidden', isForgot);
+  passInput.required = !isForgot;
+  if (isForgot) passInput.value = '';
+
   document.getElementById('forgot-toggle-btn').classList.toggle('hidden', isForgot);
   document.getElementById('back-login-btn').classList.toggle('hidden', isLogin);
-  document.getElementById('auth-submit-btn').innerText = isLogin
-    ? 'Continue'
-    : isRegister
-      ? 'Create Account'
-      : 'Update Password';
   document.getElementById('otp-hint').innerText = '';
+
+  if (isRegister) {
+    resetSignupVerificationState();
+  } else {
+    submitBtn.disabled = false;
+    submitBtn.style.opacity = '1';
+    submitBtn.style.cursor = 'pointer';
+    submitBtn.innerText = isLogin ? 'Continue' : 'Send Password Reset Link';
+  }
 }
 
 function toggleRoleFields() {
@@ -481,6 +591,7 @@ function toggleRoleFields() {
 }
 
 function closeModals() {
+  stopVerifyPolling();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
 }
@@ -502,10 +613,16 @@ async function sendEmailVerificationLink() {
   btn.innerText = 'Sending...';
 
   try {
-    await sendFirebaseEmailLink(email, password);
-    hint.innerText = `Verification link sent to ${email}. Check inbox/spam and click the link.`;
-    hint.style.color = 'var(--forest)';
-    btn.innerText = 'Resend Link';
+    const res = await sendFirebaseEmailLink(email, password);
+    if (res.emailVerified) {
+      setSignupVerifiedConfirmed(res.uid, email);
+      btn.innerText = 'Verified ✓';
+    } else {
+      hint.innerText = `Verification link sent to ${email}. Open your email (inbox/spam) and click the link.`;
+      hint.style.color = 'var(--forest)';
+      btn.innerText = 'Resend Link';
+      startVerifyPolling();
+    }
   } catch (err) {
     hint.innerText = err.message || 'Could not send verification link.';
     hint.style.color = 'var(--crimson)';
@@ -516,43 +633,89 @@ async function sendEmailVerificationLink() {
   }
 }
 
+async function verifyEmailClickStatus(silent = false) {
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+
+  if (!email.includes('@')) {
+    if (!silent) alert('Please enter your Email address first!');
+    return false;
+  }
+
+  const checkBtn = document.getElementById('check-verify-btn');
+  if (checkBtn && !silent) {
+    checkBtn.disabled = true;
+    checkBtn.innerText = 'Checking...';
+  }
+
+  try {
+    const status = await checkFirebaseEmailVerified(email, password);
+    if (status.emailVerified) {
+      setSignupVerifiedConfirmed(status.uid, email);
+      return true;
+    }
+    if (!silent) {
+      alert('Not verified yet! Please click the verification link sent to your email first, then tap Check Status.');
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (checkBtn && !silent) {
+      checkBtn.disabled = false;
+      checkBtn.innerText = 'Check Status';
+    }
+  }
+}
+
 async function handleAuth(e) {
   e.preventDefault();
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
 
+  // Forgot Password: Send Firebase Password Reset Link to Email
   if (authMode === 'forgot') {
-    if (password.length < 6) {
-      return alert('New password must be at least 6 characters!');
+    if (!email.includes('@')) {
+      return alert('Please enter your registered Email Address!');
     }
+    const submitBtn = document.getElementById('auth-submit-btn');
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Sending Reset Link...';
+
     try {
-      const res = await fetch(`${API_URL}/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, newPassword: password })
-      });
-      const { ok, data } = await parseJsonSafe(res);
-      if (!ok) return alert(data.message || 'Could not reset password.');
-      alert(data.message || 'Password updated! Please login.');
-      document.getElementById('auth-password').value = '';
+      await sendFirebasePasswordResetLink(email);
+      alert(`Password reset link sent to ${email}! Open your email (check inbox/spam) and click the link to set your new password directly.`);
       openAuthModal('login');
       return;
     } catch (err) {
-      return alert('Error resetting password: ' + err.message);
+      return alert('Password Reset Error: ' + (err.message || 'Could not send password reset link.'));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerText = 'Send Password Reset Link';
     }
   }
 
+  // Login Flow
   if (authMode === 'login') {
     try {
+      const fbLoginCheck = await verifyFirebasePasswordLogin(email, password);
+
       const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({
+          email,
+          password,
+          firebasePasswordVerified: Boolean(fbLoginCheck.verified)
+        })
       });
       const { ok, data } = await parseJsonSafe(res);
       if (!ok) return alert(data.message || 'Login failed.');
 
-      const statusCheck = await checkFirebaseEmailVerified(email, password);
+      const statusCheck = fbLoginCheck.verified
+        ? fbLoginCheck
+        : await checkFirebaseEmailVerified(email, password);
+
       if (statusCheck.emailVerified && !data.user.isEmailVerified) {
         data.user.isEmailVerified = true;
         fetch(`${API_URL}/auth/sync-email-verified`, {
@@ -574,6 +737,7 @@ async function handleAuth(e) {
     }
   }
 
+  // Sign Up Flow: Strictly gated until Email Verification Link is clicked & verified
   const name = document.getElementById('auth-name').value.trim();
   const phone = document.getElementById('auth-phone').value.trim();
   const role = document.getElementById('auth-role').value;
@@ -589,19 +753,24 @@ async function handleAuth(e) {
     return alert('Password must be at least 6 characters!');
   }
 
+  const verifiedNow = isSignupEmailVerified || await verifyEmailClickStatus(true);
+  if (!verifiedNow) {
+    resetSignupVerificationState();
+    return alert('Please verify your email via the verification link first before creating your account!');
+  }
+
   const submitBtn = document.getElementById('auth-submit-btn');
   submitBtn.disabled = true;
+  submitBtn.innerText = 'Creating Account...';
 
   try {
-    const fbCheck = await checkFirebaseEmailVerified(email, password);
-
     const payload = {
       name,
       email,
       password,
       phone,
-      firebaseUid: fbCheck.uid || '',
-      isEmailVerified: Boolean(fbCheck.emailVerified),
+      firebaseUid: verifiedSignupUid || '',
+      isEmailVerified: true,
       role,
       hostelTower,
       roomNumber,
@@ -622,7 +791,10 @@ async function handleAuth(e) {
   } catch (err) {
     alert('Registration Error: ' + (err.message || 'Could not complete registration.'));
   } finally {
-    submitBtn.disabled = false;
+    if (authMode === 'register' && isSignupEmailVerified) {
+      submitBtn.disabled = false;
+      submitBtn.innerText = 'Create Account';
+    }
   }
 }
 
@@ -1462,6 +1634,7 @@ Object.assign(window, {
   toggleRoleFields,
   closeModals,
   sendEmailVerificationLink,
+  verifyEmailClickStatus,
   handleAuth,
   logout,
   filterFood,

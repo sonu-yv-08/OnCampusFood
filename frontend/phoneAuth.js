@@ -3,7 +3,8 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  sendEmailVerification
+  sendEmailVerification,
+  sendPasswordResetEmail
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
 const isLocalHost =
@@ -31,6 +32,7 @@ async function getFirebaseAuth() {
   return authInstance;
 }
 
+// Existing working email verification link sender (untouched core logic)
 export async function sendFirebaseEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
@@ -91,4 +93,38 @@ export async function checkFirebaseEmailVerified(email, password) {
     uid: auth.currentUser?.uid || '',
     emailVerified: Boolean(auth.currentUser?.emailVerified)
   };
+}
+
+// Send Firebase Password Reset Link to user's email
+export async function sendFirebasePasswordResetLink(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter your registered Email Address first!');
+  }
+
+  const auth = await getFirebaseAuth();
+  await sendPasswordResetEmail(auth, cleanEmail);
+  return true;
+}
+
+// Verify login against Firebase Auth after password reset so backend password stays synced
+export async function verifyFirebasePasswordLogin(email, password) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const pass = String(password || '');
+  if (!cleanEmail || pass.length < 6) {
+    return { verified: false, uid: '', emailVerified: false };
+  }
+
+  try {
+    const auth = await getFirebaseAuth();
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
+    await cred.user.reload();
+    return {
+      verified: true,
+      uid: cred.user.uid,
+      emailVerified: Boolean(cred.user.emailVerified)
+    };
+  } catch {
+    return { verified: false, uid: '', emailVerified: false };
+  }
 }
