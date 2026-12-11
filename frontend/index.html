@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="google-site-verification" content="_ExNNSwst22U1ObkGyG_a-T8SkJanbY_Lwkky0jHPqY" />
+  <meta name="google-site-verification" content="Mo6a1iHdLZBsqx7SYvSONRjoszBMSKGXi7RMJNTGnLo" />
 
   <title>OnCampusFood — 10-Minute Hostel Food & Snacks Delivery</title>
   <meta name="description" content="Order snacks, cold drinks, biscuits, and hot meals directly to your hostel room in ~10 minutes with free floor delivery on OnCampusFood." />
@@ -40,6 +40,7 @@
     "url": "https://oncampusfood.onrender.com/"
   }
   </script>
+
 </head>
 <body>
   <!-- Sticky Glass Header with Transparent PNG Logo -->
@@ -353,13 +354,13 @@
     <span class="mobile-bar-cta">View Tray ↓</span>
   </div>
 
-  <!-- AUTH MODAL (Login / Sign Up / Forgot Password) -->
+  <!-- AUTH MODAL (Login / Sign Up with Mandatory SMS OTP + Optional Email Link) -->
   <div id="auth-modal" class="modal hidden">
     <div class="modal-card">
       <button type="button" class="close-btn" onclick="closeModals()">✕</button>
       <h3 id="auth-title">Welcome back</h3>
       <p id="auth-subtitle" class="muted" style="margin-bottom:8px;">Sign in to order food to your hostel room.</p>
-      <form onsubmit="handleAuth(event)">
+      <form id="auth-form" onsubmit="handleAuth(event)">
         <div id="register-fields" class="hidden">
           <input type="text" id="auth-name" placeholder="Full Name" />
           <input type="tel" id="auth-phone" maxlength="10" placeholder="10-Digit Mobile Number (e.g. 9876543210)" />
@@ -378,15 +379,26 @@
 
         <input type="email" id="auth-email" placeholder="Email Address" required />
 
+        <!-- Mandatory Firebase SMS OTP + Optional Firebase Email Verification Link -->
         <div id="otp-section" class="hidden">
           <div class="otp-row">
-            <input type="text" id="auth-otp" maxlength="6" placeholder="6-Digit Email OTP" />
-            <button type="button" id="send-otp-btn" class="btn-dark" onclick="sendEmailOtp()">Send OTP</button>
+            <input type="text" id="auth-otp" maxlength="6" inputmode="numeric" placeholder="6-Digit SMS OTP" />
+            <button type="button" id="send-otp-btn" class="btn-dark" onclick="sendSmsOtp()">Send SMS OTP</button>
           </div>
+
+          <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="optional-email-link-btn" class="btn-outline btn-sm" onclick="sendOptionalEmailLink()">
+              Send Email Link (Optional)
+            </button>
+            <span id="optional-email-status" class="muted" style="font-size:0.75rem;">Optional • Not required to register</span>
+          </div>
+
           <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
         </div>
 
         <input type="password" id="auth-password" placeholder="Password" required />
+
+        <div id="recaptcha-container" style="margin-top:8px;"></div>
 
         <div id="auth-switch-links" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:0.82rem;">
           <button type="button" id="forgot-toggle-btn" class="btn-sm" style="background:transparent; border:none; color:var(--brand); padding:0; min-height:auto;" onclick="openAuthModal('forgot')">
@@ -424,6 +436,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
