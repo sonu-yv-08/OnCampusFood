@@ -8,17 +8,55 @@ const router = express.Router();
 const usersCol = db.collection('users');
 const otpCol = db.collection('email_otps');
 
-// Email Transporter Setup
-const hasEmailConfig = process.env.EMAIL_USER && process.env.EMAIL_PASS && !process.env.EMAIL_USER.includes('yourgmail');
+// Email Transporter Setup (Explicit Gmail SMTP + Timeouts for Cloud Hosting)
+const cleanEmailUser = String(process.env.EMAIL_USER || '').trim();
+const cleanEmailPass = String(process.env.EMAIL_PASS || '').trim();
+const hasEmailConfig =
+  Boolean(cleanEmailUser) &&
+  Boolean(cleanEmailPass) &&
+  !cleanEmailUser.toLowerCase().includes('yourgmail');
+
 const transporter = hasEmailConfig
   ? nodemailer.createTransport({
-      service: 'gmail',
+      host: 'smtp.gmail.com',
+      port: 587,
+      secure: false, // STARTTLS on port 587
       auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
-      }
+        user: cleanEmailUser,
+        pass: cleanEmailPass
+      },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000
     })
   : null;
+
+async function sendOtpEmail({ to, subject, html }) {
+  if (!transporter) {
+    return { mode: 'dev' };
+  }
+
+  try {
+    await transporter.sendMail({
+      from: `"OnCampusFood" <${cleanEmailUser}>`,
+      to,
+      subject,
+      html
+    });
+    return { mode: 'smtp' };
+  } catch (mailErr) {
+    console.error('❌ OTP Mail Error:', {
+      code: mailErr.code || 'UNKNOWN',
+      responseCode: mailErr.responseCode || null,
+      message: mailErr.message
+    });
+    const err = new Error(
+      `Failed to send OTP email (${mailErr.code || mailErr.responseCode || 'SMTP_ERROR'}): ${mailErr.message}`
+    );
+    err.statusCode = 502;
+    throw err;
+  }
+}
 
 // Level 1: Validate Indian Mobile Number & Email Format
 function validateContact(email, phone) {
@@ -73,20 +111,20 @@ router.post('/send-otp', async (req, res) => {
       expiresAt
     });
 
-    if (transporter) {
-      await transporter.sendMail({
-        from: `"OnCampusFood Verification" <${process.env.EMAIL_USER}>`,
-        to: check.cleanEmail,
-        subject: 'Your OnCampusFood Sign Up OTP',
-        html: `<h3>Verify your OnCampusFood Account</h3><p>Your 6-digit OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
-      });
+    const sent = await sendOtpEmail({
+      to: check.cleanEmail,
+      subject: 'Your OnCampusFood Sign Up OTP',
+      html: `<h3>Verify your OnCampusFood Account</h3><p>Your 6-digit OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
+    });
+
+    if (sent.mode === 'smtp') {
       return res.json({ message: `OTP sent to ${check.cleanEmail}! Check your inbox/spam.` });
-    } else {
-      console.log(`📩 [DEV MODE OTP] Email: ${check.cleanEmail} | OTP: ${otp}`);
-      return res.json({ message: `OTP generated! (Dev Mode OTP: ${otp})` });
     }
+
+    console.log(`📩 [DEV MODE OTP] Email: ${check.cleanEmail} | OTP: ${otp}`);
+    return res.json({ message: `OTP generated! (Dev Mode OTP: ${otp})` });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message });
   }
 });
 
@@ -170,20 +208,20 @@ router.post('/forgot-password/send-otp', async (req, res) => {
       expiresAt
     });
 
-    if (transporter) {
-      await transporter.sendMail({
-        from: `"OnCampusFood Password Reset" <${process.env.EMAIL_USER}>`,
-        to: cleanEmail,
-        subject: 'Your OnCampusFood Password Reset OTP',
-        html: `<h3>Reset Your OnCampusFood Password</h3><p>Your 6-digit reset OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
-      });
+    const sent = await sendOtpEmail({
+      to: cleanEmail,
+      subject: 'Your OnCampusFood Password Reset OTP',
+      html: `<h3>Reset Your OnCampusFood Password</h3><p>Your 6-digit reset OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
+    });
+
+    if (sent.mode === 'smtp') {
       return res.json({ message: `Reset OTP sent to ${cleanEmail}! Check your inbox/spam.` });
-    } else {
-      console.log(`📩 [DEV MODE RESET OTP] Email: ${cleanEmail} | OTP: ${otp}`);
-      return res.json({ message: `Reset OTP generated! (Dev Mode OTP: ${otp})` });
     }
+
+    console.log(`📩 [DEV MODE RESET OTP] Email: ${cleanEmail} | OTP: ${otp}`);
+    return res.json({ message: `Reset OTP generated! (Dev Mode OTP: ${otp})` });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message });
   }
 });
 
