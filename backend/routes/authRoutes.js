@@ -75,10 +75,10 @@ router.post('/send-otp', async (req, res) => {
 
     if (transporter) {
       await transporter.sendMail({
-        from: `"HostelBites Verification" <${process.env.EMAIL_USER}>`,
+        from: `"OnCampusFood Verification" <${process.env.EMAIL_USER}>`,
         to: check.cleanEmail,
-        subject: 'Your HostelBites Sign Up OTP',
-        html: `<h3>Verify your HostelBites Account</h3><p>Your 6-digit OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
+        subject: 'Your OnCampusFood Sign Up OTP',
+        html: `<h3>Verify your OnCampusFood Account</h3><p>Your 6-digit OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
       });
       return res.json({ message: `OTP sent to ${check.cleanEmail}! Check your inbox/spam.` });
     } else {
@@ -172,10 +172,10 @@ router.post('/forgot-password/send-otp', async (req, res) => {
 
     if (transporter) {
       await transporter.sendMail({
-        from: `"HostelBites Password Reset" <${process.env.EMAIL_USER}>`,
+        from: `"OnCampusFood Password Reset" <${process.env.EMAIL_USER}>`,
         to: cleanEmail,
-        subject: 'Your HostelBites Password Reset OTP',
-        html: `<h3>Reset Your HostelBites Password</h3><p>Your 6-digit reset OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
+        subject: 'Your OnCampusFood Password Reset OTP',
+        html: `<h3>Reset Your OnCampusFood Password</h3><p>Your 6-digit reset OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
       });
       return res.json({ message: `Reset OTP sent to ${cleanEmail}! Check your inbox/spam.` });
     } else {

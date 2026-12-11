@@ -8,7 +8,7 @@ router.post('/generate-upi', async (req, res) => {
   try {
     const { amount } = req.body;
     const upiId = process.env.MERCHANT_UPI_ID;
-    const merchantName = process.env.MERCHANT_NAME || 'HostelBites';
+    const merchantName = process.env.MERCHANT_NAME || 'OnCampusFood';
     const note = `HB_${Date.now().toString().slice(-5)}`;
     const upiLink = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(merchantName)}&am=${Number(amount).toFixed(2)}&cu=INR&tn=${note}`;
     res.json({ upiLink, upiId, merchantName, amount: Number(amount).toFixed(2) });
