@@ -1,9 +1,9 @@
-# Hostel Bite (HostelBites) — 10-Minute Hostel Food & Snacks Delivery
+# On Campus Food (OnCampusFood) — 10-Minute Hostel Food & Snacks Delivery
 
-**Hostel Bite** (also styled as **HostelBites**) is a campus food and snacks delivery web application built to deliver snacks, biscuits, beverages, meals, and late-night cravings directly to hostel blocks and rooms with free floor delivery.
+**On Campus Food** (also styled as **OnCampusFood**) is a campus food and snacks delivery web application built to deliver snacks, biscuits, beverages, meals, and late-night cravings directly to hostel blocks and rooms with free floor delivery.
 
 - **Live Demo:** [https://hostelbites-owo4.onrender.com](https://hostelbites-owo4.onrender.com)
-- **Repository:** [https://github.com/sonu-yv-08/hostelbites](https://github.com/sonu-yv-08/hostelbites)
+- **Repository:** [https://github.com/sonu-yv-08/oncampusfood](https://github.com/sonu-yv-08/oncampusfood)
 
 ---
 
@@ -28,7 +28,7 @@
 ## Project Structure
 
 ```text
-hostelbites/
+oncampusfood/
 ├── frontend/
 │   ├── index.html
 │   ├── style.css
@@ -39,3 +39,4 @@ hostelbites/
 ├── backend/
 │   └── server.js
 └── README.md
+```
