@@ -7,33 +7,34 @@ const router = express.Router();
 const usersCol = db.collection('users');
 const otpCol = db.collection('email_otps');
 
-const cleanEmailUser = String(process.env.EMAIL_USER || '').trim();
-const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim();
+const gasMailUrl = String(process.env.GAS_MAIL_URL || '').trim();
+const gasMailSecret = String(process.env.GAS_MAIL_SECRET || 'ONCAMPUS_OTP_SECRET_2026').trim();
 
 async function sendOtpEmail({ to, subject, html }) {
-  if (!brevoApiKey || !cleanEmailUser) {
+  if (!gasMailUrl) {
     return { mode: 'dev' };
   }
 
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+  const res = await fetch(gasMailUrl, {
     method: 'POST',
-    headers: {
-      'accept': 'application/json',
-      'api-key': brevoApiKey,
-      'content-type': 'application/json'
-    },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      sender: { name: 'OnCampusFood', email: cleanEmailUser },
-      to: [{ email: to }],
+      secret: gasMailSecret,
+      to,
       subject,
-      htmlContent: html
+      html
     })
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error('❌ Brevo API Error:', res.status, errText);
-    const err = new Error(`Failed to send OTP email (${res.status}): ${errText}`);
+  const text = await res.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_) {}
+
+  if (!res.ok || (parsed && parsed.ok === false)) {
+    console.error('❌ Mail Relay Error:', res.status, text);
+    const err = new Error(`Failed to send OTP email (${res.status}): ${parsed?.error || text}`);
     err.statusCode = 502;
     throw err;
   }
