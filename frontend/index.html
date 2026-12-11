@@ -11,7 +11,6 @@
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://oncampusfood.onrender.com/" />
 
-  <!-- Open Graph / Brand Name Tags -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="OnCampusFood" />
   <meta property="og:title" content="OnCampusFood — 10-Minute Hostel Food & Snacks Delivery" />
@@ -19,18 +18,15 @@
   <meta property="og:url" content="https://oncampusfood.onrender.com/" />
   <meta property="og:image" content="https://oncampusfood.onrender.com/logo.png" />
 
-  <!-- Favicons for Browser Tab & Google Search -->
   <link rel="icon" type="image/png" sizes="48x48" href="/logo.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/logo.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
 
-  <!-- Fonts & Stylesheet -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 
-  <!-- Google Structured Data for Brand Name "OnCampusFood" -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -40,10 +36,8 @@
     "url": "https://oncampusfood.onrender.com/"
   }
   </script>
-
 </head>
 <body>
-  <!-- Sticky Glass Header with Transparent PNG Logo -->
   <header class="navbar">
     <div class="nav-inner">
       <a href="#" class="brand-logo-link" aria-label="OnCampusFood Home">
@@ -57,11 +51,9 @@
     </div>
   </header>
 
-  <!-- Main Workspace -->
   <main class="container">
     <!-- CUSTOMER VIEW -->
     <section id="customer-view">
-      <!-- Rich Espresso Hero Card -->
       <div class="hero-banner">
         <div class="hero-copy">
           <span class="live-pill">
@@ -87,7 +79,6 @@
         </div>
       </div>
 
-      <!-- Category Pills + Live Search -->
       <div class="toolbar">
         <div class="filter-pills">
           <button type="button" class="pill active" onclick="filterFood('All', this)">All Cravings</button>
@@ -107,7 +98,6 @@
         <span id="catalog-count-label" class="muted">Showing campus products</span>
       </div>
 
-      <!-- Storefront Grid + Sticky Cart -->
       <div class="store-grid">
         <div>
           <div id="food-grid" class="food-grid"></div>
@@ -116,7 +106,6 @@
           </div>
         </div>
 
-        <!-- Tactile Order Tray -->
         <aside id="cart-section" class="cart-box">
           <div class="cart-head">
             <div>
@@ -164,7 +153,6 @@
         </aside>
       </div>
 
-      <!-- Customer Order Tracking -->
       <div id="customer-orders-section" class="panel hidden" style="margin-top:34px;">
         <div class="panel-header-row">
           <div>
@@ -287,8 +275,8 @@
 
       <div class="dash-split">
         <div class="panel">
-          <h3>Seller Approvals & Online Payment Settlement</h3>
-          <p class="muted">Approve sellers once. Online payments appear here to settle with sellers.</p>
+          <h3>Seller Requests, Suspend Switch & Role Controls</h3>
+          <p class="muted">Accept/reject requests, toggle suspend switch, or convert sellers back to customers without blocking accounts.</p>
           <div id="admin-users-list" style="margin-top:12px;"></div>
         </div>
 
@@ -301,7 +289,6 @@
     </section>
   </main>
 
-  <!-- CENTERED DEVELOPER FOOTER -->
   <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-socials">
@@ -345,7 +332,6 @@
     </div>
   </footer>
 
-  <!-- MOBILE FLOATING TRAY BAR -->
   <div id="mobile-cart-bar" class="mobile-cart-bar hidden" onclick="scrollToCart()">
     <div>
       <strong id="mobile-bar-count">0 items</strong>
@@ -354,7 +340,7 @@
     <span class="mobile-bar-cta">View Tray ↓</span>
   </div>
 
-  <!-- AUTH MODAL (Login / Sign Up / Google Sign-In / Forgot Password Reset Link) -->
+  <!-- AUTH MODAL -->
   <div id="auth-modal" class="modal hidden">
     <div class="modal-card">
       <button type="button" class="close-btn" onclick="closeModals()">✕</button>
@@ -380,9 +366,8 @@
         <input type="email" id="auth-email" placeholder="Email Address" required />
         <input type="password" id="auth-password" placeholder="Password" required />
 
-        <!-- Firebase Email Verification Link + Verified Status Badge (Register only) -->
         <div id="otp-section" class="hidden" style="margin-top:8px;">
-          <div class="otp-row" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div class="otp-row">
             <button type="button" id="send-otp-btn" class="btn-dark" style="flex:1;" onclick="sendEmailVerificationLink()">
               Send Verification Link
             </button>
@@ -390,30 +375,30 @@
               Check Status
             </button>
           </div>
-          <div id="verify-status-badge" style="margin-top:8px; padding:7px 10px; border-radius:8px; font-size:0.82rem; font-weight:700; background:rgba(0,0,0,0.05); color:var(--ink-secondary);">
+          <div id="verify-status-badge" class="verify-badge">
             Status: Not Verified — Click "Send Verification Link", then click the link in your email.
           </div>
           <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
         </div>
 
-        <div id="auth-switch-links" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:0.82rem;">
-          <button type="button" id="forgot-toggle-btn" class="btn-sm" style="background:transparent; border:none; color:var(--brand); padding:0; min-height:auto;" onclick="openAuthModal('forgot')">
+        <div id="auth-switch-links" class="auth-links-row">
+          <button type="button" id="forgot-toggle-btn" class="btn-link-inline" onclick="openAuthModal('forgot')">
             Forgot Password?
           </button>
-          <button type="button" id="back-login-btn" class="btn-sm hidden" style="background:transparent; border:none; color:var(--ink-secondary); padding:0; min-height:auto;" onclick="openAuthModal('login')">
+          <button type="button" id="back-login-btn" class="btn-link-muted hidden" onclick="openAuthModal('login')">
             ← Back to Login
           </button>
         </div>
 
         <button type="submit" id="auth-submit-btn" class="btn-primary full">Continue</button>
 
-        <div id="google-auth-wrap" style="margin-top:12px;">
-          <div style="display:flex; align-items:center; gap:10px; margin:10px 0;">
-            <span style="flex:1; height:1px; background:rgba(0,0,0,0.12);"></span>
-            <span class="muted" style="font-size:0.76rem; font-weight:700;">OR</span>
-            <span style="flex:1; height:1px; background:rgba(0,0,0,0.12);"></span>
+        <div id="google-auth-wrap" class="google-auth-wrap">
+          <div class="or-divider">
+            <span></span>
+            <small>OR</small>
+            <span></span>
           </div>
-          <button type="button" id="google-signin-btn" class="btn-outline full" style="display:flex; align-items:center; justify-content:center; gap:8px;" onclick="handleGoogleSignIn()">
+          <button type="button" id="google-signin-btn" class="btn-google full" onclick="handleGoogleSignIn()">
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
               <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.1C3.26 21.3 7.31 24 12 24z"/>
@@ -423,6 +408,20 @@
             <span>Continue with Google</span>
           </button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- BECOME A SELLER MODAL -->
+  <div id="seller-request-modal" class="modal hidden">
+    <div class="modal-card">
+      <button type="button" class="close-btn" onclick="closeModals()">✕</button>
+      <h3>Become a Campus Seller</h3>
+      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details. Once Admin accepts, you can publish items and manage orders.</p>
+      <form onsubmit="submitBecomeSeller(event)">
+        <input type="text" id="req-shop-name" placeholder="Canteen / Shop Name (e.g. Block B Night Mart)" required />
+        <input type="tel" id="req-seller-phone" maxlength="10" placeholder="10-Digit Mobile Number" required />
+        <button type="submit" id="req-seller-submit" class="btn-primary full">Submit Seller Request</button>
       </form>
     </div>
   </div>

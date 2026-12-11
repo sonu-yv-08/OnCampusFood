@@ -431,10 +431,15 @@ function updateUIByRole() {
     return;
   }
 
+  const becomeSellerBtn = currentUser.role === 'customer'
+    ? `<button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>`
+    : '';
+
   nav.innerHTML = `
     <span style="font-size:0.84rem; color:var(--ink-secondary); margin-right:4px;">
       Hi, <strong style="color:var(--ink);">${escapeHtml(currentUser.name.split(' ')[0])}</strong>
     </span>
+    ${becomeSellerBtn}
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
 
@@ -451,6 +456,49 @@ function updateUIByRole() {
   } else if (currentUser.role === 'admin') {
     adminView.classList.remove('hidden');
     loadAdminData();
+  }
+}
+
+function openSellerRequestModal() {
+  if (!currentUser) return openAuthModal('login');
+  document.getElementById('req-shop-name').value = currentUser.shopName || '';
+  document.getElementById('req-seller-phone').value = currentUser.phone || '';
+  document.getElementById('seller-request-modal').classList.remove('hidden');
+}
+
+async function submitBecomeSeller(e) {
+  e.preventDefault();
+  if (!currentUser) return;
+
+  const shopName = document.getElementById('req-shop-name').value.trim();
+  const phone = document.getElementById('req-seller-phone').value.trim();
+  if (!shopName) return alert('Please enter your Canteen / Shop Name!');
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
+    return alert('Enter a valid 10-digit Indian mobile number!');
+  }
+
+  const btn = document.getElementById('req-seller-submit');
+  btn.disabled = true;
+  btn.innerText = 'Submitting...';
+
+  try {
+    const uid = getUserId(currentUser);
+    const res = await fetch(`${API_URL}/auth/request-seller/${uid}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shopName, phone })
+    });
+    const { ok, data } = await parseJsonSafe(res);
+    if (!ok) return alert(data.message || 'Could not submit request.');
+
+    alert(data.message);
+    closeModals();
+    logout();
+  } catch (err) {
+    alert('Request Error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerText = 'Submit Seller Request';
   }
 }
 
@@ -501,14 +549,11 @@ function resetSignupVerificationState() {
   const badge = document.getElementById('verify-status-badge');
   if (authMode === 'register' && submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.style.opacity = '0.55';
-    submitBtn.style.cursor = 'not-allowed';
     submitBtn.innerText = 'Verify Email First to Create Account';
   }
   if (badge) {
+    badge.className = 'verify-badge';
     badge.innerText = 'Status: Not Verified — Click "Send Verification Link", then click the link in your email.';
-    badge.style.background = 'rgba(0,0,0,0.05)';
-    badge.style.color = 'var(--ink-secondary)';
   }
 }
 
@@ -523,9 +568,8 @@ function setSignupVerifiedConfirmed(uid, email) {
   const hint = document.getElementById('otp-hint');
 
   if (badge) {
+    badge.className = 'verify-badge verified';
     badge.innerText = `✓ Verified (${verifiedSignupEmail}) — You can now click Create Account.`;
-    badge.style.background = 'var(--forest-tint, #e8f5e9)';
-    badge.style.color = 'var(--forest, #1b5e20)';
   }
   if (hint) {
     hint.innerText = 'Email verification confirmed!';
@@ -533,8 +577,6 @@ function setSignupVerifiedConfirmed(uid, email) {
   }
   if (authMode === 'register' && submitBtn) {
     submitBtn.disabled = false;
-    submitBtn.style.opacity = '1';
-    submitBtn.style.cursor = 'pointer';
     submitBtn.innerText = 'Create Account';
   }
 }
@@ -580,8 +622,6 @@ function openAuthModal(mode) {
     resetSignupVerificationState();
   } else {
     submitBtn.disabled = false;
-    submitBtn.style.opacity = '1';
-    submitBtn.style.cursor = 'pointer';
     submitBtn.innerText = isLogin ? 'Continue' : 'Send Password Reset Link';
   }
 }
@@ -596,6 +636,8 @@ function closeModals() {
   stopVerifyPolling();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
+  const sellerReqModal = document.getElementById('seller-request-modal');
+  if (sellerReqModal) sellerReqModal.classList.add('hidden');
 }
 
 async function handleGoogleSignIn() {
@@ -728,7 +770,6 @@ async function handleAuth(e) {
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
 
-  // Forgot Password: Send Firebase Password Reset Link to Email
   if (authMode === 'forgot') {
     if (!email.includes('@')) {
       return alert('Please enter your registered Email Address!');
@@ -750,7 +791,6 @@ async function handleAuth(e) {
     }
   }
 
-  // Login Flow
   if (authMode === 'login') {
     try {
       const fbLoginCheck = await verifyFirebasePasswordLogin(email, password);
@@ -792,7 +832,6 @@ async function handleAuth(e) {
     }
   }
 
-  // Sign Up Flow: Strictly gated until Email Verification Link is clicked & verified
   const name = document.getElementById('auth-name').value.trim();
   const phone = document.getElementById('auth-phone').value.trim();
   const role = document.getElementById('auth-role').value;
@@ -1629,26 +1668,79 @@ async function loadAdminData() {
     const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
     const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
 
-    const sellers = users.filter(u => u.role === 'seller');
+    const pendingSellers = users.filter(u => u.role === 'seller' && !u.isApproved);
+    const approvedSellers = users.filter(u => u.role === 'seller' && u.isApproved);
+    const customers = users.filter(u => u.role === 'customer');
+    const allSellers = users.filter(u => u.role === 'seller');
+
     const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
     const onlinePoolTotal = onlineOrders
       .filter(o => !settledPayouts[o._id])
       .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
     document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
-    document.getElementById('stat-sellers').innerText = `Sellers: ${sellers.length}`;
+    document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
 
-    document.getElementById('admin-users-list').innerHTML = sellers.map(u => `
-      <div class="cart-row">
-        <div>
-          <strong>${escapeHtml(u.shopName || u.name)}</strong> <span class="muted">(${escapeHtml(u.name)})</span><br>
-          <small class="muted">${escapeHtml(u.email)} · ${escapeHtml(u.phone)}</small>
+    const pendingHtml = pendingSellers.map(u => `
+      <div class="admin-user-card">
+        <div class="admin-user-meta">
+          <strong>${escapeHtml(u.shopName || u.name)}</strong>
+          <span class="role-chip pending">Pending Request</span><br>
+          <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
         </div>
-        ${u.isApproved
-          ? `<span class="status-tag badge-confirmed" style="font-weight:800;">APPROVED</span>`
-          : `<button type="button" class="btn-sm" onclick="approveSeller('${u._id}')">Approve Seller</button>`}
+        <div class="admin-action-group">
+          <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
+          <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${u._id}', '${escapeHtml(u.name)}')">Reject</button>
+        </div>
       </div>
-    `).join('') || '<p class="muted">No sellers registered yet.</p>';
+    `).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
+
+    const activeSellersHtml = approvedSellers.map(u => `
+      <div class="admin-user-card">
+        <div class="admin-user-meta">
+          <strong>${escapeHtml(u.shopName || u.name)}</strong>
+          <span class="role-chip active-seller">Active Seller</span><br>
+          <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+        </div>
+        <div class="admin-action-group">
+          <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
+            Suspend
+          </button>
+          <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${u._id}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
+            Make Customer
+          </button>
+        </div>
+      </div>
+    `).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
+
+    // Also show sellers that were suspended via toggleSellerSuspend (role === 'seller' && !isApproved)
+    // Note: pendingSellers are already shown above; if an admin wants to re-activate a suspended seller:
+    const suspendedOnlyHtml = pendingSellers.length ? '' : '';
+
+    const customersHtml = customers.map(u => `
+      <div class="admin-user-card">
+        <div class="admin-user-meta">
+          <strong>${escapeHtml(u.name)}</strong>
+          <span class="role-chip customer">Customer</span><br>
+          <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+        </div>
+        <div class="admin-action-group">
+          <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
+            Make Seller
+          </button>
+        </div>
+      </div>
+    `).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
+
+    document.getElementById('admin-users-list').innerHTML = `
+      <div class="admin-group-title">Pending Seller Requests</div>
+      ${pendingHtml}
+      ${suspendedOnlyHtml}
+      <div class="admin-group-title" style="margin-top:18px;">Approved Sellers</div>
+      ${activeSellersHtml}
+      <div class="admin-group-title" style="margin-top:18px;">Students (Customers)</div>
+      ${customersHtml}
+    `;
 
     document.getElementById('admin-orders-list').innerHTML = onlineOrders.map(o => {
       const settled = Boolean(settledPayouts[o._id]);
@@ -1678,16 +1770,72 @@ async function loadAdminData() {
   }
 }
 
-async function approveSeller(id) {
-  await fetch(`${API_URL}/auth/approve-seller/${id}`, { method: 'PUT' });
+async function acceptSellerRequest(id) {
+  await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isApproved: true })
+  });
   loadAdminData();
+  fetchFood();
 }
 
-// Expose inline onclick / onkeydown handlers to global window for ES module compatibility
+async function rejectSellerRequest(id, name) {
+  if (!confirm(`Reject seller request for ${name}? They will remain an active Customer.`)) return;
+  await fetch(`${API_URL}/auth/set-role/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'customer', reason: 'rejected' })
+  });
+  loadAdminData();
+  fetchFood();
+}
+
+async function toggleSellerSuspend(id, suspend) {
+  await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isApproved: !suspend })
+  });
+  loadAdminData();
+  fetchFood();
+}
+
+async function removeSellerToCustomer(id, name) {
+  if (!confirm(`Convert ${name} from Seller back to Customer (Student)? Their account stays active as a customer.`)) return;
+  const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'customer', reason: 'demoted' })
+  });
+  const { ok, data } = await parseJsonSafe(res);
+  if (!ok) return alert(data.message || 'Could not update role.');
+  alert(data.message || 'Converted back to Customer.');
+  loadAdminData();
+  fetchFood();
+}
+
+async function promoteCustomerToSeller(id, name) {
+  const shopName = prompt(`Enter Shop / Canteen Name for ${name}:`, `${name}'s Kitchen`);
+  if (!shopName || !shopName.trim()) return;
+  const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
+  });
+  const { ok, data } = await parseJsonSafe(res);
+  if (!ok) return alert(data.message || 'Could not promote user.');
+  alert(data.message || 'User promoted to Seller.');
+  loadAdminData();
+  fetchFood();
+}
+
 Object.assign(window, {
   openAuthModal,
   toggleRoleFields,
   closeModals,
+  openSellerRequestModal,
+  submitBecomeSeller,
   handleGoogleSignIn,
   sendEmailVerificationLink,
   verifyEmailClickStatus,
@@ -1712,5 +1860,9 @@ Object.assign(window, {
   sendOrderChat,
   updateOrder,
   markPayoutSettled,
-  approveSeller
+  acceptSellerRequest,
+  rejectSellerRequest,
+  toggleSellerSuspend,
+  removeSellerToCustomer,
+  promoteCustomerToSeller
 });

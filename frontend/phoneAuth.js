@@ -34,7 +34,7 @@ async function getFirebaseAuth() {
   return authInstance;
 }
 
-// Existing working email verification link sender
+// Existing email verification link sender
 export async function sendFirebaseEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');

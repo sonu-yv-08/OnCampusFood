@@ -6,6 +6,7 @@ const { db } = require('../firebase');
 
 const router = express.Router();
 const usersCol = db.collection('users');
+const foodCol = db.collection('food');
 
 function normalizeIndianPhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -22,6 +23,17 @@ function validateEmail(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
   return emailRegex.test(cleanEmail) ? cleanEmail : null;
+}
+
+async function setSellerMenuStock(sellerId, inStock) {
+  if (!sellerId) return;
+  try {
+    const snap = await foodCol.where('sellerId', '==', sellerId).get();
+    if (snap.empty) return;
+    await Promise.all(snap.docs.map(doc => doc.ref.update({ inStock: Boolean(inStock) })));
+  } catch (err) {
+    console.error('Seller menu stock sync:', err.message);
+  }
 }
 
 // Serve public Firebase Web Config from environment variables
@@ -102,6 +114,7 @@ router.post('/register', async (req, res) => {
       roomNumber: roomNumber || '',
       shopName: userRole === 'seller' ? (shopName || '') : '',
       isApproved: userRole === 'seller' ? false : true,
+      sellerRequestPending: userRole === 'seller' ? true : false,
       createdAt: Date.now()
     };
 
@@ -169,6 +182,7 @@ router.post('/google', async (req, res) => {
         roomNumber: roomNumber || '',
         shopName: userRole === 'seller' ? (shopName || '') : '',
         isApproved: userRole === 'seller' ? false : true,
+        sellerRequestPending: userRole === 'seller' ? true : false,
         createdAt: Date.now()
       };
 
@@ -201,6 +215,43 @@ router.post('/google', async (req, res) => {
   } catch (err) {
     console.error('❌ Google Auth Error:', err.message);
     res.status(500).json({ message: err.message || 'Google sign-in failed!' });
+  }
+});
+
+// Customer requests Seller upgrade (sets role=seller, isApproved=false for Admin approval)
+router.post('/request-seller/:id', async (req, res) => {
+  try {
+    const docRef = usersCol.doc(req.params.id);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ message: 'User not found!' });
+    }
+
+    const user = doc.data();
+    const shopName = String(req.body.shopName || '').trim();
+    if (!shopName) {
+      return res.status(400).json({ message: 'Please enter your Canteen / Shop Name!' });
+    }
+
+    const rawPhone = req.body.phone || user.phone || '';
+    const phoneInfo = normalizeIndianPhone(rawPhone);
+    if (!phoneInfo.valid || /^(\d)\1{9}$/.test(phoneInfo.cleanPhone)) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit mobile number!' });
+    }
+
+    await docRef.update({
+      role: 'seller',
+      shopName,
+      phone: phoneInfo.cleanPhone,
+      isApproved: false,
+      sellerRequestPending: true
+    });
+
+    res.json({
+      message: 'Seller request submitted! Once Admin approves your shop, login again to open Seller Dashboard.'
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not submit seller request.' });
   }
 });
 
@@ -291,16 +342,75 @@ router.get('/users', async (req, res) => {
   }
 });
 
-// Admin: Approve / Block Seller
+// Admin: Accept or Suspend Seller (or explicit isApproved boolean)
 router.put('/approve-seller/:id', async (req, res) => {
   try {
     const docRef = usersCol.doc(req.params.id);
     const doc = await docRef.get();
     if (!doc.exists) return res.status(404).json({ message: 'User not found' });
 
-    const newStatus = !doc.data().isApproved;
-    await docRef.update({ isApproved: newStatus });
-    res.json({ message: 'Seller status updated', isApproved: newStatus });
+    const nextStatus = typeof req.body?.isApproved === 'boolean'
+      ? req.body.isApproved
+      : !doc.data().isApproved;
+
+    await docRef.update({
+      role: 'seller',
+      isApproved: nextStatus,
+      sellerRequestPending: false
+    });
+
+    if (!nextStatus) {
+      await setSellerMenuStock(req.params.id, false);
+    }
+
+    res.json({
+      message: nextStatus ? 'Seller accepted and active!' : 'Seller suspended; menu items marked unavailable.',
+      isApproved: nextStatus
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Admin: Promote Customer to Seller OR Reject / Remove Seller back to Customer
+router.put('/set-role/:id', async (req, res) => {
+  try {
+    const docRef = usersCol.doc(req.params.id);
+    const doc = await docRef.get();
+    if (!doc.exists) return res.status(404).json({ message: 'User not found' });
+
+    const existing = doc.data();
+    if (existing.role === 'admin') {
+      return res.status(403).json({ message: 'Cannot change Admin role.' });
+    }
+
+    const targetRole = req.body.role === 'seller' ? 'seller' : 'customer';
+
+    if (targetRole === 'seller') {
+      const shopName = String(req.body.shopName || existing.shopName || `${existing.name}'s Kitchen`).trim();
+      await docRef.update({
+        role: 'seller',
+        shopName,
+        isApproved: true,
+        sellerRequestPending: false
+      });
+      return res.json({ message: 'User promoted to approved Seller!', role: 'seller', isApproved: true });
+    }
+
+    // Demote seller / reject seller request back to normal Customer (not suspended)
+    await docRef.update({
+      role: 'customer',
+      isApproved: true,
+      sellerRequestPending: false
+    });
+    await setSellerMenuStock(req.params.id, false);
+
+    res.json({
+      message: req.body.reason === 'rejected'
+        ? 'Seller request rejected; user remains an active Student (Customer).'
+        : 'Seller role removed; user converted back to Student (Customer).',
+      role: 'customer'
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
