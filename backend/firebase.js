@@ -1,18 +1,33 @@
 const admin = require('firebase-admin');
-const { getFirestore } = require('firebase-admin/firestore');
-const fs = require('fs');
 const path = require('path');
+const fs = require('fs');
 
-const keyPath = path.join(__dirname, 'serviceAccountKey.json');
-const serviceAccount = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
+function loadServiceAccount() {
+  if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+    const parsed = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT.trim());
+    if (typeof parsed.private_key === 'string') {
+      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+    }
+    return parsed;
+  }
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount)
-});
+  const localKeyPath = path.join(__dirname, 'serviceAccountKey.json');
+  if (fs.existsSync(localKeyPath)) {
+    return JSON.parse(fs.readFileSync(localKeyPath, 'utf8'));
+  }
 
-// Yahan quotes ke andar apna exact database naam likhein (jaise 'hostel-db')
-const db = getFirestore('hostel-08');
+  throw new Error(
+    'Missing Firebase credentials. Set FIREBASE_SERVICE_ACCOUNT or place backend/serviceAccountKey.json locally.'
+  );
+}
 
-console.log('✅ Firebase Firestore Connected Successfully');
+const serviceAccount = loadServiceAccount();
 
+if (!admin.apps.length) {
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount)
+  });
+}
+
+const db = admin.firestore();
 module.exports = { admin, db };

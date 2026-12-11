@@ -1,6 +1,10 @@
-const API_URL = window.location.port === '5000'
-  ? '/api'
-  : 'http://localhost:5000/api';
+const isLocalHost =
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1';
+
+const API_URL = isLocalHost
+  ? 'http://localhost:5000/api'
+  : '/api';
 
 const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
