@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
-Sitemap: https://OnCampusFood-owo4.onrender.com/sitemap.xml
+
+Sitemap: https://oncampusfood.onrender.com/sitemap.xml
