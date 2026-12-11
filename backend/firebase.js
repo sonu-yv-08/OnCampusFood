@@ -1,4 +1,5 @@
 const admin = require('firebase-admin');
+const { getFirestore } = require('firebase-admin/firestore');
 const path = require('path');
 const fs = require('fs');
 
@@ -23,11 +24,11 @@ function loadServiceAccount() {
 
 const serviceAccount = loadServiceAccount();
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
-  });
-}
+const app = !admin.apps.length
+  ? admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount)
+    })
+  : admin.app();
 
-const db = admin.firestore();
+const db = getFirestore(app, 'hostel-08');
 module.exports = { admin, db };
