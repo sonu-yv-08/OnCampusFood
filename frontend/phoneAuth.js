@@ -34,7 +34,6 @@ async function getFirebaseAuth() {
   return authInstance;
 }
 
-// Existing email verification link sender
 export async function sendFirebaseEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
@@ -97,7 +96,6 @@ export async function checkFirebaseEmailVerified(email, password) {
   };
 }
 
-// Send Firebase Password Reset Link to user's email
 export async function sendFirebasePasswordResetLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -109,7 +107,6 @@ export async function sendFirebasePasswordResetLink(email) {
   return true;
 }
 
-// Verify login against Firebase Auth after password reset so backend password stays synced
 export async function verifyFirebasePasswordLogin(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
@@ -131,19 +128,28 @@ export async function verifyFirebasePasswordLogin(email, password) {
   }
 }
 
-// Sign in / Sign up with Google Popup
 export async function signInWithGooglePopup() {
   const auth = await getFirebaseAuth();
   const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
   provider.setCustomParameters({ prompt: 'select_account' });
 
   const result = await signInWithPopup(auth, provider);
   const user = result.user;
+  const providerEmail = Array.isArray(user.providerData)
+    ? user.providerData.find(p => p && p.email)?.email
+    : '';
+  const resolvedEmail = (user.email || providerEmail || '').trim().toLowerCase();
+
+  if (!resolvedEmail) {
+    throw new Error('Google account did not share an email address. Check Firebase Google Sign-In settings.');
+  }
 
   return {
     uid: user.uid,
-    name: user.displayName || '',
-    email: (user.email || '').trim().toLowerCase(),
+    name: user.displayName || resolvedEmail.split('@')[0],
+    email: resolvedEmail,
     emailVerified: true
   };
 }
