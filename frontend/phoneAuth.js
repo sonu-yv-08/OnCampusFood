@@ -6,10 +6,11 @@ import {
   sendEmailVerification
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: 'YOUR_FIREBASE_WEB_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID'
+  apiKey: "AIzaSyCDmT0d4JRMzAb5Bo_uiwCwuviqZSvTL84",
+  authDomain: "hostel-food-delivery-2c45b.firebaseapp.com",
+  projectId: "hostel-food-delivery-2c45b",
 };
 
 const app = initializeApp(firebaseConfig);
