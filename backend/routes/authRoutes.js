@@ -1,61 +1,44 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const nodemailer = require('nodemailer');
 const { db } = require('../firebase');
 
 const router = express.Router();
 const usersCol = db.collection('users');
 const otpCol = db.collection('email_otps');
 
-// Email Transporter Setup (Explicit Gmail SMTP + Timeouts for Cloud Hosting)
 const cleanEmailUser = String(process.env.EMAIL_USER || '').trim();
-const cleanEmailPass = String(process.env.EMAIL_PASS || '').trim();
-const hasEmailConfig =
-  Boolean(cleanEmailUser) &&
-  Boolean(cleanEmailPass) &&
-  !cleanEmailUser.toLowerCase().includes('yourgmail');
-
-const transporter = hasEmailConfig
-  ? nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 587,
-      secure: false, // STARTTLS on port 587
-      auth: {
-        user: cleanEmailUser,
-        pass: cleanEmailPass
-      },
-      connectionTimeout: 8000,
-      greetingTimeout: 8000,
-      socketTimeout: 10000
-    })
-  : null;
+const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim();
 
 async function sendOtpEmail({ to, subject, html }) {
-  if (!transporter) {
+  if (!brevoApiKey || !cleanEmailUser) {
     return { mode: 'dev' };
   }
 
-  try {
-    await transporter.sendMail({
-      from: `"OnCampusFood" <${cleanEmailUser}>`,
-      to,
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'accept': 'application/json',
+      'api-key': brevoApiKey,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({
+      sender: { name: 'OnCampusFood', email: cleanEmailUser },
+      to: [{ email: to }],
       subject,
-      html
-    });
-    return { mode: 'smtp' };
-  } catch (mailErr) {
-    console.error('❌ OTP Mail Error:', {
-      code: mailErr.code || 'UNKNOWN',
-      responseCode: mailErr.responseCode || null,
-      message: mailErr.message
-    });
-    const err = new Error(
-      `Failed to send OTP email (${mailErr.code || mailErr.responseCode || 'SMTP_ERROR'}): ${mailErr.message}`
-    );
+      htmlContent: html
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    console.error('❌ Brevo API Error:', res.status, errText);
+    const err = new Error(`Failed to send OTP email (${res.status}): ${errText}`);
     err.statusCode = 502;
     throw err;
   }
+
+  return { mode: 'api' };
 }
 
 // Level 1: Validate Indian Mobile Number & Email Format
@@ -117,7 +100,7 @@ router.post('/send-otp', async (req, res) => {
       html: `<h3>Verify your OnCampusFood Account</h3><p>Your 6-digit OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
     });
 
-    if (sent.mode === 'smtp') {
+    if (sent.mode === 'api') {
       return res.json({ message: `OTP sent to ${check.cleanEmail}! Check your inbox/spam.` });
     }
 
@@ -214,7 +197,7 @@ router.post('/forgot-password/send-otp', async (req, res) => {
       html: `<h3>Reset Your OnCampusFood Password</h3><p>Your 6-digit reset OTP is: <strong style="font-size:20px;">${otp}</strong></p><p>Valid for 5 minutes.</p>`
     });
 
-    if (sent.mode === 'smtp') {
+    if (sent.mode === 'api') {
       return res.json({ message: `Reset OTP sent to ${cleanEmail}! Check your inbox/spam.` });
     }
 
