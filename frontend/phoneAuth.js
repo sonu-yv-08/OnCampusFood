@@ -6,14 +6,30 @@ import {
   sendEmailVerification
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
-const firebaseConfig = {
-  apiKey: 'YOUR_FIREBASE_WEB_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID'
-};
+const isLocalHost =
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1';
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
+
+let authInstance = null;
+
+async function getFirebaseAuth() {
+  if (authInstance) return authInstance;
+
+  const res = await fetch(`${API_URL}/auth/firebase-config`);
+  if (!res.ok) {
+    throw new Error('Could not load Firebase config from server.');
+  }
+  const firebaseConfig = await res.json();
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    throw new Error('Firebase environment variables are missing on server.');
+  }
+
+  const app = initializeApp(firebaseConfig);
+  authInstance = getAuth(app);
+  return authInstance;
+}
 
 export async function sendFirebaseEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -26,6 +42,7 @@ export async function sendFirebaseEmailLink(email, password) {
     throw new Error('Password must be at least 6 characters to send verification link!');
   }
 
+  const auth = await getFirebaseAuth();
   let userCredential;
   try {
     userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
@@ -47,6 +64,7 @@ export async function sendFirebaseEmailLink(email, password) {
 export async function checkFirebaseEmailVerified(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
+  const auth = await getFirebaseAuth();
 
   if (auth.currentUser && auth.currentUser.email?.toLowerCase() === cleanEmail) {
     await auth.currentUser.reload();

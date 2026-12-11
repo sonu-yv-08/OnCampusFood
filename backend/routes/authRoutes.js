@@ -23,6 +23,15 @@ function validateEmail(email) {
   return emailRegex.test(cleanEmail) ? cleanEmail : null;
 }
 
+// Serve public Firebase Web Config from environment variables
+router.get('/firebase-config', (req, res) => {
+  res.json({
+    apiKey: String(process.env.FIREBASE_WEB_API_KEY || '').trim(),
+    authDomain: String(process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
+    projectId: String(process.env.FIREBASE_PROJECT_ID || '').trim()
+  });
+});
+
 // Register user (Email verification link flow)
 router.post('/register', async (req, res) => {
   try {
