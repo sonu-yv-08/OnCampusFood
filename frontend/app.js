@@ -1,3 +1,9 @@
+import {
+  sendPhoneOtp,
+  confirmPhoneOtpAndGetToken,
+  sendOptionalEmailVerification
+} from './phoneAuth.js';
+
 const isLocalHost =
   window.location.hostname === 'localhost' ||
   window.location.hostname === '127.0.0.1';
@@ -216,6 +222,7 @@ let pendingTotal = 0;
 let uploadedDishDataUrl = '';
 let visibleLimit = 36;
 let latestOrdersCache = [];
+let optionalEmailLinkSent = false;
 
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
@@ -350,7 +357,7 @@ function buildFullCampusCatalog() {
   return catalog;
 }
 
-window.onload = () => {
+function initApp() {
   updateUIByRole();
   fetchFood();
 
@@ -363,7 +370,13 @@ window.onload = () => {
     if (currentUser.role === 'admin') loadAdminData();
     else loadOrders();
   }, 12000);
-};
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}
 
 function updateUIByRole() {
   const nav = document.getElementById('nav-actions');
@@ -389,7 +402,7 @@ function updateUIByRole() {
 
   nav.innerHTML = `
     <span style="font-size:0.84rem; color:var(--ink-secondary); margin-right:4px;">
-      Hi, <strong style="color:var(--ink);">${currentUser.name.split(' ')[0]}</strong>
+      Hi, <strong style="color:var(--ink);">${escapeHtml(currentUser.name.split(' ')[0])}</strong>
     </span>
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
@@ -432,6 +445,7 @@ function updateMobileBar() {
 
 function openAuthModal(mode) {
   authMode = mode;
+  optionalEmailLinkSent = false;
   document.getElementById('auth-modal').classList.remove('hidden');
 
   const isLogin = mode === 'login';
@@ -445,22 +459,28 @@ function openAuthModal(mode) {
       : 'Reset your password';
 
   document.getElementById('auth-subtitle').innerText = isLogin
-    ? 'Sign in with your verified email.'
+    ? 'Sign in with your email and password.'
     : isRegister
-      ? 'Verify your email and phone number to get started.'
-      : 'Send an OTP to your email and enter your new password.';
+      ? 'Verify your mobile via SMS OTP. Email verification link is optional.'
+      : 'Enter your registered email and new password.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
-  document.getElementById('otp-section').classList.toggle('hidden', !(isRegister || isForgot));
+  document.getElementById('otp-section').classList.toggle('hidden', !isRegister);
   document.getElementById('auth-password').placeholder = isForgot ? 'New Password (min 6 chars)' : 'Password';
   document.getElementById('forgot-toggle-btn').classList.toggle('hidden', isForgot);
   document.getElementById('back-login-btn').classList.toggle('hidden', isLogin);
   document.getElementById('auth-submit-btn').innerText = isLogin
     ? 'Continue'
     : isRegister
-      ? 'Create Account'
-      : 'Reset Password';
+      ? 'Verify SMS OTP & Create Account'
+      : 'Update Password';
+
   document.getElementById('otp-hint').innerText = '';
+  const optStatus = document.getElementById('optional-email-status');
+  if (optStatus) {
+    optStatus.innerText = 'Optional • Not required to register';
+    optStatus.style.color = 'var(--ink-secondary)';
+  }
 }
 
 function toggleRoleFields() {
@@ -474,43 +494,48 @@ function closeModals() {
   document.getElementById('upi-modal').classList.add('hidden');
 }
 
-async function sendEmailOtp() {
-  const email = document.getElementById('auth-email').value.trim();
+async function sendSmsOtp() {
   const phone = document.getElementById('auth-phone').value.trim();
-
-  if (!email.includes('@')) {
-    return alert('Please enter a valid Email address first!');
-  }
-  if (authMode === 'register' && !/^[6-9]\d{9}$/.test(phone)) {
-    return alert('Please enter a valid 10-digit Indian mobile number first!');
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
+    return alert('Please enter a valid 10-digit Indian mobile number (starting with 6-9) first!');
   }
 
   const btn = document.getElementById('send-otp-btn');
+  const hint = document.getElementById('otp-hint');
   btn.disabled = true;
   btn.innerText = 'Sending...';
 
   try {
-    const endpoint = authMode === 'forgot'
-      ? `${API_URL}/auth/forgot-password/send-otp`
-      : `${API_URL}/auth/send-otp`;
-    const bodyData = authMode === 'forgot'
-      ? { email }
-      : { email, phone };
-
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodyData)
-    });
-
-    const { ok, data } = await parseJsonSafe(res);
-    document.getElementById('otp-hint').innerText = data.message || 'OTP processed.';
-    document.getElementById('otp-hint').style.color = ok ? 'var(--forest)' : 'var(--crimson)';
+    await sendPhoneOtp(phone);
+    hint.innerText = `SMS OTP sent to +91${phone}. Enter the 6-digit code below.`;
+    hint.style.color = 'var(--forest)';
+    btn.innerText = 'Resend OTP';
   } catch (err) {
-    alert('Error sending OTP: ' + err.message);
+    hint.innerText = err.message || 'Could not send SMS OTP.';
+    hint.style.color = 'var(--crimson)';
+    btn.innerText = 'Send SMS OTP';
+    alert('SMS OTP Error: ' + (err.message || 'Could not send OTP.'));
   } finally {
     btn.disabled = false;
-    btn.innerText = 'Resend OTP';
+  }
+}
+
+async function sendOptionalEmailLink() {
+  const optStatus = document.getElementById('optional-email-status');
+  const btn = document.getElementById('optional-email-link-btn');
+  if (!optStatus || !btn) return;
+
+  btn.disabled = true;
+  try {
+    await sendOptionalEmailVerification();
+    optionalEmailLinkSent = true;
+    optStatus.innerText = 'Verification link sent! (Optional — you can register anytime)';
+    optStatus.style.color = 'var(--forest)';
+  } catch (err) {
+    optStatus.innerText = err.message || 'Optional link skipped (not required)';
+    optStatus.style.color = 'var(--ink-secondary)';
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -520,25 +545,19 @@ async function handleAuth(e) {
   const password = document.getElementById('auth-password').value;
 
   if (authMode === 'forgot') {
-    const otp = document.getElementById('auth-otp').value.trim();
-    if (!/^\d{6}$/.test(otp)) {
-      return alert('Please enter the 6-digit Email OTP!');
-    }
     if (password.length < 6) {
       return alert('New password must be at least 6 characters!');
     }
-
     try {
       const res = await fetch(`${API_URL}/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, newPassword: password })
+        body: JSON.stringify({ email, newPassword: password })
       });
       const { ok, data } = await parseJsonSafe(res);
       if (!ok) return alert(data.message || 'Could not reset password.');
       alert(data.message || 'Password updated! Please login with your new password.');
       document.getElementById('auth-password').value = '';
-      document.getElementById('auth-otp').value = '';
       openAuthModal('login');
       return;
     } catch (err) {
@@ -546,44 +565,83 @@ async function handleAuth(e) {
     }
   }
 
-  const payload = { email, password };
-  if (authMode === 'register') {
-    payload.name = document.getElementById('auth-name').value.trim();
-    payload.phone = document.getElementById('auth-phone').value.trim();
-    payload.otp = document.getElementById('auth-otp').value.trim();
-    payload.role = document.getElementById('auth-role').value;
-    payload.hostelTower = document.getElementById('auth-tower').value.trim();
-    payload.roomNumber = document.getElementById('auth-room').value.trim();
-    payload.shopName = document.getElementById('auth-shop').value.trim();
+  if (authMode === 'login') {
+    try {
+      const res = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const { ok, data } = await parseJsonSafe(res);
+      if (!ok) return alert(data.message || 'Login failed.');
 
-    if (!payload.name) return alert('Please enter your Full Name!');
-    if (!/^[6-9]\d{9}$/.test(payload.phone)) return alert('Enter a valid 10-digit mobile number!');
-    if (!/^\d{6}$/.test(payload.otp)) return alert('Please enter the 6-digit Email OTP!');
-  }
-
-  try {
-    const res = await fetch(`${API_URL}/auth/${authMode}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const { ok, data } = await parseJsonSafe(res);
-
-    if (!ok) return alert(data.message || 'Authentication failed.');
-
-    if (authMode === 'register') {
-      alert(data.message);
-      openAuthModal('login');
-    } else {
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
       closeModals();
       updateUIByRole();
       fetchFood();
+      return;
+    } catch (err) {
+      return alert('Login error: ' + err.message);
     }
+  }
+
+  // Register flow: Mandatory Firebase Phone SMS OTP + Optional Email Link status
+  const name = document.getElementById('auth-name').value.trim();
+  const phone = document.getElementById('auth-phone').value.trim();
+  const otp = document.getElementById('auth-otp').value.trim();
+  const role = document.getElementById('auth-role').value;
+  const hostelTower = document.getElementById('auth-tower').value.trim();
+  const roomNumber = document.getElementById('auth-room').value.trim();
+  const shopName = document.getElementById('auth-shop').value.trim();
+
+  if (!name) return alert('Please enter your Full Name!');
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
+    return alert('Enter a valid 10-digit Indian mobile number!');
+  }
+  if (!/^\d{6}$/.test(otp)) {
+    return alert('Please enter the 6-digit SMS OTP!');
+  }
+  if (password.length < 6) {
+    return alert('Password must be at least 6 characters!');
+  }
+
+  const submitBtn = document.getElementById('auth-submit-btn');
+  submitBtn.disabled = true;
+
+  try {
+    const verified = await confirmPhoneOtpAndGetToken(otp);
+
+    const payload = {
+      name,
+      email,
+      password,
+      phone,
+      firebaseIdToken: verified.idToken,
+      isEmailVerified: Boolean(verified.isEmailVerified || optionalEmailLinkSent),
+      role,
+      hostelTower,
+      roomNumber,
+      shopName
+    };
+
+    const res = await fetch(`${API_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const { ok, data } = await parseJsonSafe(res);
+
+    if (!ok) return alert(data.message || 'Registration failed.');
+
+    alert(data.message || 'Phone verified & registration successful!');
+    document.getElementById('auth-otp').value = '';
+    openAuthModal('login');
   } catch (err) {
-    alert('Error: ' + err.message);
+    alert('Registration Error: ' + (err.message || 'OTP verification failed.'));
+  } finally {
+    submitBtn.disabled = false;
   }
 }
 
@@ -1416,3 +1474,34 @@ async function approveSeller(id) {
   await fetch(`${API_URL}/auth/approve-seller/${id}`, { method: 'PUT' });
   loadAdminData();
 }
+
+// Expose inline onclick / onkeydown handlers to global window for ES module compatibility
+Object.assign(window, {
+  openAuthModal,
+  toggleRoleFields,
+  closeModals,
+  sendSmsOtp,
+  sendOptionalEmailLink,
+  handleAuth,
+  logout,
+  filterFood,
+  searchFood,
+  showMoreCatalog,
+  addToCart,
+  updateQty,
+  scrollToCart,
+  initiateCheckout,
+  confirmUtrOrder,
+  handlePresetSelect,
+  handleDishPhotoSelect,
+  handleDishUrlInput,
+  clearDishPhoto,
+  addFoodItem,
+  toggleStock,
+  deleteFood,
+  cancelCustomerOrder,
+  sendOrderChat,
+  updateOrder,
+  markPayoutSettled,
+  approveSeller
+});
