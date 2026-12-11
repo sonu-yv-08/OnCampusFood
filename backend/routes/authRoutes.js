@@ -17,6 +17,7 @@ async function sendOtpEmail({ to, subject, html }) {
 
   const res = await fetch(gasMailUrl, {
     method: 'POST',
+    redirect: 'follow',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       secret: gasMailSecret,
@@ -33,8 +34,13 @@ async function sendOtpEmail({ to, subject, html }) {
   } catch (_) {}
 
   if (!res.ok || (parsed && parsed.ok === false)) {
-    console.error('❌ Mail Relay Error:', res.status, text);
-    const err = new Error(`Failed to send OTP email (${res.status}): ${parsed?.error || text}`);
+    console.error('❌ Mail Relay Error:', {
+      status: res.status,
+      body: text
+    });
+    const err = new Error(
+      `Failed to send OTP email (${res.status}): ${parsed?.error || text || 'Relay request failed'}`
+    );
     err.statusCode = 502;
     throw err;
   }
