@@ -1206,3 +1206,237 @@ input:focus, select:focus {
     padding: 24px 18px max(24px, env(safe-area-inset-bottom));
   }
 }
+
+/* ================= NEW AUTH, GOOGLE SIGN-IN & ADMIN ROLE STYLES ================= */
+.verify-badge {
+  margin-top: 9px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 0.79rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.verify-badge.verified {
+  background: var(--forest-tint);
+  border-color: #86EFAC;
+  color: var(--forest);
+}
+
+.auth-links-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-link-inline {
+  background: transparent;
+  min-height: auto;
+  padding: 2px 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.btn-link-inline:hover {
+  color: var(--brand-hover);
+  text-decoration: underline;
+}
+
+.btn-link-muted {
+  background: transparent;
+  min-height: auto;
+  padding: 2px 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.btn-link-muted:hover {
+  color: var(--ink);
+}
+
+.google-auth-wrap {
+  margin-top: 10px;
+}
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 10px;
+}
+
+.or-divider span {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.or-divider small {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  letter-spacing: 0.06em;
+}
+
+.btn-google {
+  width: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  min-height: 42px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-google:hover {
+  background: var(--surface-warm);
+  border-color: var(--espresso);
+}
+
+.admin-group-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-secondary);
+  margin-bottom: 9px;
+}
+
+.admin-user-card {
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-user-meta {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.role-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.role-chip.pending {
+  background: var(--saffron-tint);
+  color: #92400E;
+}
+
+.role-chip.active-seller {
+  background: var(--forest-tint);
+  color: var(--forest);
+}
+
+.role-chip.customer {
+  background: var(--surface-warm);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border);
+}
+
+.admin-action-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-action {
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  font-size: 0.77rem;
+  font-weight: 700;
+}
+
+.btn-action.accept {
+  background: var(--forest-tint);
+  color: var(--forest);
+  border: 1px solid #86EFAC;
+}
+
+.btn-action.accept:hover {
+  background: #BBF7D0;
+}
+
+.btn-action.reject {
+  background: var(--crimson-tint);
+  color: var(--crimson);
+  border: 1px solid #FECACA;
+}
+
+.btn-action.reject:hover {
+  background: #FCA5A5;
+}
+
+.btn-action.suspend {
+  background: var(--saffron-tint);
+  color: #92400E;
+  border: 1px solid #FCD34D;
+}
+
+.btn-action.suspend:hover {
+  background: #FDE68A;
+}
+
+.btn-action.demote {
+  background: var(--surface-warm);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.btn-action.demote:hover {
+  background: #E8DDD0;
+  border-color: var(--espresso);
+}
+
+.btn-action.promote {
+  background: var(--brand-tint);
+  color: var(--brand-hover);
+  border: 1px solid #FDBA74;
+}
+
+.btn-action.promote:hover {
+  background: #FED7AA;
+}
+
+@media (max-width: 560px) {
+  .admin-user-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-action-group {
+    width: 100%;
+  }
+
+  .btn-action {
+    flex: 1 1 auto;
+  }
+}
