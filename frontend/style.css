@@ -66,7 +66,7 @@ body {
 .nav-inner {
   max-width: 1260px;
   margin: 0 auto;
-  padding: 12px 20px;
+  padding: 10px 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -77,16 +77,15 @@ body {
   text-decoration: none;
   display: inline-flex;
   align-items: center;
-  overflow: visible;
+  flex-shrink: 0;
 }
 
 .brand-logo-img {
-  height: 125px;
+  height: 46px;
   width: auto;
-  max-width: 440px;
+  max-width: 220px;
   object-fit: contain;
   display: block;
-  margin: -38px 0;
 }
 
 .brand-sub {
@@ -1142,12 +1141,11 @@ input:focus, select:focus {
 
 @media (max-width: 560px) {
   .nav-inner {
-    padding: 10px 12px;
+    padding: 8px 12px;
   }
   .brand-logo-img {
-    height: 92px;
-    max-width: 280px;
-    margin: -28px 0;
+    height: 34px;
+    max-width: 165px;
   }
   .nav-btn {
     padding: 7px 11px;
