@@ -94,10 +94,14 @@
                 <span class="file-picker-icon">📷</span>
                 <div>
                   <strong id="file-picker-title">Choose Product Photo from Device</strong>
-                  <span class="muted" style="display:block; font-size:0.76rem;">JPG, PNG or WebP from Phone Gallery / Laptop</span>
+                  <span class="muted" style="display:block; font-size:0.76rem;">JPG, PNG or WebP • Clean background recommended</span>
                 </div>
               </label>
               <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
+
+              <div class="muted" style="font-size:0.74rem; margin-top:8px; line-height:1.45;">
+                <strong>Photo Guide:</strong> Clean/plain background • 4:3 or 1:1 ratio (e.g. 600×450px or 800×800px, min 400×300px) • Keep file under 2 MB (auto-resized up to 480px on upload).
+              </div>
 
               <div id="dish-preview-wrap" class="dish-preview-wrap hidden">
                 <img id="dish-preview-img" src="" alt="Product Preview" />
