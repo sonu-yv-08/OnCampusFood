@@ -48,7 +48,13 @@ const IMG_POOL = {
 
 function isKurkureItem(name = '') {
   const n = name.toLowerCase();
-  return n.includes('kurkure') || n.includes('kurekure') || n.includes('bhujia') || n.includes('namkeen') || n.includes('moong dal');
+  return (
+    n.includes('kurkure') ||
+    n.includes('kurekure') ||
+    n.includes('bhujia') ||
+    n.includes('namkeen') ||
+    n.includes('moong dal')
+  );
 }
 
 function getFallbackImageByName(name = '', category = '') {
@@ -62,22 +68,61 @@ function getFallbackImageByName(name = '', category = '') {
   if (n.includes('sandwich')) return IMG_POOL.sandwich;
   if (n.includes('burger')) return IMG_POOL.burger;
   if (n.includes('brownie')) return IMG_POOL.brownie;
-  if (n.includes('dairy milk') || n.includes('kitkat') || n.includes('snickers') || n.includes('chocolate bar') || n.includes('silk')) return IMG_POOL.chocolate;
-  if (n.includes('oreo') || n.includes('bourbon') || n.includes('hide & seek') || n.includes('dark fantasy') || n.includes('jim jam')) return IMG_POOL.biscuit;
-  if (n.includes('biscuit') || n.includes('cookie') || n.includes('parle-g') || n.includes('good day') || n.includes('monaco') || n.includes('marie') || n.includes('little hearts')) return IMG_POOL.cookie;
+  if (
+    n.includes('dairy milk') ||
+    n.includes('kitkat') ||
+    n.includes('snickers') ||
+    n.includes('chocolate bar') ||
+    n.includes('silk')
+  ) {
+    return IMG_POOL.chocolate;
+  }
+  if (
+    n.includes('oreo') ||
+    n.includes('bourbon') ||
+    n.includes('hide & seek') ||
+    n.includes('dark fantasy') ||
+    n.includes('jim jam')
+  ) {
+    return IMG_POOL.biscuit;
+  }
+  if (
+    n.includes('biscuit') ||
+    n.includes('cookie') ||
+    n.includes('parle-g') ||
+    n.includes('good day') ||
+    n.includes('monaco') ||
+    n.includes('marie') ||
+    n.includes('little hearts')
+  ) {
+    return IMG_POOL.cookie;
+  }
   if (n.includes('cold coffee') || n.includes('kool') || n.includes('milk')) return IMG_POOL.coldCoffee;
   if (n.includes('shake')) return IMG_POOL.shake;
   if (n.includes('soda') || n.includes('lime')) return IMG_POOL.soda;
   if (n.includes('chai') || n.includes('tea')) return IMG_POOL.chai;
-  if (n.includes('sting') || n.includes('cola') || n.includes('sprite') || n.includes('red bull') || n.includes('drink') || n.includes('can')) return IMG_POOL.coldDrink;
-  if (n.includes('maggi') || n.includes('noodle') || n.includes('yippee')) return n.includes('bowl') ? IMG_POOL.maggiBowl : IMG_POOL.noodles;
+  if (
+    n.includes('sting') ||
+    n.includes('cola') ||
+    n.includes('sprite') ||
+    n.includes('red bull') ||
+    n.includes('drink') ||
+    n.includes('can')
+  ) {
+    return IMG_POOL.coldDrink;
+  }
+  if (n.includes('maggi') || n.includes('noodle') || n.includes('yippee')) {
+    return n.includes('bowl') ? IMG_POOL.maggiBowl : IMG_POOL.noodles;
+  }
   if (n.includes('roll') || n.includes('wrap')) return IMG_POOL.roll;
   if (n.includes('fried rice') || n.includes('rice')) return IMG_POOL.friedRice;
   if (n.includes('dosa')) return IMG_POOL.dosa;
   if (n.includes('idli')) return IMG_POOL.idli;
   if (n.includes('omelette') || n.includes('egg')) return IMG_POOL.omelette;
   if (n.includes('pizza')) return IMG_POOL.pizza;
-  if (n.includes('paneer') || n.includes('masala') || n.includes('meal') || n.includes('bowl')) return IMG_POOL.curryMeal;
+  if (n.includes('paneer') || n.includes('masala') || n.includes('meal') || n.includes('bowl')) {
+    return IMG_POOL.curryMeal;
+  }
 
   if (category === 'Biscuits') return IMG_POOL.biscuit;
   if (category === 'Beverages') return IMG_POOL.coldDrink;
@@ -107,14 +152,34 @@ function buildSearchQuery(name = '', category = '') {
 
   const lower = cleanName.toLowerCase();
   if (isKurkureItem(lower)) return '';
-  if (lower.includes("lay's") || lower.includes('lays') || lower.includes('chips') || lower.includes('uncle chipps')) return 'potato chips';
-  if (lower.includes('bingo') || lower.includes('mad angles') || lower.includes('doritos')) return 'nachos chips';
-  if (lower.includes('oreo') || lower.includes('biscuit') || lower.includes('parle') || lower.includes('good day') || lower.includes('bourbon') || lower.includes('hide & seek') || lower.includes('dark fantasy') || lower.includes('jim jam') || lower.includes('monaco') || lower.includes('marie') || lower.includes('little hearts')) {
+  if (lower.includes("lay's") || lower.includes('lays') || lower.includes('chips') || lower.includes('uncle chipps')) {
+    return 'potato chips';
+  }
+  if (lower.includes('bingo') || lower.includes('mad angles') || lower.includes('doritos')) {
+    return 'nachos chips';
+  }
+  if (
+    lower.includes('oreo') ||
+    lower.includes('biscuit') ||
+    lower.includes('parle') ||
+    lower.includes('good day') ||
+    lower.includes('bourbon') ||
+    lower.includes('hide & seek') ||
+    lower.includes('dark fantasy') ||
+    lower.includes('jim jam') ||
+    lower.includes('monaco') ||
+    lower.includes('marie') ||
+    lower.includes('little hearts')
+  ) {
     return `${cleanName} cookies biscuits`;
   }
   if (lower.includes('cold coffee')) return 'iced cold coffee';
-  if (lower.includes('sting') || lower.includes('cola') || lower.includes('sprite') || lower.includes('red bull')) return 'cold drink soda';
-  if (lower.includes('maggi') || lower.includes('noodle') || lower.includes('yippee')) return 'instant noodles';
+  if (lower.includes('sting') || lower.includes('cola') || lower.includes('sprite') || lower.includes('red bull')) {
+    return 'cold drink soda';
+  }
+  if (lower.includes('maggi') || lower.includes('noodle') || lower.includes('yippee')) {
+    return 'instant noodles';
+  }
   if (lower.includes('roll')) return 'wrap roll food';
   if (lower.includes('samosa')) return 'samosa snack';
   if (lower.includes('momo')) return 'dumplings momos';
@@ -176,7 +241,12 @@ function resolveProductImage(name = '', category = '', explicitImage = '') {
   if (isKurkureItem(name)) {
     return IMG_POOL.kurkure;
   }
-  if (explicitImage && (explicitImage.startsWith('data:image/') || explicitImage.startsWith('http') || explicitImage.startsWith('/'))) {
+  if (
+    explicitImage &&
+    (explicitImage.startsWith('data:image/') ||
+      explicitImage.startsWith('http') ||
+      explicitImage.startsWith('/'))
+  ) {
     return explicitImage;
   }
   const query = buildSearchQuery(name, category);
@@ -237,6 +307,14 @@ function saveLocalState() {
 
 function getUserId(user) {
   return user?.id || user?._id || '';
+}
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function isTouchDevice() {
@@ -433,6 +511,30 @@ function buildFullCampusCatalog() {
   return catalog;
 }
 
+function redirectByRoleIfNeeded() {
+  if (sessionStorage.getItem('ocf_stay_storefront') === '1') {
+    return false;
+  }
+  if (currentUser?.role === 'seller') {
+    window.location.href = './seller.html';
+    return true;
+  }
+  if (currentUser?.role === 'admin') {
+    window.location.href = './admin.html';
+    return true;
+  }
+  return false;
+}
+
+function openRoleDashboard(role) {
+  sessionStorage.removeItem('ocf_stay_storefront');
+  if (role === 'seller') {
+    window.location.href = './seller.html';
+  } else if (role === 'admin') {
+    window.location.href = './admin.html';
+  }
+}
+
 function initApp() {
   if (redirectByRoleIfNeeded()) return;
   setupTouchBackExitGuard();
@@ -480,18 +582,6 @@ if (document.readyState === 'loading') {
   initApp();
 }
 
-function redirectByRoleIfNeeded() {
-  if (currentUser?.role === 'seller') {
-    window.location.href = './seller.html';
-    return true;
-  }
-  if (currentUser?.role === 'admin') {
-    window.location.href = './admin.html';
-    return true;
-  }
-  return false;
-}
-
 function updateUIByRole() {
   if (redirectByRoleIfNeeded()) return;
 
@@ -507,27 +597,37 @@ function updateUIByRole() {
       <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
     `;
     custView.classList.remove('hidden');
+    document.getElementById('customer-orders-section').classList.add('hidden');
     updateMobileBar();
     return;
   }
 
-  const becomeSellerBtn = currentUser.role === 'customer'
-    ? `<button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>`
-    : '';
+  let roleExtraBtn = '';
+  if (currentUser.role === 'customer') {
+    roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>`;
+  } else if (currentUser.role === 'seller') {
+    roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openRoleDashboard('seller')">Seller Panel</button>`;
+  } else if (currentUser.role === 'admin') {
+    roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openRoleDashboard('admin')">Admin Panel</button>`;
+  }
 
   nav.innerHTML = `
     <span style="font-size:0.84rem; color:var(--ink-secondary); margin-right:4px;">
       Hi, <strong style="color:var(--ink);">${escapeHtml(currentUser.name.split(' ')[0])}</strong>
     </span>
-    ${becomeSellerBtn}
+    ${roleExtraBtn}
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
 
   custView.classList.remove('hidden');
   document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
-  document.getElementById('customer-orders-section').classList.remove('hidden');
+  if (currentUser.role === 'customer') {
+    document.getElementById('customer-orders-section').classList.remove('hidden');
+    loadOrders();
+  } else {
+    document.getElementById('customer-orders-section').classList.add('hidden');
+  }
   updateMobileBar();
-  loadOrders();
 }
 
 function openSellerRequestModal() {
@@ -564,11 +664,11 @@ async function submitBecomeSeller(e) {
 
     alert(data.message);
     closeModals();
+    sessionStorage.removeItem('ocf_stay_storefront');
     localStorage.removeItem('hb_user');
     localStorage.removeItem('hb_token');
     currentUser = null;
     cart = [];
-    renderCart();
     window.location.href = './index.html';
   } catch (err) {
     alert('Request Error: ' + err.message);
@@ -752,6 +852,7 @@ async function handleGoogleSignIn() {
       return alert(data.message || 'Google sign-in failed.');
     }
 
+    sessionStorage.removeItem('ocf_stay_storefront');
     localStorage.setItem('hb_user', JSON.stringify(data.user));
     localStorage.setItem('hb_token', data.token);
     currentUser = data.user;
@@ -896,6 +997,7 @@ async function handleAuth(e) {
         }).catch(() => {});
       }
 
+      sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
@@ -970,6 +1072,7 @@ async function handleAuth(e) {
 
 function logout() {
   if (!confirm('Are you sure you want to log out?')) return;
+  sessionStorage.removeItem('ocf_stay_storefront');
   localStorage.removeItem('hb_user');
   localStorage.removeItem('hb_token');
   currentUser = null;
@@ -1389,14 +1492,6 @@ async function cancelCustomerOrder(orderId) {
   renderCustomerOrders(latestOrdersCache);
 }
 
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function refreshOrderChatDom(orderId) {
   const listEl = document.getElementById(`chat-list-${orderId}`);
   if (!listEl) return;
@@ -1517,6 +1612,7 @@ Object.assign(window, {
   openAuthModal,
   toggleRoleFields,
   closeModals,
+  openRoleDashboard,
   openSellerRequestModal,
   submitBecomeSeller,
   handleGoogleSignIn,
