@@ -116,11 +116,18 @@ svg {
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
-.nav-links button[onclick*="Logout"],
-.nav-links button[onclick*="logout"] {
-  margin-left: auto;
+.nav-action-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.logout-btn {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -1548,28 +1555,60 @@ input:focus, select:focus {
 @media (max-width: 600px) {
   .nav-inner {
     padding: 8px 12px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .brand-logo-link {
+    align-self: flex-start;
   }
 
   .brand-logo-img {
-    height: 34px;
-    max-width: 150px;
+    height: 32px;
+    max-width: 140px;
   }
 
   .nav-links {
+    width: 100%;
+    margin-left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-end;
     gap: 6px;
+  }
+
+  .nav-college-select {
+    order: 1;
+    width: auto !important;
+    max-width: 210px !important;
+    margin-top: 0 !important;
+    padding: 5px 10px !important;
+    min-height: 32px;
+    font-size: 0.78rem !important;
+  }
+
+  .nav-action-group {
+    order: 2;
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .nav-btn {
     padding: 6px 10px;
     font-size: 0.78rem;
     min-height: 34px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
-  .nav-college-select {
-    max-width: 128px;
-    padding: 5px 8px !important;
-    min-height: 32px;
-    font-size: 0.74rem !important;
+  .logout-btn {
+    margin-left: 0;
   }
 
   .container {

@@ -6,7 +6,6 @@ const FALLBACK_COLLEGES = [
   'JNTUK Kakinada'
 ];
 const FALLBACK_DEFAULT_COLLEGE = '';
-const SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
 
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
@@ -49,8 +48,6 @@ let signInWithGooglePopup = async () => {
   throw new Error('Google sign-in helper not loaded.');
 };
 
-let ordersViewMod = null;
-
 try {
   const collegesMod = await import('./colleges.js');
   if (typeof collegesMod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = collegesMod.DEFAULT_COLLEGE;
@@ -70,12 +67,6 @@ try {
   if (typeof authMod.signInWithGooglePopup === 'function') signInWithGooglePopup = authMod.signInWithGooglePopup;
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
-}
-
-try {
-  ordersViewMod = await import('./ordersView.js');
-} catch (err) {
-  console.warn('ordersView.js fallback active:', err?.message || err);
 }
 
 const isLocalHost =
@@ -518,39 +509,11 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
-function isValidIndianMobile(phone = '') {
-  const clean = String(phone || '').trim();
-  return /^[6-9]\d{9}$/.test(clean) && !/^(\d)\1{9}$/.test(clean);
-}
-
-function syncCheckoutFields() {
-  const addrEl = document.getElementById('delivery-address');
-  if (addrEl && currentUser && !addrEl.value.trim()) {
-    addrEl.value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
-  }
-
-  const phoneEl = document.getElementById('delivery-phone');
-  if (phoneEl && currentUser && !phoneEl.value.trim() && currentUser.phone) {
-    phoneEl.value = String(currentUser.phone).trim();
-  }
-}
-
-function syncFeedbackMailLink() {
-  const linkEl = document.getElementById('customer-feedback-mail-link');
-  if (!linkEl) return;
-  if (ordersViewMod && typeof ordersViewMod.buildCustomerFeedbackMailto === 'function') {
-    linkEl.href = ordersViewMod.buildCustomerFeedbackMailto(currentUser, activeCollege);
-  } else {
-    linkEl.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('OnCampusFood Feedback')}`;
-  }
-}
-
 function syncCollegeDropdownUI() {
   const sel = document.getElementById('college-selector');
   if (sel) {
     renderCollegeSelectOptions(sel, activeCollege);
   }
-  syncFeedbackMailLink();
 }
 
 function handleCollegeChange(newCollege) {
@@ -607,7 +570,7 @@ async function saveUserProfile(e) {
   const shopName = document.getElementById('profile-shop').value.trim();
 
   if (!name) return alert('Please enter your Full Name.');
-  if (phone && !isValidIndianMobile(phone)) {
+  if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
     return alert('Enter a valid 10-digit Indian mobile number.');
   }
 
@@ -705,7 +668,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'orders-status-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -768,70 +731,70 @@ async function parseJsonSafe(res) {
 }
 
 const TOP_SELLING_SEED = [
-  { _id: 'cat_top_1', name: 'Kurkure Masala Munch (75g)', price: 20, category: 'Snacks', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
-  { _id: 'cat_top_2', name: "Lay's India's Magic Masala (50g)", price: 20, category: 'Snacks', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_3', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_4', name: 'Bingo! Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.nachos },
-  { _id: 'cat_top_5', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_6', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_7', name: 'Coca-Cola Chilled Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_8', name: 'Sprite Cold Drink Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_9', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
-  { _id: 'cat_top_10', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_11', name: 'Cadbury Oreo Vanilla Creme Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_12', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_13', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_14', name: 'Good Day Butter Biscuits', price: 25, category: 'Biscuits', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_15', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus product', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit }
+  { _id: 'cat_top_1', name: 'Kurkure Masala Munch (75g)', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_2', name: "Lay's India's Magic Masala (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_3', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_4', name: 'Bingo! Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Night Canteen', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.nachos },
+  { _id: 'cat_top_5', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_6', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_7', name: 'Coca-Cola Chilled Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_8', name: 'Sprite Cold Drink Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_9', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus Brews', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
+  { _id: 'cat_top_10', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_11', name: 'Cadbury Oreo Vanilla Creme Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_12', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_13', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_14', name: 'Good Day Butter Biscuits', price: 25, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_15', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit }
 ];
 
 function buildFullCampusCatalog() {
   const catalog = [...TOP_SELLING_SEED];
   const templates = [
-    { name: 'Kurkure Puffcorn Yummy Cheese', price: 20, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.kurkure },
-    { name: "Lay's Spanish Tomato Tango", price: 20, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.chips },
-    { name: "Lay's American Style Cream & Onion", price: 20, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.chips },
-    { name: 'Doritos Nacho Cheese', price: 30, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.nachos },
-    { name: 'Bourbon Chocolate Cream Biscuits', price: 30, category: 'Biscuits', shop: 'Campus product', img: IMG_POOL.biscuit },
-    { name: 'Jim Jam Cream Biscuits', price: 25, category: 'Biscuits', shop: 'Campus product', img: IMG_POOL.cookie },
-    { name: 'Monaco Salted Cracker Biscuits', price: 20, category: 'Biscuits', shop: 'Campus product', img: IMG_POOL.cookie },
-    { name: 'Marie Gold Tea Biscuits', price: 20, category: 'Biscuits', shop: 'Campus product', img: IMG_POOL.cookie },
-    { name: 'Little Hearts Sugar Glazed Biscuits', price: 20, category: 'Biscuits', shop: 'Campus product', img: IMG_POOL.cookie },
-    { name: 'Haldiram Aloo Bhujia (150g)', price: 45, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.kurkure },
-    { name: 'Haldiram Moong Dal Namkeen', price: 35, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.kurkure },
-    { name: 'Peri Peri French Fries', price: 60, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.fries },
-    { name: 'Veg Steamed Momos (8 Pcs)', price: 70, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.momos },
-    { name: 'Paneer Fried Momos (8 Pcs)', price: 85, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.momos },
-    { name: 'Veg Grilled Cheese Sandwich', price: 65, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.sandwich },
-    { name: 'Aloo Tikki Burger', price: 55, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.burger },
-    { name: 'Cadbury KitKat 4 Finger', price: 30, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.chocolate },
-    { name: 'Snickers Peanut Bar', price: 40, category: 'Snacks', shop: 'Campus product', img: IMG_POOL.chocolate },
-    { name: 'Oreo Chocolate Shake', price: 75, category: 'Beverages', shop: 'Campus product', img: IMG_POOL.shake },
-    { name: 'KitKat Thick Shake', price: 80, category: 'Beverages', shop: 'Campus product', img: IMG_POOL.shake },
-    { name: 'Fresh Lime Soda', price: 35, category: 'Beverages', shop: 'Campus product', img: IMG_POOL.soda },
-    { name: 'Amul Kool Elaichi Milk', price: 25, category: 'Beverages', shop: 'Campus product', img: IMG_POOL.coldCoffee },
-    { name: 'Hot Ginger Masala Chai', price: 20, category: 'Beverages', shop: 'Campus product', img: IMG_POOL.chai },
-    { name: 'Paneer Bhurji Sandwich', price: 75, category: 'Meals', shop: 'Campus product', img: IMG_POOL.sandwich },
-    { name: 'Crispy Paneer Burger', price: 80, category: 'Meals', shop: 'Campus product', img: IMG_POOL.burger },
-    { name: 'Double Egg Roll', price: 75, category: 'Meals', shop: 'Campus product', img: IMG_POOL.roll },
-    { name: 'Paneer Tikka Roll', price: 85, category: 'Meals', shop: 'Campus product', img: IMG_POOL.roll },
-    { name: 'Chicken Tikka Roll', price: 95, category: 'Meals', shop: 'Campus product', img: IMG_POOL.roll },
-    { name: 'Veg Hakka Noodles', price: 80, category: 'Meals', shop: 'Campus product', img: IMG_POOL.maggiBowl },
-    { name: 'Schezwan Fried Rice', price: 85, category: 'Meals', shop: 'Campus product', img: IMG_POOL.friedRice },
-    { name: 'Paneer Butter Masala Bowl', price: 110, category: 'Meals', shop: 'Campus product', img: IMG_POOL.curryMeal },
-    { name: 'Chole Bhature Plate', price: 75, category: 'Meals', shop: 'Campus product', img: IMG_POOL.samosa },
-    { name: 'Masala Dosa with Sambar', price: 65, category: 'Meals', shop: 'Campus product', img: IMG_POOL.dosa },
-    { name: 'Idli Sambar (3 Pcs)', price: 45, category: 'Meals', shop: 'Campus product', img: IMG_POOL.idli },
-    { name: 'Margherita Cheese Pizza (7")', price: 115, category: 'Meals', shop: 'Campus product', img: IMG_POOL.pizza },
-    { name: 'Farmhouse Veg Pizza (7")', price: 135, category: 'Meals', shop: 'Campus product', img: IMG_POOL.pizza },
-    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.noodles },
-    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.maggiBowl },
-    { name: 'Double Masala Maggi', price: 50, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.noodles },
-    { name: 'Egg Bhurji Maggi', price: 65, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.noodles },
-    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.noodles },
-    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.omelette },
-    { name: 'Hot Chocolate Brownie', price: 70, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.brownie },
-    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Marketplace', shop: 'Campus product', img: IMG_POOL.fries }
+    { name: 'Kurkure Puffcorn Yummy Cheese', price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.kurkure },
+    { name: "Lay's Spanish Tomato Tango", price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chips },
+    { name: "Lay's American Style Cream & Onion", price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chips },
+    { name: 'Doritos Nacho Cheese', price: 30, category: 'Snacks', shop: 'Night Canteen', img: IMG_POOL.nachos },
+    { name: 'Bourbon Chocolate Cream Biscuits', price: 30, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.biscuit },
+    { name: 'Jim Jam Cream Biscuits', price: 25, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
+    { name: 'Monaco Salted Cracker Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
+    { name: 'Marie Gold Tea Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
+    { name: 'Little Hearts Sugar Glazed Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
+    { name: 'Haldiram Aloo Bhujia (150g)', price: 45, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.kurkure },
+    { name: 'Haldiram Moong Dal Namkeen', price: 35, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.kurkure },
+    { name: 'Peri Peri French Fries', price: 60, category: 'Snacks', shop: 'Night Canteen', img: IMG_POOL.fries },
+    { name: 'Veg Steamed Momos (8 Pcs)', price: 70, category: 'Snacks', shop: 'Campus Momos Hub', img: IMG_POOL.momos },
+    { name: 'Paneer Fried Momos (8 Pcs)', price: 85, category: 'Snacks', shop: 'Campus Momos Hub', img: IMG_POOL.momos },
+    { name: 'Veg Grilled Cheese Sandwich', price: 65, category: 'Snacks', shop: 'Main Canteen', img: IMG_POOL.sandwich },
+    { name: 'Aloo Tikki Burger', price: 55, category: 'Snacks', shop: 'Night Canteen', img: IMG_POOL.burger },
+    { name: 'Cadbury KitKat 4 Finger', price: 30, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chocolate },
+    { name: 'Snickers Peanut Bar', price: 40, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chocolate },
+    { name: 'Oreo Chocolate Shake', price: 75, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.shake },
+    { name: 'KitKat Thick Shake', price: 80, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.shake },
+    { name: 'Fresh Lime Soda', price: 35, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.soda },
+    { name: 'Amul Kool Elaichi Milk', price: 25, category: 'Beverages', shop: 'Campus Mart', img: IMG_POOL.coldCoffee },
+    { name: 'Hot Ginger Masala Chai', price: 20, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.chai },
+    { name: 'Paneer Bhurji Sandwich', price: 75, category: 'Meals', shop: 'Main Canteen', img: IMG_POOL.sandwich },
+    { name: 'Crispy Paneer Burger', price: 80, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.burger },
+    { name: 'Double Egg Roll', price: 75, category: 'Meals', shop: 'Campus Roll Corner', img: IMG_POOL.roll },
+    { name: 'Paneer Tikka Roll', price: 85, category: 'Meals', shop: 'Campus Roll Corner', img: IMG_POOL.roll },
+    { name: 'Chicken Tikka Roll', price: 95, category: 'Meals', shop: 'Campus Roll Corner', img: IMG_POOL.roll },
+    { name: 'Veg Hakka Noodles', price: 80, category: 'Meals', shop: 'Wok & Bowl', img: IMG_POOL.maggiBowl },
+    { name: 'Schezwan Fried Rice', price: 85, category: 'Meals', shop: 'Wok & Bowl', img: IMG_POOL.friedRice },
+    { name: 'Paneer Butter Masala Bowl', price: 110, category: 'Meals', shop: 'Main Canteen', img: IMG_POOL.curryMeal },
+    { name: 'Chole Bhature Plate', price: 75, category: 'Meals', shop: 'Main Canteen', img: IMG_POOL.samosa },
+    { name: 'Masala Dosa with Sambar', price: 65, category: 'Meals', shop: 'South Express', img: IMG_POOL.dosa },
+    { name: 'Idli Sambar (3 Pcs)', price: 45, category: 'Meals', shop: 'South Express', img: IMG_POOL.idli },
+    { name: 'Margherita Cheese Pizza (7")', price: 115, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
+    { name: 'Farmhouse Veg Pizza (7")', price: 135, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
+    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.maggiBowl },
+    { name: 'Double Masala Maggi', price: 50, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Egg Bhurji Maggi', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.omelette },
+    { name: 'Hot Chocolate Brownie', price: 70, category: 'Marketplace', shop: 'Campus Brews', img: IMG_POOL.brownie },
+    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Marketplace', shop: 'Campus Slice', img: IMG_POOL.fries }
   ];
 
   const packVariants = ['', ' (Family Pack)', ' (Combo)', ' (Special)'];
@@ -848,7 +811,7 @@ function buildFullCampusCatalog() {
         name: itemName,
         price: base.price + extraPrice,
         category: normCat,
-        shopName: 'Campus product',
+        shopName: base.shop,
         college: DEFAULT_COLLEGE,
         inStock: false,
         isTop: false,
@@ -972,9 +935,11 @@ function updateUIByRole() {
 
   if (!currentUser) {
     nav.innerHTML = `
-      <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
-      <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
-      <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+      <div class="nav-action-group">
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      </div>
     `;
     syncCollegeDropdownUI();
     custView.classList.remove('hidden');
@@ -985,10 +950,7 @@ function updateUIByRole() {
 
   let roleExtraBtn = '';
   if (currentUser.role === 'customer') {
-    roleExtraBtn = `
-      <button type="button" class="btn-outline nav-btn" onclick="openMyOrdersView()">My Orders</button>
-      <button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>
-    `;
+    roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>`;
   } else if (currentUser.role === 'seller') {
     roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openRoleDashboard('seller')">Seller Panel</button>`;
   } else if (currentUser.role === 'admin') {
@@ -996,15 +958,17 @@ function updateUIByRole() {
   }
 
   nav.innerHTML = `
-    <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
-    ${renderProfileChipHtml()}
-    ${roleExtraBtn}
-    <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
+    <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+    <div class="nav-action-group">
+      ${renderProfileChipHtml()}
+      ${roleExtraBtn}
+      <button type="button" class="btn-primary nav-btn logout-btn" onclick="logout()">Logout</button>
+    </div>
   `;
   syncCollegeDropdownUI();
-  syncCheckoutFields();
 
   custView.classList.remove('hidden');
+  document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
   if (currentUser.role === 'customer') {
     document.getElementById('customer-orders-section').classList.remove('hidden');
     loadOrders();
@@ -1028,7 +992,7 @@ async function submitBecomeSeller(e) {
   const shopName = document.getElementById('req-shop-name').value.trim();
   const phone = document.getElementById('req-seller-phone').value.trim();
   if (!shopName) return alert('Please enter your Canteen / Shop Name!');
-  if (!isValidIndianMobile(phone)) {
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
 
@@ -1192,36 +1156,12 @@ function toggleRoleFields() {
   document.getElementById('seller-fields').classList.toggle('hidden', role !== 'seller');
 }
 
-function closeOrdersStatusView() {
-  if (ordersViewMod && typeof ordersViewMod.closeOrdersStatusView === 'function') {
-    ordersViewMod.closeOrdersStatusView('orders-status-modal');
-    return;
-  }
-  const m = document.getElementById('orders-status-modal');
-  if (m) m.classList.add('hidden');
-}
-
-async function openMyOrdersView() {
-  if (!currentUser) return openAuthModal('login');
-  if (ordersViewMod && typeof ordersViewMod.openOrdersStatusView === 'function') {
-    ordersViewMod.openOrdersStatusView({
-      modalId: 'orders-status-modal',
-      sectionId: 'customer-orders-section'
-    });
-  } else {
-    const m = document.getElementById('orders-status-modal');
-    if (m) m.classList.remove('hidden');
-  }
-  await loadOrders();
-}
-
 function closeModals() {
   stopVerifyPolling();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
   const sellerReqModal = document.getElementById('seller-request-modal');
   if (sellerReqModal) sellerReqModal.classList.add('hidden');
-  closeOrdersStatusView();
   closeProfileModal();
 }
 
@@ -1431,7 +1371,7 @@ async function handleAuth(e) {
   const shopName = document.getElementById('auth-shop').value.trim();
 
   if (!name) return alert('Please enter your Full Name!');
-  if (!isValidIndianMobile(phone)) {
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
   if (password.length < 6) {
@@ -1551,7 +1491,6 @@ async function fetchFood() {
     return {
       ...catItem,
       name: cleanName,
-      shopName: 'Campus product',
       category: normCat,
       college: itemCol,
       inStock: isAvail,
@@ -1578,7 +1517,7 @@ async function fetchFood() {
         ...sItem,
         name: cleanName,
         price: Number(sItem.price) || 20,
-        shopName: String(sItem.shopName || '').trim() || 'Campus product',
+        shopName: String(sItem.shopName || 'Campus Kitchen').trim(),
         category: normCat,
         college: itemCol,
         sellerId: sItem.sellerId || 'campus_store',
@@ -1775,26 +1714,13 @@ async function initiateCheckout() {
   if (!cart.length) return alert('Please add available items first!');
   const currentCol = getSelectedCollege(activeCollege);
   if (!currentCol) return alert('Please select your college from the top bar first!');
-
   const address = document.getElementById('delivery-address').value.trim();
   if (!address) return alert('Please enter your Hostel Block & Room Number!');
-
-  const phoneEl = document.getElementById('delivery-phone');
-  const phone = (phoneEl ? phoneEl.value : currentUser.phone || '').trim();
-  if (!isValidIndianMobile(phone)) {
-    if (phoneEl) phoneEl.focus();
-    return alert('Please enter a valid 10-digit Mobile Number!');
-  }
-
-  if (phone !== (currentUser.phone || '')) {
-    currentUser = { ...currentUser, phone };
-    localStorage.setItem('hb_user', JSON.stringify(currentUser));
-  }
 
   const selectedPayMode = document.querySelector('input[name="payMode"]:checked').value;
 
   if (selectedPayMode === 'COD') {
-    await submitOrderToBackend('COD', null, phone);
+    await submitOrderToBackend('COD', null);
     return;
   }
 
@@ -1824,19 +1750,11 @@ async function confirmUtrOrder() {
   if (!/^\d{12}$/.test(utr)) {
     return alert('Please enter exact 12-digit numeric UPI Transaction / UTR ID!');
   }
-  const phoneEl = document.getElementById('delivery-phone');
-  const phone = (phoneEl ? phoneEl.value : currentUser?.phone || '').trim();
-  if (!isValidIndianMobile(phone)) {
-    if (phoneEl) phoneEl.focus();
-    return alert('Please enter a valid 10-digit Mobile Number!');
-  }
-  await submitOrderToBackend('UPI_QR', utr, phone);
+  await submitOrderToBackend('UPI_QR', utr);
 }
 
-async function submitOrderToBackend(paymentMethod, utrNumber, customerPhoneArg = '') {
+async function submitOrderToBackend(paymentMethod, utrNumber) {
   const address = document.getElementById('delivery-address').value.trim();
-  const phoneEl = document.getElementById('delivery-phone');
-  const finalPhone = String(customerPhoneArg || (phoneEl ? phoneEl.value : currentUser?.phone) || '').trim();
   const nowMs = Date.now();
   const cleanItems = cart.map(c => ({
     foodId: String(c.foodId || ''),
@@ -1855,7 +1773,7 @@ async function submitOrderToBackend(paymentMethod, utrNumber, customerPhoneArg =
       body: JSON.stringify({
         customerId: getUserId(currentUser) || 'guest_customer',
         customerName: currentUser.name || 'Student',
-        customerPhone: finalPhone,
+        customerPhone: currentUser.phone || '',
         college: getSelectedCollege(activeCollege),
         deliveryAddress: address,
         items: cleanItems,
@@ -1978,16 +1896,13 @@ async function cancelCustomerOrder(orderId) {
 }
 
 function refreshOrderChatDom(orderId) {
-  const listEls = document.querySelectorAll(`[id="chat-list-${orderId}"]`);
-  if (!listEls.length) return;
+  const listEl = document.getElementById(`chat-list-${orderId}`);
+  if (!listEl) return;
   const msgs = orderChats[orderId] || [];
-  const html = msgs.length
+  listEl.innerHTML = msgs.length
     ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
     : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
-  listEls.forEach(listEl => {
-    listEl.innerHTML = html;
-    listEl.scrollTop = listEl.scrollHeight;
-  });
+  listEl.scrollTop = listEl.scrollHeight;
 }
 
 function renderChatBox(order, canSend) {
@@ -2025,10 +1940,9 @@ function renderChatBox(order, canSend) {
 }
 
 async function sendOrderChat(orderId) {
-  const inputs = Array.from(document.querySelectorAll(`[id="chat-input-${orderId}"]`));
-  const activeInput = inputs.find(el => el.value && el.value.trim()) || inputs[0];
-  if (!activeInput) return;
-  const text = activeInput.value.trim();
+  const input = document.getElementById(`chat-input-${orderId}`);
+  if (!input) return;
+  const text = input.value.trim();
   if (!text) return;
 
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
@@ -2039,7 +1953,7 @@ async function sendOrderChat(orderId) {
   }
   orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
   saveLocalState();
-  inputs.forEach(el => { el.value = ''; });
+  input.value = '';
   refreshOrderChatDom(orderId);
 
   try {
@@ -2054,26 +1968,8 @@ async function sendOrderChat(orderId) {
 }
 
 function renderCustomerOrders(orders) {
-  const sectionList = document.getElementById('customer-orders-list');
-  const modalList = document.getElementById('modal-customer-orders-list');
-
-  if (ordersViewMod && typeof ordersViewMod.renderOrdersCollectionHtml === 'function') {
-    const richHtml = ordersViewMod.renderOrdersCollectionHtml(orders, {
-      getRemainingCancelMs,
-      formatCountdown,
-      getStatusBadgeClass,
-      maskUtr,
-      renderChatBox,
-      currentUser,
-      activeCollege
-    });
-    if (sectionList) sectionList.innerHTML = richHtml;
-    if (modalList) modalList.innerHTML = richHtml;
-    return;
-  }
-
   const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
-  const fallbackHtml = orders.map(o => {
+  document.getElementById('customer-orders-list').innerHTML = orders.map(o => {
     const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
     const canCancel = remMs > 0;
     return `
@@ -2098,9 +1994,6 @@ function renderCustomerOrders(orders) {
       </div>
     `;
   }).join('') || '<p class="muted">No orders placed yet.</p>';
-
-  if (sectionList) sectionList.innerHTML = fallbackHtml;
-  if (modalList) modalList.innerHTML = fallbackHtml;
 }
 
 async function loadOrders() {
@@ -2141,8 +2034,6 @@ Object.assign(window, {
   cancelCustomerOrder,
   sendOrderChat,
   loadOrders,
-  openMyOrdersView,
-  closeOrdersStatusView,
   syncSellerCategorySelect,
   syncSellerPhotoRequirement,
   onSellerPhotoInputChange,
