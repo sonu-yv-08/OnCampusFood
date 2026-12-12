@@ -56,7 +56,7 @@ const IMG_POOL = {
 };
 
 function isKurkureItem(name = '') {
-  const n = name.toLowerCase();
+  const n = String(name || '').toLowerCase();
   return (
     n.includes('kurkure') ||
     n.includes('kurekure') ||
@@ -79,7 +79,7 @@ function normalizeCategoryName(category = '', hasCustomUpload = false, isCustomP
 }
 
 function getFallbackImageByName(name = '', category = '') {
-  const n = name.toLowerCase();
+  const n = String(name || '').toLowerCase();
   if (isKurkureItem(n)) return IMG_POOL.kurkure;
   if (n.includes('lay') || n.includes('chip') || n.includes('uncle chipps')) return IMG_POOL.chips;
   if (n.includes('nachos') || n.includes('doritos') || n.includes('mad angles') || n.includes('bingo')) return IMG_POOL.nachos;
@@ -164,7 +164,7 @@ function saveOpenverseCache() {
 }
 
 function buildSearchQuery(name = '', category = '') {
-  const cleanName = name
+  const cleanName = String(name || '')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b(75g|50g|250ml|300ml|2 pcs|3 pcs|8 pcs|7"|2 eggs|pack|combo|special|family)\b/gi, ' ')
     .replace(/[^a-zA-Z0-9\s]/g, ' ')
@@ -280,6 +280,7 @@ function resolveProductImage(name = '', category = '', explicitImage = '') {
 async function hydrateVisibleOpenverseImages(items) {
   const candidates = items.filter(
     item =>
+      item &&
       !isKurkureItem(item.name) &&
       item.category !== 'Marketplace' &&
       !(item.image && item.image.startsWith('data:image/'))
@@ -1178,8 +1179,8 @@ function getDefaultOrderRank(item) {
   if (item.isTop) {
     baseRank = 0;
   } else {
-    const cat = (item.category || '').toLowerCase();
-    const n = (item.name || '').toLowerCase();
+    const cat = String(item.category || '').toLowerCase();
+    const n = String(item.name || item.title || '').toLowerCase();
     if (
       cat === 'snacks' ||
       cat === 'beverages' ||
@@ -1218,12 +1219,13 @@ async function fetchFood() {
 
   const activeSellerNames = new Set(
     sellerItems
-      .filter(s => s.inStock !== false)
-      .map(s => (s.name || '').trim().toLowerCase())
+      .filter(s => s && s.inStock !== false)
+      .map(s => String(s?.name || s?.title || '').trim().toLowerCase())
+      .filter(Boolean)
   );
 
   const syncedCatalog = baseCatalog.map(catItem => {
-    const isAvail = activeSellerNames.has(catItem.name.trim().toLowerCase());
+    const isAvail = activeSellerNames.has(String(catItem.name || '').trim().toLowerCase());
     const normCat = normalizeCategoryName(catItem.category);
     return {
       ...catItem,
@@ -1235,24 +1237,30 @@ async function fetchFood() {
     };
   });
 
-  const markedSellerItems = sellerItems.map(sItem => {
-    const isAvail = sItem.inStock !== false;
-    const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
-    const normCat = normalizeCategoryName(
-      sItem.category,
-      hasUploadedPhoto,
-      Boolean(sItem.isCustom || sItem.isCustomProduct)
-    );
-    return {
-      ...sItem,
-      category: normCat,
-      sellerId: sItem.sellerId || 'campus_store',
-      inStock: isAvail,
-      isSellerAdded: true,
-      canOrder: isAvail,
-      image: resolveProductImage(sItem.name, normCat, sItem.image)
-    };
-  });
+  const markedSellerItems = sellerItems
+    .filter(sItem => sItem && typeof sItem === 'object')
+    .map((sItem, index) => {
+      const cleanName = String(sItem?.name || sItem?.title || '').trim() || `Campus Item #${index + 1}`;
+      const isAvail = sItem.inStock !== false;
+      const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
+      const normCat = normalizeCategoryName(
+        sItem.category,
+        hasUploadedPhoto,
+        Boolean(sItem.isCustom || sItem.isCustomProduct)
+      );
+      return {
+        ...sItem,
+        name: cleanName,
+        price: Number(sItem.price) || 20,
+        shopName: String(sItem.shopName || 'Campus Kitchen').trim(),
+        category: normCat,
+        sellerId: sItem.sellerId || 'campus_store',
+        inStock: isAvail,
+        isSellerAdded: true,
+        canOrder: isAvail,
+        image: resolveProductImage(cleanName, normCat, sItem.image)
+      };
+    });
 
   const merged = [...markedSellerItems, ...syncedCatalog];
   merged.sort((a, b) => getDefaultOrderRank(a) - getDefaultOrderRank(b));
@@ -1283,13 +1291,15 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
   let filtered = activeCategory === 'All'
     ? allFood
-    : allFood.filter(f => normalizeCategoryName(f.category) === activeCategory);
+    : allFood.filter(f => normalizeCategoryName(f?.category) === activeCategory);
+
   if (q) {
-    filtered = filtered.filter(f =>
-      f.name.toLowerCase().includes(q) ||
-      (f.shopName || '').toLowerCase().includes(q) ||
-      (f.category || '').toLowerCase().includes(q)
-    );
+    filtered = filtered.filter(f => {
+      const itemName = String(f?.name || f?.title || '').toLowerCase();
+      const shopName = String(f?.shopName || '').toLowerCase();
+      const catName = String(f?.category || '').toLowerCase();
+      return itemName.includes(q) || shopName.includes(q) || catName.includes(q);
+    });
   }
 
   const label = document.getElementById('catalog-count-label');
