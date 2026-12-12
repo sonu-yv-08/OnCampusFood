@@ -20,6 +20,7 @@
       </a>
 
       <nav id="admin-nav-actions" class="nav-links">
+        <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <a href="./index.html" class="btn-outline nav-btn">Storefront</a>
         <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
       </nav>
@@ -73,7 +74,18 @@
 
     const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'admin') {
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
+    }
+
+    function goBackToMainPage() {
+      window.location.href = './index.html';
+    }
+
+    if (window.history && typeof window.history.pushState === 'function') {
+      window.history.pushState({ page: 'admin' }, '', window.location.href);
+      window.addEventListener('popstate', () => {
+        window.location.href = './index.html';
+      });
     }
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
@@ -98,9 +110,10 @@
     }
 
     function adminLogout() {
+      if (!confirm('Are you sure you want to log out?')) return;
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
     }
 
     function markPayoutSettled(orderId) {
@@ -292,6 +305,7 @@
     }
 
     Object.assign(window, {
+      goBackToMainPage,
       adminLogout,
       markPayoutSettled,
       acceptSellerRequest,

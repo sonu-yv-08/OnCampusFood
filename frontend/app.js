@@ -223,6 +223,10 @@ let verifiedSignupUid = '';
 let verifiedSignupEmail = '';
 let verifyPollTimer = null;
 
+// Touch device double-back-to-exit state
+let lastBackPressAt = 0;
+let allowBrowserExit = false;
+
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
 
@@ -233,6 +237,81 @@ function saveLocalState() {
 
 function getUserId(user) {
   return user?.id || user?._id || '';
+}
+
+function isTouchDevice() {
+  return (
+    'ontouchstart' in window ||
+    (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+    window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
+function showExitToast(message) {
+  let toast = document.getElementById('exit-back-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'exit-back-toast';
+    toast.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:max(24px, env(safe-area-inset-bottom))',
+      'transform:translateX(-50%)',
+      'background:rgba(28, 23, 20, 0.94)',
+      'color:#FFFFFF',
+      'padding:10px 18px',
+      'border-radius:999px',
+      'font-size:0.84rem',
+      'font-weight:700',
+      'letter-spacing:0.01em',
+      'box-shadow:0 10px 26px rgba(0,0,0,0.28)',
+      'z-index:200',
+      'pointer-events:none',
+      'transition:opacity 0.2s ease'
+    ].join(';');
+    document.body.appendChild(toast);
+  }
+  toast.innerText = message;
+  toast.style.opacity = '1';
+  clearTimeout(toast._hideTimer);
+  toast._hideTimer = setTimeout(() => {
+    toast.style.opacity = '0';
+  }, 2000);
+}
+
+function isAnyModalOpen() {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal'].some(id => {
+    const el = document.getElementById(id);
+    return el && !el.classList.contains('hidden');
+  });
+}
+
+function setupTouchBackExitGuard() {
+  if (!isTouchDevice()) return;
+  if (!window.history || typeof window.history.pushState !== 'function') return;
+
+  window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+
+  window.addEventListener('popstate', () => {
+    if (allowBrowserExit) return;
+
+    if (isAnyModalOpen()) {
+      closeModals();
+      window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastBackPressAt < 2000) {
+      allowBrowserExit = true;
+      window.history.back();
+      return;
+    }
+
+    lastBackPressAt = now;
+    showExitToast('Press back again to exit');
+    window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+  });
 }
 
 async function parseJsonSafe(res) {
@@ -356,6 +435,7 @@ function buildFullCampusCatalog() {
 
 function initApp() {
   if (redirectByRoleIfNeeded()) return;
+  setupTouchBackExitGuard();
   updateUIByRole();
   fetchFood();
 
@@ -402,11 +482,11 @@ if (document.readyState === 'loading') {
 
 function redirectByRoleIfNeeded() {
   if (currentUser?.role === 'seller') {
-    window.location.replace('./seller.html');
+    window.location.href = './seller.html';
     return true;
   }
   if (currentUser?.role === 'admin') {
-    window.location.replace('./admin.html');
+    window.location.href = './admin.html';
     return true;
   }
   return false;
@@ -484,7 +564,12 @@ async function submitBecomeSeller(e) {
 
     alert(data.message);
     closeModals();
-    logout();
+    localStorage.removeItem('hb_user');
+    localStorage.removeItem('hb_token');
+    currentUser = null;
+    cart = [];
+    renderCart();
+    window.location.href = './index.html';
   } catch (err) {
     alert('Request Error: ' + err.message);
   } finally {
@@ -884,12 +969,12 @@ async function handleAuth(e) {
 }
 
 function logout() {
+  if (!confirm('Are you sure you want to log out?')) return;
   localStorage.removeItem('hb_user');
   localStorage.removeItem('hb_token');
   currentUser = null;
   cart = [];
-  renderCart();
-  updateUIByRole();
+  window.location.href = './index.html';
 }
 
 function getDefaultOrderRank(item) {

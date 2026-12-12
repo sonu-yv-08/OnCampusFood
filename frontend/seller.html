@@ -20,6 +20,7 @@
       </a>
 
       <nav id="seller-nav-actions" class="nav-links">
+        <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <a href="./index.html" class="btn-outline nav-btn">Storefront</a>
         <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
       </nav>
@@ -141,7 +142,18 @@
 
     const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'seller') {
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
+    }
+
+    function goBackToMainPage() {
+      window.location.href = './index.html';
+    }
+
+    if (window.history && typeof window.history.pushState === 'function') {
+      window.history.pushState({ page: 'seller' }, '', window.location.href);
+      window.addEventListener('popstate', () => {
+        window.location.href = './index.html';
+      });
     }
 
     let uploadedDishDataUrl = '';
@@ -170,9 +182,10 @@
     }
 
     function sellerLogout() {
+      if (!confirm('Are you sure you want to log out?')) return;
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
     }
 
     function handlePresetSelect() {
@@ -455,6 +468,7 @@
     }
 
     Object.assign(window, {
+      goBackToMainPage,
       sellerLogout,
       handlePresetSelect,
       handleDishPhotoSelect,
