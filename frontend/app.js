@@ -1009,8 +1009,8 @@ function updateUIByRole() {
   nav.innerHTML = `
     <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
     <div class="nav-action-group">
-      ${renderProfileChipHtml()}
       ${roleExtraBtn}
+      ${renderProfileChipHtml()}
     </div>
   `;
   syncCollegeDropdownUI();
