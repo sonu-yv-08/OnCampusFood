@@ -45,7 +45,13 @@
       </a>
 
       <nav id="nav-actions" class="nav-links">
-        <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+        <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)">
+          <option value="SRM University-AP">SRM University-AP</option>
+          <option value="VIT-AP University">VIT-AP University</option>
+          <option value="KL University">KL University</option>
+          <option value="Andhra University">Andhra University</option>
+          <option value="JNTUK Kakinada">JNTUK Kakinada</option>
+        </select>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
       </nav>
