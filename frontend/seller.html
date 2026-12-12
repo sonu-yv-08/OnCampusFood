@@ -35,6 +35,7 @@
           <h2>Seller Kitchen Dashboard</h2>
         </div>
         <div class="seller-topbar-actions">
+          <a id="seller-mail-admin-btn" href="mailto:oncampusfood14@gmail.com?subject=Seller%20Support%20-%20OnCampusFood" class="btn-outline nav-btn" style="text-decoration:none;">Mail Admin</a>
           <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders()">Refresh Orders</button>
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
         </div>
@@ -126,8 +127,17 @@
         </div>
 
         <div class="panel seller-orders-panel">
-          <h3>Incoming Student Orders</h3>
-          <p class="muted">Accept or reject orders and chat directly with students.</p>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <h3>Incoming Student Orders</h3>
+              <p class="muted">Accept or reject orders and chat directly with students.</p>
+            </div>
+            <a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>
+          </div>
+          <div id="seller-earnings-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin:12px 0;">
+            <div class="stat-pill">Completed Orders: <strong>0</strong></div>
+            <div class="stat-pill">Total Collected: <strong>₹0</strong></div>
+          </div>
           <div id="seller-orders-list" class="order-list"></div>
         </div>
       </div>
@@ -177,6 +187,7 @@
       'JNTUK Kakinada'
     ];
     const FALLBACK_DEFAULT = '';
+    const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
 
     let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
     let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
@@ -253,6 +264,13 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function syncSellerMailLink() {
+      const topBtn = document.getElementById('seller-mail-admin-btn');
+      if (!topBtn) return;
+      const shop = encodeURIComponent(currentUser?.shopName || currentUser?.name || 'Seller');
+      topBtn.href = `mailto:${ADMIN_SUPPORT_EMAIL}?subject=${encodeURIComponent('Seller Query - OnCampusFood')}&body=${encodeURIComponent(`Shop: ${decodeURIComponent(shop)}\nEmail: ${currentUser?.email || ''}\n\nQuery:\n`)}`;
     }
 
     async function parseJsonSafe(res) {
@@ -349,6 +367,7 @@
         document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
         refreshSellerProfileButton();
+        syncSellerMailLink();
         closeSellerProfileModal();
         alert('Seller profile updated!');
       } catch {
@@ -589,6 +608,33 @@
       return '';
     }
 
+    function isSellerOrderCompleted(order) {
+      return order.orderStatus === 'Delivered' || order.paymentStatus === 'Verified & Paid';
+    }
+
+    function getOrderSellerAmount(order, sellerId) {
+      if (Array.isArray(order.items) && order.items.length > 0 && sellerId) {
+        const matching = order.items.filter(i => !i.sellerId || i.sellerId === sellerId);
+        if (matching.length > 0) {
+          return matching.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.quantity) || 1), 0);
+        }
+      }
+      return Number(order.totalAmount) || 0;
+    }
+
+    function renderSellerEarningsSummary(orders) {
+      const wrap = document.getElementById('seller-earnings-summary');
+      if (!wrap) return;
+      const uid = getUserId(currentUser);
+      const completedOrders = orders.filter(isSellerOrderCompleted);
+      const totalCollected = completedOrders.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
+
+      wrap.innerHTML = `
+        <div class="stat-pill">Completed Orders: <strong>${completedOrders.length}</strong></div>
+        <div class="stat-pill">Total Collected: <strong>₹${totalCollected}</strong></div>
+      `;
+    }
+
     function renderChatBox(order) {
       const orderId = order._id;
       const msgs = orderChats[orderId] || [];
@@ -653,13 +699,15 @@
         const { ok, data: orders } = await parseJsonSafe(res);
         if (!ok || !Array.isArray(orders)) return;
 
+        renderSellerEarningsSummary(orders);
+
         document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
           <div class="order-card">
             <div class="order-top">
               <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
               <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
             </div>
-            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone)}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
+            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
             <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
             <p style="margin-top:6px; font-size:0.85rem;">
               Mode: <strong>${o.paymentMethod}</strong> ·
@@ -699,6 +747,7 @@
       );
       syncMarketplacePhotoRequirement();
       refreshSellerProfileButton();
+      syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders();
       setInterval(loadSellerOrders, 12000);

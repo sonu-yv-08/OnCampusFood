@@ -22,6 +22,27 @@
   margin-bottom: 4px;
 }
 
+.seller-orders-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seller-admin-mail-link {
+  text-decoration: none;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+#seller-earnings-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
 .seller-menu-heading {
   margin-top: 26px;
   font-family: 'Fraunces', serif;

@@ -6,6 +6,7 @@ const FALLBACK_COLLEGES = [
   'JNTUK Kakinada'
 ];
 const FALLBACK_DEFAULT_COLLEGE = '';
+const SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
 
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
@@ -48,6 +49,8 @@ let signInWithGooglePopup = async () => {
   throw new Error('Google sign-in helper not loaded.');
 };
 
+let ordersViewMod = null;
+
 try {
   const collegesMod = await import('./colleges.js');
   if (typeof collegesMod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = collegesMod.DEFAULT_COLLEGE;
@@ -67,6 +70,12 @@ try {
   if (typeof authMod.signInWithGooglePopup === 'function') signInWithGooglePopup = authMod.signInWithGooglePopup;
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
+}
+
+try {
+  ordersViewMod = await import('./ordersView.js');
+} catch (err) {
+  console.warn('ordersView.js fallback active:', err?.message || err);
 }
 
 const isLocalHost =
@@ -509,11 +518,39 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function isValidIndianMobile(phone = '') {
+  const clean = String(phone || '').trim();
+  return /^[6-9]\d{9}$/.test(clean) && !/^(\d)\1{9}$/.test(clean);
+}
+
+function syncCheckoutFields() {
+  const addrEl = document.getElementById('delivery-address');
+  if (addrEl && currentUser && !addrEl.value.trim()) {
+    addrEl.value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
+  }
+
+  const phoneEl = document.getElementById('delivery-phone');
+  if (phoneEl && currentUser && !phoneEl.value.trim() && currentUser.phone) {
+    phoneEl.value = String(currentUser.phone).trim();
+  }
+}
+
+function syncFeedbackMailLink() {
+  const linkEl = document.getElementById('customer-feedback-mail-link');
+  if (!linkEl) return;
+  if (ordersViewMod && typeof ordersViewMod.buildCustomerFeedbackMailto === 'function') {
+    linkEl.href = ordersViewMod.buildCustomerFeedbackMailto(currentUser, activeCollege);
+  } else {
+    linkEl.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('OnCampusFood Feedback')}`;
+  }
+}
+
 function syncCollegeDropdownUI() {
   const sel = document.getElementById('college-selector');
   if (sel) {
     renderCollegeSelectOptions(sel, activeCollege);
   }
+  syncFeedbackMailLink();
 }
 
 function handleCollegeChange(newCollege) {
@@ -570,7 +607,7 @@ async function saveUserProfile(e) {
   const shopName = document.getElementById('profile-shop').value.trim();
 
   if (!name) return alert('Please enter your Full Name.');
-  if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
+  if (phone && !isValidIndianMobile(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number.');
   }
 
@@ -668,7 +705,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'orders-status-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -948,7 +985,10 @@ function updateUIByRole() {
 
   let roleExtraBtn = '';
   if (currentUser.role === 'customer') {
-    roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>`;
+    roleExtraBtn = `
+      <button type="button" class="btn-outline nav-btn" onclick="openMyOrdersView()">My Orders</button>
+      <button type="button" class="btn-outline nav-btn" onclick="openSellerRequestModal()">Become a Seller</button>
+    `;
   } else if (currentUser.role === 'seller') {
     roleExtraBtn = `<button type="button" class="btn-outline nav-btn" onclick="openRoleDashboard('seller')">Seller Panel</button>`;
   } else if (currentUser.role === 'admin') {
@@ -962,9 +1002,9 @@ function updateUIByRole() {
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
   syncCollegeDropdownUI();
+  syncCheckoutFields();
 
   custView.classList.remove('hidden');
-  document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
   if (currentUser.role === 'customer') {
     document.getElementById('customer-orders-section').classList.remove('hidden');
     loadOrders();
@@ -988,7 +1028,7 @@ async function submitBecomeSeller(e) {
   const shopName = document.getElementById('req-shop-name').value.trim();
   const phone = document.getElementById('req-seller-phone').value.trim();
   if (!shopName) return alert('Please enter your Canteen / Shop Name!');
-  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
+  if (!isValidIndianMobile(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
 
@@ -1152,12 +1192,36 @@ function toggleRoleFields() {
   document.getElementById('seller-fields').classList.toggle('hidden', role !== 'seller');
 }
 
+function closeOrdersStatusView() {
+  if (ordersViewMod && typeof ordersViewMod.closeOrdersStatusView === 'function') {
+    ordersViewMod.closeOrdersStatusView('orders-status-modal');
+    return;
+  }
+  const m = document.getElementById('orders-status-modal');
+  if (m) m.classList.add('hidden');
+}
+
+async function openMyOrdersView() {
+  if (!currentUser) return openAuthModal('login');
+  if (ordersViewMod && typeof ordersViewMod.openOrdersStatusView === 'function') {
+    ordersViewMod.openOrdersStatusView({
+      modalId: 'orders-status-modal',
+      sectionId: 'customer-orders-section'
+    });
+  } else {
+    const m = document.getElementById('orders-status-modal');
+    if (m) m.classList.remove('hidden');
+  }
+  await loadOrders();
+}
+
 function closeModals() {
   stopVerifyPolling();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
   const sellerReqModal = document.getElementById('seller-request-modal');
   if (sellerReqModal) sellerReqModal.classList.add('hidden');
+  closeOrdersStatusView();
   closeProfileModal();
 }
 
@@ -1367,7 +1431,7 @@ async function handleAuth(e) {
   const shopName = document.getElementById('auth-shop').value.trim();
 
   if (!name) return alert('Please enter your Full Name!');
-  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
+  if (!isValidIndianMobile(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
   if (password.length < 6) {
@@ -1711,13 +1775,26 @@ async function initiateCheckout() {
   if (!cart.length) return alert('Please add available items first!');
   const currentCol = getSelectedCollege(activeCollege);
   if (!currentCol) return alert('Please select your college from the top bar first!');
+
   const address = document.getElementById('delivery-address').value.trim();
   if (!address) return alert('Please enter your Hostel Block & Room Number!');
+
+  const phoneEl = document.getElementById('delivery-phone');
+  const phone = (phoneEl ? phoneEl.value : currentUser.phone || '').trim();
+  if (!isValidIndianMobile(phone)) {
+    if (phoneEl) phoneEl.focus();
+    return alert('Please enter a valid 10-digit Mobile Number!');
+  }
+
+  if (phone !== (currentUser.phone || '')) {
+    currentUser = { ...currentUser, phone };
+    localStorage.setItem('hb_user', JSON.stringify(currentUser));
+  }
 
   const selectedPayMode = document.querySelector('input[name="payMode"]:checked').value;
 
   if (selectedPayMode === 'COD') {
-    await submitOrderToBackend('COD', null);
+    await submitOrderToBackend('COD', null, phone);
     return;
   }
 
@@ -1747,11 +1824,19 @@ async function confirmUtrOrder() {
   if (!/^\d{12}$/.test(utr)) {
     return alert('Please enter exact 12-digit numeric UPI Transaction / UTR ID!');
   }
-  await submitOrderToBackend('UPI_QR', utr);
+  const phoneEl = document.getElementById('delivery-phone');
+  const phone = (phoneEl ? phoneEl.value : currentUser?.phone || '').trim();
+  if (!isValidIndianMobile(phone)) {
+    if (phoneEl) phoneEl.focus();
+    return alert('Please enter a valid 10-digit Mobile Number!');
+  }
+  await submitOrderToBackend('UPI_QR', utr, phone);
 }
 
-async function submitOrderToBackend(paymentMethod, utrNumber) {
+async function submitOrderToBackend(paymentMethod, utrNumber, customerPhoneArg = '') {
   const address = document.getElementById('delivery-address').value.trim();
+  const phoneEl = document.getElementById('delivery-phone');
+  const finalPhone = String(customerPhoneArg || (phoneEl ? phoneEl.value : currentUser?.phone) || '').trim();
   const nowMs = Date.now();
   const cleanItems = cart.map(c => ({
     foodId: String(c.foodId || ''),
@@ -1770,7 +1855,7 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
       body: JSON.stringify({
         customerId: getUserId(currentUser) || 'guest_customer',
         customerName: currentUser.name || 'Student',
-        customerPhone: currentUser.phone || '',
+        customerPhone: finalPhone,
         college: getSelectedCollege(activeCollege),
         deliveryAddress: address,
         items: cleanItems,
@@ -1893,13 +1978,16 @@ async function cancelCustomerOrder(orderId) {
 }
 
 function refreshOrderChatDom(orderId) {
-  const listEl = document.getElementById(`chat-list-${orderId}`);
-  if (!listEl) return;
+  const listEls = document.querySelectorAll(`[id="chat-list-${orderId}"]`);
+  if (!listEls.length) return;
   const msgs = orderChats[orderId] || [];
-  listEl.innerHTML = msgs.length
+  const html = msgs.length
     ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
     : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
-  listEl.scrollTop = listEl.scrollHeight;
+  listEls.forEach(listEl => {
+    listEl.innerHTML = html;
+    listEl.scrollTop = listEl.scrollHeight;
+  });
 }
 
 function renderChatBox(order, canSend) {
@@ -1937,9 +2025,10 @@ function renderChatBox(order, canSend) {
 }
 
 async function sendOrderChat(orderId) {
-  const input = document.getElementById(`chat-input-${orderId}`);
-  if (!input) return;
-  const text = input.value.trim();
+  const inputs = Array.from(document.querySelectorAll(`[id="chat-input-${orderId}"]`));
+  const activeInput = inputs.find(el => el.value && el.value.trim()) || inputs[0];
+  if (!activeInput) return;
+  const text = activeInput.value.trim();
   if (!text) return;
 
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
@@ -1950,7 +2039,7 @@ async function sendOrderChat(orderId) {
   }
   orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
   saveLocalState();
-  input.value = '';
+  inputs.forEach(el => { el.value = ''; });
   refreshOrderChatDom(orderId);
 
   try {
@@ -1965,8 +2054,26 @@ async function sendOrderChat(orderId) {
 }
 
 function renderCustomerOrders(orders) {
+  const sectionList = document.getElementById('customer-orders-list');
+  const modalList = document.getElementById('modal-customer-orders-list');
+
+  if (ordersViewMod && typeof ordersViewMod.renderOrdersCollectionHtml === 'function') {
+    const richHtml = ordersViewMod.renderOrdersCollectionHtml(orders, {
+      getRemainingCancelMs,
+      formatCountdown,
+      getStatusBadgeClass,
+      maskUtr,
+      renderChatBox,
+      currentUser,
+      activeCollege
+    });
+    if (sectionList) sectionList.innerHTML = richHtml;
+    if (modalList) modalList.innerHTML = richHtml;
+    return;
+  }
+
   const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
-  document.getElementById('customer-orders-list').innerHTML = orders.map(o => {
+  const fallbackHtml = orders.map(o => {
     const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
     const canCancel = remMs > 0;
     return `
@@ -1991,6 +2098,9 @@ function renderCustomerOrders(orders) {
       </div>
     `;
   }).join('') || '<p class="muted">No orders placed yet.</p>';
+
+  if (sectionList) sectionList.innerHTML = fallbackHtml;
+  if (modalList) modalList.innerHTML = fallbackHtml;
 }
 
 async function loadOrders() {
@@ -2031,6 +2141,8 @@ Object.assign(window, {
   cancelCustomerOrder,
   sendOrderChat,
   loadOrders,
+  openMyOrdersView,
+  closeOrdersStatusView,
   syncSellerCategorySelect,
   syncSellerPhotoRequirement,
   onSellerPhotoInputChange,

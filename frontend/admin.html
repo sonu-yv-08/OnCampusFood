@@ -40,6 +40,12 @@
         </div>
       </div>
 
+      <div class="panel admin-panel" style="margin-bottom:20px;">
+        <h3>Seller Earnings & Order Breakdown</h3>
+        <p class="muted">Amount earned from delivered orders along with completed, rejected, cancelled, and active order counts per seller.</p>
+        <div id="admin-seller-performance-list" style="margin-top:12px;"></div>
+      </div>
+
       <div class="dash-split">
         <div class="panel admin-panel">
           <h3>Seller Requests, Suspend Switch & Role Controls</h3>
@@ -199,6 +205,106 @@
       }
     }
 
+    function getOrderSellerAmount(order, sellerId) {
+      if (Array.isArray(order.items) && order.items.length > 0 && sellerId) {
+        const matching = order.items.filter(i => !i.sellerId || i.sellerId === sellerId);
+        if (matching.length > 0) {
+          return matching.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.quantity) || 1), 0);
+        }
+      }
+      return Number(order.totalAmount) || 0;
+    }
+
+    function buildSellerAdminBreakdown(orders, sellersList = []) {
+      const map = new Map();
+
+      for (const s of sellersList) {
+        const id = String(s?._id || s?.id || s?.email || s?.shopName || '').trim();
+        if (!id) continue;
+        map.set(id, {
+          sellerId: id,
+          shopName: String(s?.shopName || s?.name || 'Campus Kitchen').trim(),
+          college: String(s?.college || '').trim(),
+          amountEarned: 0,
+          completedCount: 0,
+          rejectedCount: 0,
+          cancelledCount: 0,
+          activeCount: 0,
+          totalOrders: 0
+        });
+      }
+
+      for (const o of orders) {
+        const ids = Array.isArray(o.sellerIds) && o.sellerIds.length
+          ? o.sellerIds
+          : [...new Set((o.items || []).map(i => i.sellerId).filter(Boolean))];
+        const targetIds = ids.length ? ids : ['campus_store'];
+
+        for (const sid of targetIds) {
+          if (!map.has(sid)) {
+            map.set(sid, {
+              sellerId: sid,
+              shopName: o.shopName || 'Campus Kitchen',
+              college: o.college || '',
+              amountEarned: 0,
+              completedCount: 0,
+              rejectedCount: 0,
+              cancelledCount: 0,
+              activeCount: 0,
+              totalOrders: 0
+            });
+          }
+          const entry = map.get(sid);
+          entry.totalOrders += 1;
+          if (o.college && !entry.college) entry.college = o.college;
+
+          const amt = getOrderSellerAmount(o, sid);
+          if (o.orderStatus === 'Delivered') {
+            entry.completedCount += 1;
+            entry.amountEarned += amt;
+          } else if (o.orderStatus === 'Rejected by Seller') {
+            entry.rejectedCount += 1;
+          } else if (o.orderStatus === 'Cancelled by Customer') {
+            entry.cancelledCount += 1;
+          } else {
+            entry.activeCount += 1;
+          }
+        }
+      }
+
+      return Array.from(map.values());
+    }
+
+    function renderSellerPerformanceSection(orders, sellersList) {
+      const wrap = document.getElementById('admin-seller-performance-list');
+      if (!wrap) return;
+      const rows = buildSellerAdminBreakdown(orders, sellersList);
+
+      if (!rows.length) {
+        wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">No seller order records available yet.</p>`;
+        return;
+      }
+
+      wrap.innerHTML = rows.map(r => `
+        <div class="admin-user-card" style="flex-wrap:wrap; gap:10px;">
+          <div class="admin-user-meta">
+            <strong>${escapeHtml(r.shopName)}</strong>
+            ${r.college ? `<span class="role-chip customer">${escapeHtml(r.college)}</span>` : ''}<br>
+            <small class="muted">
+              Completed: <strong>${r.completedCount}</strong> ·
+              Rejected: <strong>${r.rejectedCount}</strong> ·
+              Cancelled: <strong>${r.cancelledCount}</strong> ·
+              Active: <strong>${r.activeCount}</strong> ·
+              Total Orders: <strong>${r.totalOrders}</strong>
+            </small>
+          </div>
+          <div>
+            <span class="stat-pill">Earned: <strong>₹${r.amountEarned}</strong></span>
+          </div>
+        </div>
+      `).join('');
+    }
+
     function refreshAdminProfileButton() {
       const btn = document.getElementById('admin-profile-btn');
       if (btn && currentUser?.name) {
@@ -320,6 +426,8 @@
 
         document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
         document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
+
+        renderSellerPerformanceSection(orders, allSellers);
 
         const pendingHtml = pendingSellers.map(u => `
           <div class="admin-user-card">

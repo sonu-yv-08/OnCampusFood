@@ -8,6 +8,10 @@
   flex-wrap: wrap;
 }
 
+.admin-performance-panel {
+  margin-bottom: 20px;
+}
+
 .admin-panel h3 {
   font-family: 'Fraunces', serif;
   font-size: 1.22rem;
@@ -24,6 +28,11 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   margin-bottom: 10px;
+}
+
+.admin-seller-perf-card {
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .admin-user-meta {

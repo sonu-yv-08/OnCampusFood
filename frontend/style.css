@@ -210,6 +210,10 @@ input:focus, select:focus {
   box-shadow: 0 0 0 3px var(--brand-tint);
 }
 
+#delivery-phone {
+  margin-top: 10px;
+}
+
 .field-label {
   display: block;
   margin-top: 12px;
@@ -1046,6 +1050,61 @@ input:focus, select:focus {
   font-weight: 700;
   box-shadow: var(--shadow-sm);
   max-width: 100%;
+}
+
+/* Orders View Feedback Banner & Seller/Admin Stats Helpers */
+.orders-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-warm);
+  border: 1.5px solid var(--border);
+  font-size: 0.84rem;
+}
+
+.orders-modal-card {
+  max-width: 680px;
+  max-height: 86vh;
+  max-height: 86dvh;
+  overflow-y: auto;
+}
+
+#seller-earnings-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.seller-orders-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seller-admin-mail-link {
+  text-decoration: none;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.admin-performance-panel {
+  margin-bottom: 20px;
+}
+
+.admin-seller-perf-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 /* Centered Developer Footer */

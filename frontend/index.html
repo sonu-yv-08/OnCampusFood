@@ -143,7 +143,8 @@
               </div>
             </div>
 
-            <input type="text" id="delivery-address" placeholder="Hostel Block & Room (e.g. Block A, 402)" />
+            <input type="text" id="delivery-address" placeholder="Hostel Block & Room (e.g. Block A, 402)" required />
+            <input type="tel" id="delivery-phone" maxlength="10" inputmode="numeric" placeholder="10-Digit Mobile Number (e.g. 9876543210)" required />
 
             <div class="pay-selector">
               <label class="pay-option">
@@ -167,7 +168,10 @@
             <h3>Your Live Orders</h3>
             <p class="muted">Cancel within 2 minutes if needed • Chat directly with the seller</p>
           </div>
-          <button type="button" class="btn-outline" onclick="loadOrders()">Refresh Status</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a id="customer-feedback-mail-link" href="mailto:oncampusfood14@gmail.com?subject=OnCampusFood%20Feedback" class="btn-outline" style="text-decoration:none;">Feedback Mail</a>
+            <button type="button" class="btn-outline" onclick="loadOrders()">Refresh Status</button>
+          </div>
         </div>
         <div id="customer-orders-list" class="order-list"></div>
       </div>
@@ -199,7 +203,7 @@
           </svg>
         </a>
 
-        <a href="mailto:OnCampusFood14@gmail.com" class="social-icon" aria-label="Email" title="Email Developer">
+        <a href="mailto:oncampusfood14@gmail.com" class="social-icon" aria-label="Email" title="Email Support & Feedback (oncampusfood14@gmail.com)">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
@@ -223,6 +227,21 @@
       <span> · <strong id="mobile-bar-total">₹0</strong> (Free Delivery)</span>
     </div>
     <span class="mobile-bar-cta">View Tray ↓</span>
+  </div>
+
+  <!-- MY ORDERS STATUS MODAL -->
+  <div id="orders-status-modal" class="modal hidden">
+    <div class="modal-card" style="max-width:680px; max-height:86vh; overflow-y:auto;">
+      <button type="button" class="close-btn" onclick="closeOrdersStatusView()">✕</button>
+      <div class="panel-header-row" style="margin-bottom:10px; padding-right:28px;">
+        <div>
+          <h3>My Orders & Live Status</h3>
+          <p class="muted" style="font-size:0.82rem;">Track live order status, cancel within 2 minutes, chat with seller, or mail feedback.</p>
+        </div>
+        <button type="button" class="btn-outline" onclick="loadOrders()">Refresh</button>
+      </div>
+      <div id="modal-customer-orders-list" class="order-list"></div>
+    </div>
   </div>
 
   <!-- PROFILE VIEW & EDIT MODAL (CUSTOMER / SELLER / ADMIN) -->
@@ -384,6 +403,10 @@
     window.openAuthModal = window.openAuthModal || function () {
       var m = document.getElementById('auth-modal');
       if (m) m.classList.remove('hidden');
+    };
+    window.closeOrdersStatusView = window.closeOrdersStatusView || function () {
+      var m = document.getElementById('orders-status-modal');
+      if (m) m.classList.add('hidden');
     };
   </script>
   <script type="module" src="./app.js"></script>
