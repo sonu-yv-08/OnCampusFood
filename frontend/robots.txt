@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /seller.html
+Disallow: /admin.html
 
 Sitemap: https://oncampusfood.onrender.com/sitemap.xml
