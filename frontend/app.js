@@ -17,6 +17,14 @@ const API_URL = isLocalHost
 const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
 
+export const SELLER_CATEGORIES = [
+  'Snacks',
+  'Biscuits',
+  'Meals',
+  'Beverages',
+  'Marketplace'
+];
+
 const IMG_POOL = {
   kurkure: '/kurekure.jpg',
   chips: 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?auto=format&fit=crop&w=600&q=80',
@@ -43,7 +51,8 @@ const IMG_POOL = {
   dosa: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600&q=80',
   idli: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600&q=80',
   omelette: 'https://images.unsplash.com/photo-1525351484163-7529414342d8?auto=format&fit=crop&w=600&q=80',
-  pizza: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600&q=80'
+  pizza: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600&q=80',
+  marketplace: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80'
 };
 
 function isKurkureItem(name = '') {
@@ -55,6 +64,18 @@ function isKurkureItem(name = '') {
     n.includes('namkeen') ||
     n.includes('moong dal')
   );
+}
+
+function normalizeCategoryName(category = '', hasCustomUpload = false, isCustomProduct = false) {
+  if (hasCustomUpload || isCustomProduct) {
+    return 'Marketplace';
+  }
+  const clean = String(category || '').trim();
+  if (!clean || clean.toLowerCase() === 'late night' || clean.toLowerCase() === 'other') {
+    return 'Marketplace';
+  }
+  const matched = SELLER_CATEGORIES.find(c => c.toLowerCase() === clean.toLowerCase());
+  return matched || 'Marketplace';
 }
 
 function getFallbackImageByName(name = '', category = '') {
@@ -126,7 +147,7 @@ function getFallbackImageByName(name = '', category = '') {
 
   if (category === 'Biscuits') return IMG_POOL.biscuit;
   if (category === 'Beverages') return IMG_POOL.coldDrink;
-  if (category === 'Late Night') return IMG_POOL.noodles;
+  if (category === 'Marketplace') return IMG_POOL.marketplace;
   if (category === 'Meals') return IMG_POOL.curryMeal;
   return IMG_POOL.chips;
 }
@@ -258,7 +279,10 @@ function resolveProductImage(name = '', category = '', explicitImage = '') {
 
 async function hydrateVisibleOpenverseImages(items) {
   const candidates = items.filter(
-    item => !isKurkureItem(item.name) && !(item.image && item.image.startsWith('data:image/'))
+    item =>
+      !isKurkureItem(item.name) &&
+      item.category !== 'Marketplace' &&
+      !(item.image && item.image.startsWith('data:image/'))
   );
   if (!candidates.length) return;
 
@@ -276,6 +300,59 @@ async function hydrateVisibleOpenverseImages(items) {
   if (anyUpdated) {
     applyFoodFilters(false);
   }
+}
+
+// Seller custom photo upload helpers (routes custom uploaded photos into Marketplace)
+let uploadedDishPhotoDataUrl = '';
+
+function syncSellerCategorySelect() {
+  const selectEl = document.getElementById('product-category') || document.getElementById('food-category');
+  if (!selectEl) return;
+  const currentVal = selectEl.value;
+  selectEl.innerHTML = SELLER_CATEGORIES.map(cat => {
+    const label = cat === 'Snacks'
+      ? 'Chips & Snacks'
+      : cat === 'Beverages'
+        ? 'Coffee & Drinks'
+        : cat;
+    return `<option value="${cat}">${label}</option>`;
+  }).join('');
+
+  if (uploadedDishPhotoDataUrl) {
+    selectEl.value = 'Marketplace';
+  } else if (SELLER_CATEGORIES.includes(currentVal)) {
+    selectEl.value = currentVal;
+  } else {
+    selectEl.value = 'Snacks';
+  }
+}
+
+function onSellerPhotoInputChange(e) {
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    uploadedDishPhotoDataUrl = typeof reader.result === 'string' ? reader.result : '';
+    const previewImg = document.getElementById('dish-photo-preview') || document.getElementById('product-photo-preview');
+    const previewWrap = document.getElementById('dish-preview-wrap') || document.getElementById('product-preview-wrap');
+    if (previewImg && uploadedDishPhotoDataUrl) previewImg.src = uploadedDishPhotoDataUrl;
+    if (previewWrap) previewWrap.classList.remove('hidden');
+    syncSellerCategorySelect();
+  };
+  reader.readAsDataURL(file);
+}
+
+function prepareSellerProductSubmission(rawProduct = {}) {
+  const hasCustomPhoto = Boolean(uploadedDishPhotoDataUrl);
+  const isCustomProduct = Boolean(rawProduct.isCustom || rawProduct.isCustomProduct || hasCustomPhoto);
+  const finalImage = uploadedDishPhotoDataUrl || rawProduct.image || '';
+  const finalCategory = normalizeCategoryName(rawProduct.category, hasCustomPhoto, isCustomProduct);
+
+  return {
+    ...rawProduct,
+    category: finalCategory,
+    image: finalImage
+  };
 }
 
 let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
@@ -477,14 +554,14 @@ function buildFullCampusCatalog() {
     { name: 'Idli Sambar (3 Pcs)', price: 45, category: 'Meals', shop: 'South Express', img: IMG_POOL.idli },
     { name: 'Margherita Cheese Pizza (7")', price: 115, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
     { name: 'Farmhouse Veg Pizza (7")', price: 135, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
-    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.maggiBowl },
-    { name: 'Double Masala Maggi', price: 50, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Egg Bhurji Maggi', price: 65, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Late Night', shop: 'Night Canteen', img: IMG_POOL.omelette },
-    { name: 'Hot Chocolate Brownie', price: 70, category: 'Late Night', shop: 'Campus Brews', img: IMG_POOL.brownie },
-    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Late Night', shop: 'Campus Slice', img: IMG_POOL.fries }
+    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.maggiBowl },
+    { name: 'Double Masala Maggi', price: 50, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Egg Bhurji Maggi', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.omelette },
+    { name: 'Hot Chocolate Brownie', price: 70, category: 'Marketplace', shop: 'Campus Brews', img: IMG_POOL.brownie },
+    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Marketplace', shop: 'Campus Slice', img: IMG_POOL.fries }
   ];
 
   const packVariants = ['', ' (Family Pack)', ' (Combo)', ' (Special)'];
@@ -495,15 +572,16 @@ function buildFullCampusCatalog() {
       const suffix = packVariants[v];
       const extraPrice = v === 1 ? 20 : v === 2 ? 25 : v === 3 ? 10 : 0;
       const itemName = `${base.name}${suffix}`;
+      const normCat = normalizeCategoryName(base.category);
       catalog.push({
         _id: `cat_item_${idx}`,
         name: itemName,
         price: base.price + extraPrice,
-        category: base.category,
+        category: normCat,
         shopName: base.shop,
         inStock: false,
         isTop: false,
-        image: resolveProductImage(itemName, base.category, base.img)
+        image: resolveProductImage(itemName, normCat, base.img)
       });
       idx++;
     }
@@ -547,8 +625,14 @@ function openRoleDashboard(role) {
 function initApp() {
   if (redirectByRoleIfNeeded()) return;
   setupTouchBackExitGuard();
+  syncSellerCategorySelect();
   updateUIByRole();
   fetchFood();
+
+  const photoInput = document.getElementById('dish-photo-input') || document.getElementById('product-photo-input');
+  if (photoInput) {
+    photoInput.addEventListener('change', onSellerPhotoInputChange);
+  }
 
   const emailEl = document.getElementById('auth-email');
   if (emailEl) {
@@ -1140,24 +1224,33 @@ async function fetchFood() {
 
   const syncedCatalog = baseCatalog.map(catItem => {
     const isAvail = activeSellerNames.has(catItem.name.trim().toLowerCase());
+    const normCat = normalizeCategoryName(catItem.category);
     return {
       ...catItem,
+      category: normCat,
       inStock: isAvail,
       isSellerAdded: false,
       canOrder: isAvail,
-      image: resolveProductImage(catItem.name, catItem.category, catItem.image)
+      image: resolveProductImage(catItem.name, normCat, catItem.image)
     };
   });
 
   const markedSellerItems = sellerItems.map(sItem => {
     const isAvail = sItem.inStock !== false;
+    const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
+    const normCat = normalizeCategoryName(
+      sItem.category,
+      hasUploadedPhoto,
+      Boolean(sItem.isCustom || sItem.isCustomProduct)
+    );
     return {
       ...sItem,
+      category: normCat,
       sellerId: sItem.sellerId || 'campus_store',
       inStock: isAvail,
       isSellerAdded: true,
       canOrder: isAvail,
-      image: resolveProductImage(sItem.name, sItem.category, sItem.image)
+      image: resolveProductImage(sItem.name, normCat, sItem.image)
     };
   });
 
@@ -1188,7 +1281,9 @@ function showMoreCatalog() {
 
 function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
-  let filtered = activeCategory === 'All' ? allFood : allFood.filter(f => f.category === activeCategory);
+  let filtered = activeCategory === 'All'
+    ? allFood
+    : allFood.filter(f => normalizeCategoryName(f.category) === activeCategory);
   if (q) {
     filtered = filtered.filter(f =>
       f.name.toLowerCase().includes(q) ||
@@ -1225,12 +1320,13 @@ function renderFoodGrid(items) {
 
   grid.innerHTML = items.map(item => {
     const canOrder = Boolean(item.canOrder);
-    const safeImg = resolveProductImage(item.name, item.category, item.image);
+    const normCat = normalizeCategoryName(item.category);
+    const safeImg = resolveProductImage(item.name, normCat, item.image);
     return `
       <article class="food-card ${canOrder ? '' : 'sold-out'}">
         <div class="food-img-wrap">
-          <img src="${safeImg}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${getFallbackImageByName(item.name, item.category)}';" />
-          <span class="cat-tag">${escapeHtml(item.category)}</span>
+          <img src="${safeImg}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${getFallbackImageByName(item.name, normCat)}';" />
+          <span class="cat-tag">${escapeHtml(normCat)}</span>
           ${item.isTop && canOrder ? `<span class="bestseller-tag">★ Top Seller</span>` : ''}
           ${canOrder
             ? `<span class="prep-tag">Available</span>`
@@ -1639,5 +1735,8 @@ Object.assign(window, {
   confirmUtrOrder,
   cancelCustomerOrder,
   sendOrderChat,
-  loadOrders
+  loadOrders,
+  syncSellerCategorySelect,
+  onSellerPhotoInputChange,
+  prepareSellerProductSubmission
 });
