@@ -15,13 +15,12 @@
 <body>
   <header class="navbar">
     <div class="nav-inner">
-      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home">
+      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="goBackToMainPage()">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
 
       <nav id="admin-nav-actions" class="nav-links">
         <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
-        <a href="./index.html" class="btn-outline nav-btn">Storefront</a>
         <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
       </nav>
     </div>
@@ -74,16 +73,19 @@
 
     const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'admin') {
+      sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.href = './index.html';
     }
 
     function goBackToMainPage() {
+      sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.href = './index.html';
     }
 
     if (window.history && typeof window.history.pushState === 'function') {
       window.history.pushState({ page: 'admin' }, '', window.location.href);
       window.addEventListener('popstate', () => {
+        sessionStorage.setItem('ocf_stay_storefront', '1');
         window.location.href = './index.html';
       });
     }
@@ -111,6 +113,7 @@
 
     function adminLogout() {
       if (!confirm('Are you sure you want to log out?')) return;
+      sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
       window.location.href = './index.html';
