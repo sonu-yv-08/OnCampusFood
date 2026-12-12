@@ -87,13 +87,76 @@
     </div>
   </footer>
 
+  <script>
+    window.goBackToMainPage = window.goBackToMainPage || function () {
+      try { sessionStorage.setItem('ocf_stay_storefront', '1'); } catch (e) {}
+      window.location.replace('./index.html?stay=1');
+    };
+    window.adminLogout = window.adminLogout || function () {
+      if (!confirm('Are you sure you want to log out?')) return;
+      try {
+        sessionStorage.removeItem('ocf_stay_storefront');
+        localStorage.removeItem('hb_user');
+        localStorage.removeItem('hb_token');
+      } catch (e) {}
+      window.location.replace('./index.html');
+    };
+    window.openAdminProfileModal = window.openAdminProfileModal || function () {
+      var m = document.getElementById('admin-profile-modal');
+      if (m) m.classList.remove('hidden');
+    };
+    window.closeAdminProfileModal = window.closeAdminProfileModal || function () {
+      var m = document.getElementById('admin-profile-modal');
+      if (m) m.classList.add('hidden');
+    };
+    window.saveAdminProfile = window.saveAdminProfile || function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+    };
+  </script>
+
   <script type="module">
-    import {
-      DEFAULT_COLLEGE,
-      getSelectedCollege,
-      setSelectedCollege,
-      renderCollegeSelectOptions
-    } from './colleges.js';
+    const FALLBACK_COLLEGES = [
+      'SRM University-AP',
+      'VIT-AP University',
+      'KL University',
+      'Andhra University',
+      'JNTUK Kakinada'
+    ];
+    const FALLBACK_DEFAULT = 'SRM University-AP';
+
+    let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
+    let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
+      try {
+        return localStorage.getItem('ocf_selected_college') || fb;
+      } catch {
+        return fb;
+      }
+    };
+    let setSelectedCollege = (val) => {
+      const clean = String(val || '').trim() || FALLBACK_DEFAULT;
+      try {
+        localStorage.setItem('ocf_selected_college', clean);
+      } catch {}
+      return clean;
+    };
+    let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT) => {
+      if (!selectEl) return;
+      const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
+      selectEl.innerHTML = list
+        .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
+        .join('');
+      selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT;
+    };
+
+    try {
+      const mod = await import('./colleges.js');
+      if (mod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
+      if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
+      if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
+      if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
+    } catch (err) {
+      console.warn('colleges.js fallback active in admin.html:', err?.message || err);
+    }
 
     const isLocalHost =
       window.location.hostname === 'localhost' ||
@@ -397,12 +460,6 @@
       loadAdminData();
     }
 
-    if (currentUser && currentUser.role === 'admin') {
-      refreshAdminProfileButton();
-      loadAdminData();
-      setInterval(loadAdminData, 12000);
-    }
-
     Object.assign(window, {
       goBackToMainPage,
       adminLogout,
@@ -416,6 +473,12 @@
       closeAdminProfileModal,
       saveAdminProfile
     });
+
+    if (currentUser && currentUser.role === 'admin') {
+      refreshAdminProfileButton();
+      loadAdminData();
+      setInterval(loadAdminData, 12000);
+    }
   </script>
 </body>
 </html>

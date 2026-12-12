@@ -27,7 +27,7 @@ function validateEmail(email) {
 
 function sanitizeCollege(college) {
   const clean = String(college || '').trim();
-  return clean || 'SRM University-AP';
+  return clean || '';
 }
 
 async function setSellerMenuStock(sellerId, inStock) {
@@ -257,7 +257,7 @@ router.put('/profile/:id', async (req, res) => {
       }
     }
 
-    if (typeof req.body.college === 'string' && req.body.college.trim()) {
+    if (typeof req.body.college === 'string') {
       updates.college = sanitizeCollege(req.body.college);
     }
 
@@ -325,7 +325,7 @@ router.post('/request-seller/:id', async (req, res) => {
       isApproved: false,
       sellerRequestPending: true
     };
-    if (req.body.college) {
+    if (typeof req.body.college === 'string') {
       updatePayload.college = sanitizeCollege(req.body.college);
     }
 

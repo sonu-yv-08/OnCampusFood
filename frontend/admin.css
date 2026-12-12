@@ -38,6 +38,24 @@
   flex-shrink: 0;
 }
 
+/* Admin Profile Modal & Navbar Chip Alignment */
+#admin-profile-modal .modal-card {
+  max-width: 440px;
+}
+
+#admin-profile-modal .field-label {
+  margin-top: 12px;
+  margin-bottom: -4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+#admin-profile-modal input,
+#admin-profile-modal select {
+  margin-top: 10px;
+}
+
 @media (max-width: 600px) {
   .admin-stats-row {
     width: 100%;
@@ -50,5 +68,10 @@
 
   .admin-action-group {
     width: 100%;
+  }
+
+  .admin-action-group .btn-action {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

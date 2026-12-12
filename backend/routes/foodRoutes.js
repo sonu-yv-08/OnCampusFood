@@ -6,7 +6,7 @@ const foodCol = db.collection('food_items');
 
 function sanitizeCollege(college) {
   const clean = String(college || '').trim();
-  return clean || 'SRM University-AP';
+  return clean || '';
 }
 
 router.get('/', async (req, res) => {

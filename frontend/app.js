@@ -5,18 +5,20 @@ const FALLBACK_COLLEGES = [
   'Andhra University',
   'JNTUK Kakinada'
 ];
-const FALLBACK_DEFAULT_COLLEGE = 'SRM University-AP';
+const FALLBACK_DEFAULT_COLLEGE = '';
 
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
   try {
-    return localStorage.getItem('ocf_selected_college') || fb;
+    const saved = localStorage.getItem('ocf_selected_college');
+    if (saved !== null) return saved;
   } catch {
-    return fb;
+    // Ignore storage access errors
   }
+  return fb;
 };
 let setSelectedCollege = (val) => {
-  const clean = String(val || '').trim() || FALLBACK_DEFAULT_COLLEGE;
+  const clean = String(val || '').trim();
   try {
     localStorage.setItem('ocf_selected_college', clean);
   } catch {}
@@ -24,11 +26,14 @@ let setSelectedCollege = (val) => {
 };
 let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLEGE) => {
   if (!selectEl) return;
-  const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
-  selectEl.innerHTML = list
+  const current = String(selectedVal || '').trim();
+  const list = Array.from(new Set([...FALLBACK_COLLEGES, current].filter(Boolean)));
+  const placeholderOption = `<option value="">Select College</option>`;
+  const collegeOptions = list
     .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
     .join('');
-  selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT_COLLEGE;
+  selectEl.innerHTML = placeholderOption + collegeOptions;
+  selectEl.value = current && list.includes(current) ? current : '';
 };
 
 let sendFirebaseEmailLink = async () => {
@@ -45,7 +50,7 @@ let signInWithGooglePopup = async () => {
 
 try {
   const collegesMod = await import('./colleges.js');
-  if (collegesMod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = collegesMod.DEFAULT_COLLEGE;
+  if (typeof collegesMod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = collegesMod.DEFAULT_COLLEGE;
   if (typeof collegesMod.getSelectedCollege === 'function') getSelectedCollege = collegesMod.getSelectedCollege;
   if (typeof collegesMod.setSelectedCollege === 'function') setSelectedCollege = collegesMod.setSelectedCollege;
   if (typeof collegesMod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = collegesMod.renderCollegeSelectOptions;
@@ -1292,7 +1297,7 @@ async function handleAuth(e) {
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
-      if (currentUser?.college) {
+      if (typeof currentUser?.college === 'string') {
         activeCollege = setSelectedCollege(currentUser.college);
       }
       closeModals();
@@ -1496,7 +1501,9 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
   const currentCol = getSelectedCollege(activeCollege);
 
-  let filtered = allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol);
+  let filtered = currentCol
+    ? allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol)
+    : [...allFood];
 
   if (activeCategory !== 'All') {
     filtered = filtered.filter(f => normalizeCategoryName(f?.category) === activeCategory);
@@ -1514,7 +1521,8 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const label = document.getElementById('catalog-count-label');
   if (label) {
     const orderableCount = filtered.filter(i => i.canOrder).length;
-    label.innerText = `${currentCol} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
+    const collegeTitle = currentCol || 'All Colleges (Select College)';
+    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
   }
 
   const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -1533,7 +1541,8 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
 function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
-    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(getSelectedCollege(activeCollege))} right now.</p></div>`;
+    const colLabel = getSelectedCollege(activeCollege) || 'your selected college';
+    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
     return;
   }
 
@@ -1638,6 +1647,8 @@ function renderCart() {
 async function initiateCheckout() {
   if (!currentUser) return openAuthModal('login');
   if (!cart.length) return alert('Please add available items first!');
+  const currentCol = getSelectedCollege(activeCollege);
+  if (!currentCol) return alert('Please select your college from the top bar first!');
   const address = document.getElementById('delivery-address').value.trim();
   if (!address) return alert('Please enter your Hostel Block & Room Number!');
 
