@@ -15,7 +15,7 @@
 <body>
   <header class="navbar">
     <div class="nav-inner">
-      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); goBackToMainPage();">
+      <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); goBackToMainPage();">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
 
@@ -143,7 +143,7 @@
     const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
     const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 
-       const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'seller') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.replace('./index.html?stay=1');
@@ -153,17 +153,6 @@
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.replace('./index.html?stay=1');
     }
-
-
-    function goBackToMainPage() {
-      sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.href = './index.html';
-    }
-
-    window.addEventListener('popstate', () => {
-      sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.href = './index.html';
-    });
 
     let uploadedDishDataUrl = '';
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
@@ -195,7 +184,7 @@
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
-      window.location.href = './index.html';
+      window.location.replace('./index.html');
     }
 
     function handlePresetSelect() {

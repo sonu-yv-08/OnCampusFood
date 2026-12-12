@@ -368,30 +368,28 @@ function setupTouchBackExitGuard() {
   if (!isTouchDevice()) return;
   if (!window.history || typeof window.history.pushState !== 'function') return;
 
-  setTimeout(() => {
-    window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+  window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
 
-    window.addEventListener('popstate', () => {
-      if (allowBrowserExit) return;
+  window.addEventListener('popstate', () => {
+    if (allowBrowserExit) return;
 
-      if (isAnyModalOpen()) {
-        closeModals();
-        window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
-        return;
-      }
-
-      const now = Date.now();
-      if (now - lastBackPressAt < 2000) {
-        allowBrowserExit = true;
-        window.history.back();
-        return;
-      }
-
-      lastBackPressAt = now;
-      showExitToast('Press back again to exit');
+    if (isAnyModalOpen()) {
+      closeModals();
       window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
-    });
-  }, 300);
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastBackPressAt < 2000) {
+      allowBrowserExit = true;
+      window.history.back();
+      return;
+    }
+
+    lastBackPressAt = now;
+    showExitToast('Press back again to exit');
+    window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+  });
 }
 
 async function parseJsonSafe(res) {
@@ -537,13 +535,12 @@ function redirectByRoleIfNeeded() {
   return false;
 }
 
-
 function openRoleDashboard(role) {
   sessionStorage.removeItem('ocf_stay_storefront');
   if (role === 'seller') {
-    window.location.href = './seller.html';
+    window.location.replace('./seller.html');
   } else if (role === 'admin') {
-    window.location.href = './admin.html';
+    window.location.replace('./admin.html');
   }
 }
 
@@ -681,7 +678,7 @@ async function submitBecomeSeller(e) {
     localStorage.removeItem('hb_token');
     currentUser = null;
     cart = [];
-    window.location.href = './index.html';
+    window.location.replace('./index.html');
   } catch (err) {
     alert('Request Error: ' + err.message);
   } finally {
@@ -1089,7 +1086,7 @@ function logout() {
   localStorage.removeItem('hb_token');
   currentUser = null;
   cart = [];
-  window.location.href = './index.html';
+  window.location.replace('./index.html');
 }
 
 function getDefaultOrderRank(item) {
