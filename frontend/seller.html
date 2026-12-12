@@ -143,11 +143,17 @@
     const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
     const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 
-    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+       const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'seller') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.href = './index.html';
+      window.location.replace('./index.html?stay=1');
     }
+
+    function goBackToMainPage() {
+      sessionStorage.setItem('ocf_stay_storefront', '1');
+      window.location.replace('./index.html?stay=1');
+    }
+
 
     function goBackToMainPage() {
       sessionStorage.setItem('ocf_stay_storefront', '1');

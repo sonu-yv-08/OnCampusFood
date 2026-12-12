@@ -514,20 +514,29 @@ function buildFullCampusCatalog() {
 }
 
 function redirectByRoleIfNeeded() {
-  if (sessionStorage.getItem('ocf_stay_storefront') === '1') {
+  const params = new URLSearchParams(window.location.search);
+  const stayFromUrl = params.get('stay') === '1';
+  const stayFromSession = sessionStorage.getItem('ocf_stay_storefront') === '1';
+
+  if (stayFromUrl || stayFromSession) {
     sessionStorage.removeItem('ocf_stay_storefront');
+    if (stayFromUrl && window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState({}, '', './index.html');
+    }
     return false;
   }
+
   if (currentUser?.role === 'seller') {
-    window.location.href = './seller.html';
+    window.location.replace('./seller.html');
     return true;
   }
   if (currentUser?.role === 'admin') {
-    window.location.href = './admin.html';
+    window.location.replace('./admin.html');
     return true;
   }
   return false;
 }
+
 
 function openRoleDashboard(role) {
   sessionStorage.removeItem('ocf_stay_storefront');
