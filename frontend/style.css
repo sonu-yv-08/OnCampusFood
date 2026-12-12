@@ -65,7 +65,7 @@ svg {
 
 /* Navigation & Direct Transparent PNG Logo */
 .navbar {
-  background: rgba(251, 247, 242, 0.94);
+  background: rgba(251, 247, 242, 0.95);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
@@ -82,8 +82,8 @@ svg {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
+  flex-wrap: nowrap;
 }
 
 .brand-logo-link {
@@ -112,11 +112,13 @@ svg {
 
 .nav-links {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
   margin-left: auto;
+  min-width: 0;
 }
 
 .nav-action-group {
@@ -124,7 +126,8 @@ svg {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .logout-btn {
@@ -1478,17 +1481,20 @@ input:focus, select:focus {
 
 /* College Selector & Profile Chip in Navbar */
 .nav-college-select {
-  max-width: 190px;
+  width: auto !important;
+  min-width: 165px;
+  max-width: 210px !important;
   margin-top: 0 !important;
-  padding: 6px 10px !important;
-  min-height: 36px;
-  font-size: 0.82rem !important;
+  padding: 7px 12px !important;
+  min-height: 38px;
+  font-size: 0.84rem !important;
   font-weight: 700;
   background-color: var(--surface);
   color: var(--ink);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
+  flex-shrink: 1;
 }
 
 .nav-college-select:focus,
@@ -1502,6 +1508,12 @@ input:focus, select:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+}
+
+.nav-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* ================= TABLET & MOBILE RESPONSIVE BREAKPOINTS ================= */
@@ -1554,38 +1566,43 @@ input:focus, select:focus {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 680px) {
   .nav-inner {
     padding: 8px 12px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
 
   .brand-logo-img {
     height: 34px;
-    max-width: 140px;
+    max-width: 145px;
   }
 
   .nav-links {
     flex: 1 1 auto;
     min-width: 0;
     gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .nav-action-group {
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .nav-btn {
     padding: 6px 10px;
     font-size: 0.78rem;
     min-height: 34px;
-    white-space: nowrap;
-    flex-shrink: 0;
   }
 
   .nav-college-select {
-    max-width: 128px !important;
+    min-width: 0;
+    max-width: 155px !important;
     padding: 5px 8px !important;
-    min-height: 32px;
-    font-size: 0.74rem !important;
+    min-height: 34px;
+    font-size: 0.76rem !important;
   }
 
   .container {
@@ -1685,10 +1702,21 @@ input:focus, select:focus {
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 400px) {
   .brand-logo-img {
     height: 30px;
-    max-width: 130px;
+    max-width: 125px;
+  }
+
+  .nav-college-select {
+    max-width: 122px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .nav-btn {
+    padding: 5px 8px;
+    font-size: 0.74rem;
+    min-height: 32px;
   }
 
   .pay-selector {

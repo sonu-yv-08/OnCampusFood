@@ -918,7 +918,7 @@ if (document.readyState === 'loading') {
 function renderProfileChipHtml() {
   const firstName = escapeHtml((currentUser?.name || 'User').split(' ')[0]);
   return `
-    <button type="button" class="btn-outline nav-btn" onclick="openProfileModal()" title="View & Edit Profile">
+    <button type="button" class="btn-outline nav-btn profile-chip-btn" onclick="openProfileModal()" title="View & Edit Profile">
       Profile · <strong>${firstName}</strong>
     </button>
   `;
@@ -936,8 +936,10 @@ function updateUIByRole() {
   if (!currentUser) {
     nav.innerHTML = `
       <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
-      <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
-      <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      <div class="nav-action-group">
+        <button type="button" class="btn-outline nav-btn" onclick="openAuthModal('login')">Login</button>
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      </div>
     `;
     syncCollegeDropdownUI();
     custView.classList.remove('hidden');
@@ -957,9 +959,11 @@ function updateUIByRole() {
 
   nav.innerHTML = `
     <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
-    ${renderProfileChipHtml()}
-    ${roleExtraBtn}
-    <button type="button" class="btn-primary nav-btn logout-btn" onclick="logout()">Logout</button>
+    <div class="nav-action-group">
+      ${renderProfileChipHtml()}
+      ${roleExtraBtn}
+      <button type="button" class="btn-primary nav-btn logout-btn" onclick="logout()">Logout</button>
+    </div>
   `;
   syncCollegeDropdownUI();
 
