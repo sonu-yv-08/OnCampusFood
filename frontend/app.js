@@ -368,28 +368,30 @@ function setupTouchBackExitGuard() {
   if (!isTouchDevice()) return;
   if (!window.history || typeof window.history.pushState !== 'function') return;
 
-  window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
-
-  window.addEventListener('popstate', () => {
-    if (allowBrowserExit) return;
-
-    if (isAnyModalOpen()) {
-      closeModals();
-      window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
-      return;
-    }
-
-    const now = Date.now();
-    if (now - lastBackPressAt < 2000) {
-      allowBrowserExit = true;
-      window.history.back();
-      return;
-    }
-
-    lastBackPressAt = now;
-    showExitToast('Press back again to exit');
+  setTimeout(() => {
     window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
-  });
+
+    window.addEventListener('popstate', () => {
+      if (allowBrowserExit) return;
+
+      if (isAnyModalOpen()) {
+        closeModals();
+        window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackPressAt < 2000) {
+        allowBrowserExit = true;
+        window.history.back();
+        return;
+      }
+
+      lastBackPressAt = now;
+      showExitToast('Press back again to exit');
+      window.history.pushState({ ocfHomeGuard: true }, '', window.location.href);
+    });
+  }, 300);
 }
 
 async function parseJsonSafe(res) {
@@ -517,11 +519,11 @@ function redirectByRoleIfNeeded() {
     return false;
   }
   if (currentUser?.role === 'seller') {
-    window.location.replace('./seller.html');
+    window.location.href = './seller.html';
     return true;
   }
   if (currentUser?.role === 'admin') {
-    window.location.replace('./admin.html');
+    window.location.href = './admin.html';
     return true;
   }
   return false;
@@ -530,9 +532,9 @@ function redirectByRoleIfNeeded() {
 function openRoleDashboard(role) {
   sessionStorage.removeItem('ocf_stay_storefront');
   if (role === 'seller') {
-    window.location.replace('./seller.html');
+    window.location.href = './seller.html';
   } else if (role === 'admin') {
-    window.location.replace('./admin.html');
+    window.location.href = './admin.html';
   }
 }
 
@@ -670,7 +672,7 @@ async function submitBecomeSeller(e) {
     localStorage.removeItem('hb_token');
     currentUser = null;
     cart = [];
-    window.location.replace('./index.html');
+    window.location.href = './index.html';
   } catch (err) {
     alert('Request Error: ' + err.message);
   } finally {
@@ -1078,7 +1080,7 @@ function logout() {
   localStorage.removeItem('hb_token');
   currentUser = null;
   cart = [];
-  window.location.replace('./index.html');
+  window.location.href = './index.html';
 }
 
 function getDefaultOrderRank(item) {

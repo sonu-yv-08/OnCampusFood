@@ -15,7 +15,7 @@
 <body>
   <header class="navbar">
     <div class="nav-inner">
-      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="goBackToMainPage()">
+      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); goBackToMainPage();">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
 
@@ -74,21 +74,18 @@
     const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'admin') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
     }
 
     function goBackToMainPage() {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
     }
 
-    if (window.history && typeof window.history.pushState === 'function') {
-      window.history.pushState({ page: 'admin' }, '', window.location.href);
-      window.addEventListener('popstate', () => {
-        sessionStorage.setItem('ocf_stay_storefront', '1');
-        window.location.replace('./index.html');
-      });
-    }
+    window.addEventListener('popstate', () => {
+      sessionStorage.setItem('ocf_stay_storefront', '1');
+      window.location.href = './index.html';
+    });
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
@@ -116,7 +113,7 @@
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
-      window.location.replace('./index.html');
+      window.location.href = './index.html';
     }
 
     function markPayoutSettled(orderId) {
