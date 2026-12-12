@@ -116,14 +116,6 @@ svg {
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
-  flex: 1 1 auto;
-}
-
-.nav-links button[onclick*="Logout"],
-.nav-links button[onclick*="logout"] {
-  margin-left: auto;
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 
 /* Tactile Buttons */
