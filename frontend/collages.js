@@ -16,7 +16,15 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 // Frontend folder ko direct serve karega
-app.use(express.static(path.join(__dirname, '../frontend')));
+app.use(
+  express.static(path.join(__dirname, '../frontend'), {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.js')) {
+        res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
+      }
+    }
+  })
+);
 
 // Logo route taaki /logo.png direct serve ho sake
 app.get('/logo.png', (req, res) => {

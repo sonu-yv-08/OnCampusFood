@@ -1403,6 +1403,32 @@ input:focus, select:focus {
   background: #FED7AA;
 }
 
+/* College Selector & Profile Chip in Navbar */
+.nav-college-select {
+  max-width: 190px;
+  margin-top: 0 !important;
+  padding: 6px 10px !important;
+  min-height: 36px;
+  font-size: 0.82rem !important;
+  font-weight: 700;
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.nav-college-select:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-tint);
+}
+
+.profile-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ================= TABLET & MOBILE RESPONSIVE BREAKPOINTS ================= */
 @media (max-width: 960px) {
   .store-grid,
@@ -1471,6 +1497,13 @@ input:focus, select:focus {
     padding: 6px 10px;
     font-size: 0.78rem;
     min-height: 34px;
+  }
+
+  .nav-college-select {
+    max-width: 128px;
+    padding: 5px 8px !important;
+    min-height: 32px;
+    font-size: 0.74rem !important;
   }
 
   .container {

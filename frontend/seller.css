@@ -1,5 +1,6 @@
 .seller-main {
   max-width: 1260px;
+  padding-top: 20px;
 }
 
 .seller-topbar-actions {
@@ -7,6 +8,11 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.seller-publish-panel,
+.seller-orders-panel {
+  min-width: 0;
 }
 
 .seller-publish-panel h3,
@@ -23,14 +29,15 @@
 }
 
 .seller-menu-list {
-  margin-top: 10px;
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .seller-menu-actions {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   flex-shrink: 0;
@@ -39,6 +46,7 @@
 .seller-order-actions {
   margin-top: 12px;
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -50,89 +58,6 @@
   min-height: 36px;
   border-radius: var(--radius-sm);
   border-bottom: 3px solid #0E5A2B;
-  font-size: 0.82rem;
-}
-
-.btn-accept-order:hover:not(:disabled) {
-  background: #166534;
-}
-
-.btn-reject-order {
-  background: var(--crimson-tint);
-  color: var(--crimson);
-  border: 1px solid #FECACA;
-  padding: 6px 12px;
-  min-height: 36px;
-  border-radius: 8px;
-  font-size: 0.8rem;
-}
-
-.btn-reject-order:hover:not(:disabled) {
-  background: #FCA5A5;
-}
-
-@media (max-width: 600px) {
-  .seller-topbar-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .seller-order-actions button {
-    flex: 1 1 auto;
-  }
-}
-
-/* Seller Kitchen Dashboard Layout & Controls */
-.seller-main {
-  padding-top: 20px;
-}
-
-.seller-topbar-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.seller-publish-panel,
-.seller-orders-panel {
-  min-width: 0;
-}
-
-.seller-menu-heading {
-  margin-top: 24px;
-  font-family: 'Fraunces', serif;
-  font-size: 1.15rem;
-}
-
-.seller-menu-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.seller-menu-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.seller-order-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.btn-accept-order {
-  background: var(--forest);
-  color: #FFFFFF;
-  padding: 7px 14px;
-  min-height: 36px;
-  border-radius: var(--radius-sm);
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -170,5 +95,9 @@
   .seller-menu-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+
+  .seller-order-actions button {
+    flex: 1 1 auto;
   }
 }

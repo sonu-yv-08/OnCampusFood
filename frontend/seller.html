@@ -20,7 +20,7 @@
       </a>
 
       <nav id="seller-nav-actions" class="nav-links">
-        <button type="button" id="seller-profile-btn" class="btn-outline nav-btn" onclick="openSellerProfileModal()">Profile</button>
+        <button type="button" id="seller-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openSellerProfileModal()">Profile</button>
         <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
       </nav>
@@ -165,12 +165,48 @@
   </footer>
 
   <script type="module">
-    import {
-      DEFAULT_COLLEGE,
-      getSelectedCollege,
-      setSelectedCollege,
-      renderCollegeSelectOptions
-    } from './colleges.js';
+    const FALLBACK_COLLEGES = [
+      'SRM University-AP',
+      'VIT-AP University',
+      'KL University',
+      'Andhra University',
+      'JNTUK Kakinada'
+    ];
+    const FALLBACK_DEFAULT = 'SRM University-AP';
+
+    let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
+    let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
+      try {
+        return localStorage.getItem('ocf_selected_college') || fb;
+      } catch {
+        return fb;
+      }
+    };
+    let setSelectedCollege = (val) => {
+      const clean = String(val || '').trim() || FALLBACK_DEFAULT;
+      try {
+        localStorage.setItem('ocf_selected_college', clean);
+      } catch {}
+      return clean;
+    };
+    let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT) => {
+      if (!selectEl) return;
+      const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
+      selectEl.innerHTML = list
+        .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
+        .join('');
+      selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT;
+    };
+
+    try {
+      const mod = await import('./colleges.js');
+      if (mod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
+      if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
+      if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
+      if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
+    } catch {
+      // Fallback helpers active
+    }
 
     const isLocalHost =
       window.location.hostname === 'localhost' ||

@@ -11,7 +11,7 @@ function sanitizeCollege(college) {
 
 router.get('/', async (req, res) => {
   try {
-    const requestedCollege = String(req.query.college || '').trim();
+    const requestedCollege = String(req.query.college || '').trim().toLowerCase();
     const snapshot = await foodCol.get();
     let items = snapshot.docs
       .map(doc => {
@@ -25,7 +25,7 @@ router.get('/', async (req, res) => {
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     if (requestedCollege) {
-      items = items.filter(item => item.college === requestedCollege);
+      items = items.filter(item => sanitizeCollege(item.college).toLowerCase() === requestedCollege);
     }
 
     res.json(items);
@@ -36,6 +36,12 @@ router.get('/', async (req, res) => {
 
 router.post('/add', async (req, res) => {
   try {
+    const cleanName = String(req.body.name || '').trim();
+    const numPrice = Number(req.body.price);
+    if (!cleanName || !Number.isFinite(numPrice) || numPrice <= 0) {
+      return res.status(400).json({ message: 'Valid product name and positive price are required.' });
+    }
+
     const isCustom = Boolean(req.body.isCustom || req.body.isCustomProduct);
     const rawCategory = String(req.body.category || '').trim();
     const finalCategory = isCustom
@@ -43,11 +49,11 @@ router.post('/add', async (req, res) => {
       : (rawCategory && rawCategory.toLowerCase() !== 'late night' ? rawCategory : 'Marketplace');
 
     const newItem = {
-      sellerId: req.body.sellerId,
-      shopName: req.body.shopName,
+      sellerId: String(req.body.sellerId || 'campus_store').trim(),
+      shopName: String(req.body.shopName || 'Campus Kitchen').trim(),
       college: sanitizeCollege(req.body.college),
-      name: req.body.name,
-      price: Number(req.body.price),
+      name: cleanName,
+      price: numPrice,
       category: finalCategory,
       isCustom,
       image: req.body.image || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500',

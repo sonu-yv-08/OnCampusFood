@@ -285,7 +285,7 @@ router.put('/profile/:id', async (req, res) => {
         email: merged.email,
         phone: merged.phone || '',
         isEmailVerified: Boolean(merged.isEmailVerified),
-        role: merged.role,
+        role: merged.role || 'customer',
         college: sanitizeCollege(merged.college),
         hostelTower: merged.hostelTower || '',
         roomNumber: merged.roomNumber || '',

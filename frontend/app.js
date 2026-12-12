@@ -1,16 +1,68 @@
-import {
-  sendFirebaseEmailLink,
-  checkFirebaseEmailVerified,
-  sendFirebasePasswordResetLink,
-  verifyFirebasePasswordLogin,
-  signInWithGooglePopup
-} from './phoneAuth.js';
-import {
-  DEFAULT_COLLEGE,
-  getSelectedCollege,
-  setSelectedCollege,
-  renderCollegeSelectOptions
-} from './colleges.js';
+const FALLBACK_COLLEGES = [
+  'SRM University-AP',
+  'VIT-AP University',
+  'KL University',
+  'Andhra University',
+  'JNTUK Kakinada'
+];
+const FALLBACK_DEFAULT_COLLEGE = 'SRM University-AP';
+
+let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
+let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
+  try {
+    return localStorage.getItem('ocf_selected_college') || fb;
+  } catch {
+    return fb;
+  }
+};
+let setSelectedCollege = (val) => {
+  const clean = String(val || '').trim() || FALLBACK_DEFAULT_COLLEGE;
+  try {
+    localStorage.setItem('ocf_selected_college', clean);
+  } catch {}
+  return clean;
+};
+let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLEGE) => {
+  if (!selectEl) return;
+  const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
+  selectEl.innerHTML = list
+    .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
+    .join('');
+  selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT_COLLEGE;
+};
+
+let sendFirebaseEmailLink = async () => {
+  throw new Error('Firebase auth helper not loaded.');
+};
+let checkFirebaseEmailVerified = async () => ({ emailVerified: false });
+let sendFirebasePasswordResetLink = async () => {
+  throw new Error('Firebase password reset helper not loaded.');
+};
+let verifyFirebasePasswordLogin = async () => ({ verified: false, emailVerified: false });
+let signInWithGooglePopup = async () => {
+  throw new Error('Google sign-in helper not loaded.');
+};
+
+try {
+  const collegesMod = await import('./colleges.js');
+  if (collegesMod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = collegesMod.DEFAULT_COLLEGE;
+  if (typeof collegesMod.getSelectedCollege === 'function') getSelectedCollege = collegesMod.getSelectedCollege;
+  if (typeof collegesMod.setSelectedCollege === 'function') setSelectedCollege = collegesMod.setSelectedCollege;
+  if (typeof collegesMod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = collegesMod.renderCollegeSelectOptions;
+} catch (err) {
+  console.warn('colleges.js fallback active:', err?.message || err);
+}
+
+try {
+  const authMod = await import('./phoneAuth.js');
+  if (typeof authMod.sendFirebaseEmailLink === 'function') sendFirebaseEmailLink = authMod.sendFirebaseEmailLink;
+  if (typeof authMod.checkFirebaseEmailVerified === 'function') checkFirebaseEmailVerified = authMod.checkFirebaseEmailVerified;
+  if (typeof authMod.sendFirebasePasswordResetLink === 'function') sendFirebasePasswordResetLink = authMod.sendFirebasePasswordResetLink;
+  if (typeof authMod.verifyFirebasePasswordLogin === 'function') verifyFirebasePasswordLogin = authMod.verifyFirebasePasswordLogin;
+  if (typeof authMod.signInWithGooglePopup === 'function') signInWithGooglePopup = authMod.signInWithGooglePopup;
+} catch (err) {
+  console.warn('phoneAuth.js fallback active:', err?.message || err);
+}
 
 const isLocalHost =
   window.location.hostname === 'localhost' ||
@@ -87,8 +139,6 @@ function normalizeCategoryName(category = '', hasCustomUpload = false, isCustomP
 function getItemCollege(item = {}, isSellerAdded = false) {
   const explicit = String(item?.college || item?.campus || '').trim();
   if (explicit) return explicit;
-  // Seller-added items without an explicit college default to the selected/default college,
-  // while seed catalog items belong to DEFAULT_COLLEGE unless specified.
   return isSellerAdded ? getSelectedCollege() : DEFAULT_COLLEGE;
 }
 
@@ -512,7 +562,7 @@ async function saveUserProfile(e) {
     applyFoodFilters(true);
     closeProfileModal();
     alert('Profile updated!');
-  } catch (err) {
+  } catch {
     currentUser = { ...currentUser, ...updatedFields };
     localStorage.setItem('hb_user', JSON.stringify(currentUser));
     activeCollege = college;
@@ -1446,7 +1496,6 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
   const currentCol = getSelectedCollege(activeCollege);
 
-  // Strict college isolation: only show items belonging to the currently selected college
   let filtered = allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol);
 
   if (activeCategory !== 'All') {

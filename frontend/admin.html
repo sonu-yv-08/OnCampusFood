@@ -20,6 +20,7 @@
       </a>
 
       <nav id="admin-nav-actions" class="nav-links">
+        <button type="button" id="admin-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openAdminProfileModal()">Profile</button>
         <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
       </nav>
@@ -55,6 +56,27 @@
     </section>
   </main>
 
+  <!-- ADMIN PROFILE MODAL -->
+  <div id="admin-profile-modal" class="modal hidden">
+    <div class="modal-card">
+      <button type="button" class="close-btn" onclick="closeAdminProfileModal()">✕</button>
+      <h3>Admin Profile</h3>
+      <p class="muted" style="margin-bottom:8px;">View and update your profile details.</p>
+      <form onsubmit="saveAdminProfile(event)">
+        <label for="aprof-name" class="field-label">Full Name</label>
+        <input type="text" id="aprof-name" required />
+
+        <label for="aprof-phone" class="field-label">Mobile Number</label>
+        <input type="tel" id="aprof-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+
+        <label for="aprof-college" class="field-label">Default College</label>
+        <select id="aprof-college"></select>
+
+        <button type="submit" id="aprof-save-btn" class="btn-primary full">Save Profile</button>
+      </form>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-bottom">
@@ -66,12 +88,19 @@
   </footer>
 
   <script type="module">
+    import {
+      DEFAULT_COLLEGE,
+      getSelectedCollege,
+      setSelectedCollege,
+      renderCollegeSelectOptions
+    } from './colleges.js';
+
     const isLocalHost =
       window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1';
     const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
 
-    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'admin') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.replace('./index.html?stay=1');
@@ -84,6 +113,10 @@
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
+
+    function getUserId(user) {
+      return user?.id || user?._id || '';
+    }
 
     function escapeHtml(str = '') {
       return String(str)
@@ -100,6 +133,76 @@
         return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
       } catch {
         return { ok: false, status: res.status, data: {} };
+      }
+    }
+
+    function refreshAdminProfileButton() {
+      const btn = document.getElementById('admin-profile-btn');
+      if (btn && currentUser?.name) {
+        btn.innerHTML = `Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
+      }
+    }
+
+    function openAdminProfileModal() {
+      if (!currentUser) return;
+      document.getElementById('aprof-name').value = currentUser.name || '';
+      document.getElementById('aprof-phone').value = currentUser.phone || '';
+      renderCollegeSelectOptions(
+        document.getElementById('aprof-college'),
+        getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
+      );
+      document.getElementById('admin-profile-modal').classList.remove('hidden');
+    }
+
+    function closeAdminProfileModal() {
+      document.getElementById('admin-profile-modal').classList.add('hidden');
+    }
+
+    async function saveAdminProfile(e) {
+      e.preventDefault();
+      const name = document.getElementById('aprof-name').value.trim();
+      const phone = document.getElementById('aprof-phone').value.trim();
+      const college = setSelectedCollege(document.getElementById('aprof-college').value);
+
+      if (!name) return alert('Name is required.');
+      if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
+        return alert('Enter a valid 10-digit Indian mobile number.');
+      }
+
+      const btn = document.getElementById('aprof-save-btn');
+      btn.disabled = true;
+      btn.innerText = 'Saving...';
+
+      const updated = { name, phone, college };
+      try {
+        const uid = getUserId(currentUser);
+        if (uid) {
+          const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updated)
+          });
+          const { ok, data } = await parseJsonSafe(res);
+          if (ok && data?.user) {
+            currentUser = { ...currentUser, ...data.user, ...updated };
+          } else {
+            currentUser = { ...currentUser, ...updated };
+          }
+        } else {
+          currentUser = { ...currentUser, ...updated };
+        }
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        refreshAdminProfileButton();
+        closeAdminProfileModal();
+        alert('Admin profile updated!');
+      } catch {
+        currentUser = { ...currentUser, ...updated };
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        refreshAdminProfileButton();
+        closeAdminProfileModal();
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Save Profile';
       }
     }
 
@@ -160,7 +263,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.shopName || u.name)}</strong>
               <span class="role-chip pending">Pending Request</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
@@ -174,7 +277,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.shopName || u.name)}</strong>
               <span class="role-chip active-seller">Active Seller</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
@@ -192,7 +295,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.name)}</strong>
               <span class="role-chip customer">Customer</span><br>
-              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
@@ -295,6 +398,7 @@
     }
 
     if (currentUser && currentUser.role === 'admin') {
+      refreshAdminProfileButton();
       loadAdminData();
       setInterval(loadAdminData, 12000);
     }
@@ -307,7 +411,10 @@
       rejectSellerRequest,
       toggleSellerSuspend,
       removeSellerToCustomer,
-      promoteCustomerToSeller
+      promoteCustomerToSeller,
+      openAdminProfileModal,
+      closeAdminProfileModal,
+      saveAdminProfile
     });
   </script>
 </body>
