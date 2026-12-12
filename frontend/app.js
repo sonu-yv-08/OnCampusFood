@@ -347,26 +347,17 @@ function resolveProductImage(name = '', category = '', explicitImage = '') {
 }
 
 async function hydrateVisibleOpenverseImages(items) {
-  const candidates = items.filter(
-    item =>
-      item &&
-      !isKurkureItem(item.name) &&
-      item.category !== 'Marketplace' &&
-      !(item.image && item.image.startsWith('data:image/'))
-  );
-  if (!candidates.length) return;
-
+  if (!Array.isArray(items) || !items.length) return;
   let anyUpdated = false;
-  await Promise.all(
-    candidates.map(async (item) => {
-      const resolvedUrl = await getImageFromOpenverse(item.name, item.category);
-      if (resolvedUrl && item.image !== resolvedUrl) {
-        item.image = resolvedUrl;
-        anyUpdated = true;
-      }
-    })
-  );
-
+  for (const item of items) {
+    if (!item) continue;
+    const normCat = normalizeCategoryName(item.category);
+    const resolvedUrl = resolveProductImage(item.name, normCat, item.image);
+    if (resolvedUrl && item.image !== resolvedUrl) {
+      item.image = resolvedUrl;
+      anyUpdated = true;
+    }
+  }
   if (anyUpdated) {
     applyFoodFilters(false);
   }
