@@ -111,17 +111,19 @@ svg {
 }
 
 .nav-links {
-  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  flex: 1 1 auto;
 }
 
-.nav-links > button:last-child,
-.nav-links > a:last-child {
+.nav-links button[onclick*="Logout"],
+.nav-links button[onclick*="logout"] {
+  margin-left: auto;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Tactile Buttons */
@@ -1547,8 +1549,6 @@ input:focus, select:focus {
 @media (max-width: 600px) {
   .nav-inner {
     padding: 8px 12px;
-    flex-wrap: nowrap;
-    gap: 8px;
   }
 
   .brand-logo-img {
@@ -1557,17 +1557,7 @@ input:focus, select:focus {
   }
 
   .nav-links {
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: flex-end;
-    flex-wrap: nowrap;
-    gap: 5px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .nav-links::-webkit-scrollbar {
-    display: none;
+    gap: 6px;
   }
 
   .nav-btn {
