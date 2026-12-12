@@ -5,6 +5,12 @@ import {
   verifyFirebasePasswordLogin,
   signInWithGooglePopup
 } from './phoneAuth.js';
+import {
+  DEFAULT_COLLEGE,
+  getSelectedCollege,
+  setSelectedCollege,
+  renderCollegeSelectOptions
+} from './colleges.js';
 
 const isLocalHost =
   window.location.hostname === 'localhost' ||
@@ -76,6 +82,14 @@ function normalizeCategoryName(category = '', hasCustomUpload = false, isCustomP
   }
   const matched = SELLER_CATEGORIES.find(c => c.toLowerCase() === clean.toLowerCase());
   return matched || 'Marketplace';
+}
+
+function getItemCollege(item = {}, isSellerAdded = false) {
+  const explicit = String(item?.college || item?.campus || '').trim();
+  if (explicit) return explicit;
+  // Seller-added items without an explicit college default to the selected/default college,
+  // while seed catalog items belong to DEFAULT_COLLEGE unless specified.
+  return isSellerAdded ? getSelectedCollege() : DEFAULT_COLLEGE;
 }
 
 function getFallbackImageByName(name = '', category = '') {
@@ -303,7 +317,6 @@ async function hydrateVisibleOpenverseImages(items) {
   }
 }
 
-// Seller custom photo upload helpers (routes custom uploaded photos into Marketplace)
 let uploadedDishPhotoDataUrl = '';
 
 function syncSellerCategorySelect() {
@@ -348,15 +361,18 @@ function prepareSellerProductSubmission(rawProduct = {}) {
   const isCustomProduct = Boolean(rawProduct.isCustom || rawProduct.isCustomProduct || hasCustomPhoto);
   const finalImage = uploadedDishPhotoDataUrl || rawProduct.image || '';
   const finalCategory = normalizeCategoryName(rawProduct.category, hasCustomPhoto, isCustomProduct);
+  const finalCollege = String(rawProduct.college || getSelectedCollege()).trim();
 
   return {
     ...rawProduct,
     category: finalCategory,
+    college: finalCollege,
     image: finalImage
   };
 }
 
 let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+let activeCollege = getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE);
 let allFood = [];
 let activeCategory = 'All';
 let cart = [];
@@ -365,13 +381,11 @@ let pendingTotal = 0;
 let visibleLimit = 36;
 let latestOrdersCache = [];
 
-// Email verification state for Sign Up gate
 let isSignupEmailVerified = false;
 let verifiedSignupUid = '';
 let verifiedSignupEmail = '';
 let verifyPollTimer = null;
 
-// Touch device double-back-to-exit state
 let lastBackPressAt = 0;
 let allowBrowserExit = false;
 
@@ -393,6 +407,124 @@ function escapeHtml(str = '') {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function syncCollegeDropdownUI() {
+  const sel = document.getElementById('college-selector');
+  if (sel) {
+    renderCollegeSelectOptions(sel, activeCollege);
+  }
+}
+
+function handleCollegeChange(newCollege) {
+  activeCollege = setSelectedCollege(newCollege);
+  syncCollegeDropdownUI();
+
+  if (cart.length > 0) {
+    cart = [];
+    renderCart();
+  }
+
+  visibleLimit = 36;
+  applyFoodFilters(true);
+}
+
+function openProfileModal() {
+  if (!currentUser) return openAuthModal('login');
+  const modal = document.getElementById('profile-modal');
+  if (!modal) return;
+
+  const userCollege = getSelectedCollege(currentUser.college || activeCollege);
+  const role = currentUser.role || 'customer';
+
+  document.getElementById('profile-name').value = currentUser.name || '';
+  document.getElementById('profile-email').value = currentUser.email || '';
+  document.getElementById('profile-role').value = role.toUpperCase();
+  document.getElementById('profile-phone').value = currentUser.phone || '';
+  renderCollegeSelectOptions(document.getElementById('profile-college'), userCollege);
+
+  document.getElementById('profile-tower').value = currentUser.hostelTower || '';
+  document.getElementById('profile-room').value = currentUser.roomNumber || '';
+  document.getElementById('profile-shop').value = currentUser.shopName || '';
+
+  document.getElementById('profile-student-extra').classList.toggle('hidden', role !== 'customer');
+  document.getElementById('profile-seller-extra').classList.toggle('hidden', role !== 'seller');
+
+  modal.classList.remove('hidden');
+}
+
+function closeProfileModal() {
+  const modal = document.getElementById('profile-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function saveUserProfile(e) {
+  e.preventDefault();
+  if (!currentUser) return;
+
+  const name = document.getElementById('profile-name').value.trim();
+  const phone = document.getElementById('profile-phone').value.trim();
+  const college = setSelectedCollege(document.getElementById('profile-college').value);
+  const hostelTower = document.getElementById('profile-tower').value.trim();
+  const roomNumber = document.getElementById('profile-room').value.trim();
+  const shopName = document.getElementById('profile-shop').value.trim();
+
+  if (!name) return alert('Please enter your Full Name.');
+  if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
+    return alert('Enter a valid 10-digit Indian mobile number.');
+  }
+
+  const saveBtn = document.getElementById('save-profile-btn');
+  saveBtn.disabled = true;
+  saveBtn.innerText = 'Saving...';
+
+  const updatedFields = {
+    name,
+    phone,
+    college,
+    hostelTower,
+    roomNumber,
+    shopName
+  };
+
+  try {
+    const uid = getUserId(currentUser);
+    if (uid) {
+      const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedFields)
+      });
+      const { ok, data } = await parseJsonSafe(res);
+      if (ok && data?.user) {
+        currentUser = { ...currentUser, ...data.user, ...updatedFields };
+      } else {
+        currentUser = { ...currentUser, ...updatedFields };
+      }
+    } else {
+      currentUser = { ...currentUser, ...updatedFields };
+    }
+
+    localStorage.setItem('hb_user', JSON.stringify(currentUser));
+    activeCollege = college;
+    syncCollegeDropdownUI();
+    updateUIByRole();
+    applyFoodFilters(true);
+    closeProfileModal();
+    alert('Profile updated!');
+  } catch (err) {
+    currentUser = { ...currentUser, ...updatedFields };
+    localStorage.setItem('hb_user', JSON.stringify(currentUser));
+    activeCollege = college;
+    syncCollegeDropdownUI();
+    updateUIByRole();
+    applyFoodFilters(true);
+    closeProfileModal();
+    alert('Profile saved locally.');
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.innerText = 'Save Profile Changes';
+  }
 }
 
 function isTouchDevice() {
@@ -436,7 +568,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -499,21 +631,21 @@ async function parseJsonSafe(res) {
 }
 
 const TOP_SELLING_SEED = [
-  { _id: 'cat_top_1', name: 'Kurkure Masala Munch (75g)', price: 20, category: 'Snacks', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.kurkure },
-  { _id: 'cat_top_2', name: "Lay's India's Magic Masala (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_3', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_4', name: 'Bingo! Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Night Canteen', inStock: false, isTop: true, image: IMG_POOL.nachos },
-  { _id: 'cat_top_5', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_6', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_7', name: 'Coca-Cola Chilled Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_8', name: 'Sprite Cold Drink Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_9', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus Brews', inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
-  { _id: 'cat_top_10', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_11', name: 'Cadbury Oreo Vanilla Creme Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_12', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_13', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_14', name: 'Good Day Butter Biscuits', price: 25, category: 'Biscuits', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_15', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', inStock: false, isTop: true, image: IMG_POOL.biscuit }
+  { _id: 'cat_top_1', name: 'Kurkure Masala Munch (75g)', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_2', name: "Lay's India's Magic Masala (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_3', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_4', name: 'Bingo! Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Night Canteen', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.nachos },
+  { _id: 'cat_top_5', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_6', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_7', name: 'Coca-Cola Chilled Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_8', name: 'Sprite Cold Drink Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_9', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus Brews', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
+  { _id: 'cat_top_10', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_11', name: 'Cadbury Oreo Vanilla Creme Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_12', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_13', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_14', name: 'Good Day Butter Biscuits', price: 25, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_15', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit }
 ];
 
 function buildFullCampusCatalog() {
@@ -580,6 +712,7 @@ function buildFullCampusCatalog() {
         price: base.price + extraPrice,
         category: normCat,
         shopName: base.shop,
+        college: DEFAULT_COLLEGE,
         inStock: false,
         isTop: false,
         image: resolveProductImage(itemName, normCat, base.img)
@@ -625,6 +758,7 @@ function openRoleDashboard(role) {
 
 function initApp() {
   if (redirectByRoleIfNeeded()) return;
+  syncCollegeDropdownUI();
   setupTouchBackExitGuard();
   syncSellerCategorySelect();
   updateUIByRole();
@@ -676,6 +810,15 @@ if (document.readyState === 'loading') {
   initApp();
 }
 
+function renderProfileChipHtml() {
+  const firstName = escapeHtml((currentUser?.name || 'User').split(' ')[0]);
+  return `
+    <button type="button" class="btn-outline nav-btn" onclick="openProfileModal()" title="View & Edit Profile">
+      Profile · <strong>${firstName}</strong>
+    </button>
+  `;
+}
+
 function updateUIByRole() {
   if (redirectByRoleIfNeeded()) return;
 
@@ -687,9 +830,11 @@ function updateUIByRole() {
 
   if (!currentUser) {
     nav.innerHTML = `
+      <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
       <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
       <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
     `;
+    syncCollegeDropdownUI();
     custView.classList.remove('hidden');
     document.getElementById('customer-orders-section').classList.add('hidden');
     updateMobileBar();
@@ -706,12 +851,12 @@ function updateUIByRole() {
   }
 
   nav.innerHTML = `
-    <span style="font-size:0.84rem; color:var(--ink-secondary); margin-right:4px;">
-      Hi, <strong style="color:var(--ink);">${escapeHtml(currentUser.name.split(' ')[0])}</strong>
-    </span>
+    <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+    ${renderProfileChipHtml()}
     ${roleExtraBtn}
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
+  syncCollegeDropdownUI();
 
   custView.classList.remove('hidden');
   document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
@@ -751,7 +896,7 @@ async function submitBecomeSeller(e) {
     const res = await fetch(`${API_URL}/auth/request-seller/${uid}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ shopName, phone })
+      body: JSON.stringify({ shopName, phone, college: activeCollege })
     });
     const { ok, data } = await parseJsonSafe(res);
     if (!ok) return alert(data.message || 'Could not submit request.');
@@ -908,6 +1053,7 @@ function closeModals() {
   document.getElementById('upi-modal').classList.add('hidden');
   const sellerReqModal = document.getElementById('seller-request-modal');
   if (sellerReqModal) sellerReqModal.classList.add('hidden');
+  closeProfileModal();
 }
 
 async function handleGoogleSignIn() {
@@ -930,6 +1076,7 @@ async function handleGoogleSignIn() {
       email: googleUser.email,
       firebaseUid: googleUser.uid,
       role: isReg ? (document.getElementById('auth-role')?.value || 'customer') : 'customer',
+      college: activeCollege,
       phone: isReg ? (document.getElementById('auth-phone')?.value.trim() || '') : '',
       hostelTower: isReg ? (document.getElementById('auth-tower')?.value.trim() || '') : '',
       roomNumber: isReg ? (document.getElementById('auth-room')?.value.trim() || '') : '',
@@ -1095,6 +1242,9 @@ async function handleAuth(e) {
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
+      if (currentUser?.college) {
+        activeCollege = setSelectedCollege(currentUser.college);
+      }
       closeModals();
       updateUIByRole();
       fetchFood();
@@ -1138,6 +1288,7 @@ async function handleAuth(e) {
       firebaseUid: verifiedSignupUid || '',
       isEmailVerified: true,
       role,
+      college: activeCollege,
       hostelTower,
       roomNumber,
       shopName
@@ -1227,9 +1378,11 @@ async function fetchFood() {
   const syncedCatalog = baseCatalog.map(catItem => {
     const isAvail = activeSellerNames.has(String(catItem.name || '').trim().toLowerCase());
     const normCat = normalizeCategoryName(catItem.category);
+    const itemCol = getItemCollege(catItem, false);
     return {
       ...catItem,
       category: normCat,
+      college: itemCol,
       inStock: isAvail,
       isSellerAdded: false,
       canOrder: isAvail,
@@ -1248,12 +1401,14 @@ async function fetchFood() {
         hasUploadedPhoto,
         Boolean(sItem.isCustom || sItem.isCustomProduct)
       );
+      const itemCol = getItemCollege(sItem, true);
       return {
         ...sItem,
         name: cleanName,
         price: Number(sItem.price) || 20,
         shopName: String(sItem.shopName || 'Campus Kitchen').trim(),
         category: normCat,
+        college: itemCol,
         sellerId: sItem.sellerId || 'campus_store',
         inStock: isAvail,
         isSellerAdded: true,
@@ -1289,9 +1444,14 @@ function showMoreCatalog() {
 
 function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
-  let filtered = activeCategory === 'All'
-    ? allFood
-    : allFood.filter(f => normalizeCategoryName(f?.category) === activeCategory);
+  const currentCol = getSelectedCollege(activeCollege);
+
+  // Strict college isolation: only show items belonging to the currently selected college
+  let filtered = allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol);
+
+  if (activeCategory !== 'All') {
+    filtered = filtered.filter(f => normalizeCategoryName(f?.category) === activeCategory);
+  }
 
   if (q) {
     filtered = filtered.filter(f => {
@@ -1305,7 +1465,7 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const label = document.getElementById('catalog-count-label');
   if (label) {
     const orderableCount = filtered.filter(i => i.canOrder).length;
-    label.innerText = `Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
+    label.innerText = `${currentCol} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
   }
 
   const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -1324,7 +1484,7 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
 function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
-    grid.innerHTML = '<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products match your search right now.</p></div>';
+    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(getSelectedCollege(activeCollege))} right now.</p></div>`;
     return;
   }
 
@@ -1372,7 +1532,8 @@ function addToCart(id) {
       name: item.name,
       price: item.price,
       quantity: 1,
-      sellerId: cleanSellerId
+      sellerId: cleanSellerId,
+      college: getItemCollege(item, Boolean(item.isSellerAdded))
     });
   }
   renderCart();
@@ -1475,7 +1636,8 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
     name: String(c.name || 'Item'),
     price: Number(c.price) || 0,
     quantity: Number(c.quantity) || 1,
-    sellerId: String(c.sellerId || 'campus_store')
+    sellerId: String(c.sellerId || 'campus_store'),
+    college: String(c.college || getSelectedCollege(activeCollege))
   }));
   const sellerIds = [...new Set(cleanItems.map(i => i.sellerId).filter(Boolean))];
 
@@ -1487,6 +1649,7 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
         customerId: getUserId(currentUser) || 'guest_customer',
         customerName: currentUser.name || 'Student',
         customerPhone: currentUser.phone || '',
+        college: getSelectedCollege(activeCollege),
         deliveryAddress: address,
         items: cleanItems,
         sellerIds: sellerIds.length ? sellerIds : ['campus_store'],
@@ -1748,5 +1911,9 @@ Object.assign(window, {
   loadOrders,
   syncSellerCategorySelect,
   onSellerPhotoInputChange,
-  prepareSellerProductSubmission
+  prepareSellerProductSubmission,
+  handleCollegeChange,
+  openProfileModal,
+  closeProfileModal,
+  saveUserProfile
 });

@@ -15,7 +15,7 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// Frontend folder ko direct serve karega
+// Frontend folder ko direct serve karega (includes /colleges.js, /app.js, /seller.html, etc.)
 app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Logo route taaki /logo.png direct serve ho sake

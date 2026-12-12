@@ -45,6 +45,7 @@
       </a>
 
       <nav id="nav-actions" class="nav-links">
+        <select id="college-selector" class="btn-outline nav-btn" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
       </nav>
@@ -215,6 +216,46 @@
       <span> · <strong id="mobile-bar-total">₹0</strong> (Free Delivery)</span>
     </div>
     <span class="mobile-bar-cta">View Tray ↓</span>
+  </div>
+
+  <!-- PROFILE VIEW & EDIT MODAL (CUSTOMER / SELLER / ADMIN) -->
+  <div id="profile-modal" class="modal hidden">
+    <div class="modal-card">
+      <button type="button" class="close-btn" onclick="closeProfileModal()">✕</button>
+      <h3>Your Profile</h3>
+      <p class="muted" style="margin-bottom:8px;">View and edit your account details.</p>
+      <form id="profile-edit-form" onsubmit="saveUserProfile(event)">
+        <label for="profile-name" class="field-label">Full Name</label>
+        <input type="text" id="profile-name" required />
+
+        <label for="profile-email" class="field-label">Email</label>
+        <input type="email" id="profile-email" disabled />
+
+        <label for="profile-role" class="field-label">Role</label>
+        <input type="text" id="profile-role" disabled />
+
+        <label for="profile-phone" class="field-label">Mobile Number</label>
+        <input type="tel" id="profile-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+
+        <label for="profile-college" class="field-label">College</label>
+        <select id="profile-college"></select>
+
+        <div id="profile-student-extra">
+          <label for="profile-tower" class="field-label">Hostel Block / Tower</label>
+          <input type="text" id="profile-tower" placeholder="e.g. Block A" />
+
+          <label for="profile-room" class="field-label">Room Number</label>
+          <input type="text" id="profile-room" placeholder="e.g. 305" />
+        </div>
+
+        <div id="profile-seller-extra" class="hidden">
+          <label for="profile-shop" class="field-label">Canteen / Shop Name</label>
+          <input type="text" id="profile-shop" placeholder="Canteen / Shop Name" />
+        </div>
+
+        <button type="submit" id="save-profile-btn" class="btn-primary full">Save Profile Changes</button>
+      </form>
+    </div>
   </div>
 
   <!-- AUTH MODAL -->

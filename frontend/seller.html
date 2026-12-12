@@ -20,6 +20,7 @@
       </a>
 
       <nav id="seller-nav-actions" class="nav-links">
+        <button type="button" id="seller-profile-btn" class="btn-outline nav-btn" onclick="openSellerProfileModal()">Profile</button>
         <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
       </nav>
@@ -42,9 +43,12 @@
       <div class="dash-split">
         <div class="panel seller-publish-panel">
           <h3>Publish Product / Dish</h3>
-          <p class="muted">Choose from top 15 campus favorites or select "Other" to add your own product.</p>
+          <p class="muted">Choose target college, select from top 15 campus favorites or "Other" to add your own product.</p>
 
           <form id="add-food-form" onsubmit="addFoodItem(event)">
+            <label for="seller-product-college" class="field-label">Target College (Only this college sees this product)</label>
+            <select id="seller-product-college" required></select>
+
             <label for="food-preset" class="field-label">Select Product (Top 15 Campus Favorites)</label>
             <select id="food-preset" onchange="handlePresetSelect()" required>
               <option value="">-- Choose a Popular Product --</option>
@@ -126,6 +130,30 @@
     </section>
   </main>
 
+  <!-- SELLER PROFILE MODAL -->
+  <div id="seller-profile-modal" class="modal hidden">
+    <div class="modal-card">
+      <button type="button" class="close-btn" onclick="closeSellerProfileModal()">✕</button>
+      <h3>Seller Profile</h3>
+      <p class="muted" style="margin-bottom:8px;">View and edit your seller details.</p>
+      <form onsubmit="saveSellerProfile(event)">
+        <label for="sprof-name" class="field-label">Full Name</label>
+        <input type="text" id="sprof-name" required />
+
+        <label for="sprof-shop" class="field-label">Canteen / Shop Name</label>
+        <input type="text" id="sprof-shop" required />
+
+        <label for="sprof-phone" class="field-label">Mobile Number</label>
+        <input type="tel" id="sprof-phone" maxlength="10" />
+
+        <label for="sprof-college" class="field-label">Default College</label>
+        <select id="sprof-college"></select>
+
+        <button type="submit" id="sprof-save-btn" class="btn-primary full">Save Profile</button>
+      </form>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-bottom">
@@ -137,6 +165,13 @@
   </footer>
 
   <script type="module">
+    import {
+      DEFAULT_COLLEGE,
+      getSelectedCollege,
+      setSelectedCollege,
+      renderCollegeSelectOptions
+    } from './colleges.js';
+
     const isLocalHost =
       window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1';
@@ -151,7 +186,7 @@
       <option value="Marketplace">Marketplace</option>
     `;
 
-    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'seller') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.replace('./index.html?stay=1');
@@ -184,6 +219,80 @@
         return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
       } catch {
         return { ok: false, status: res.status, data: {} };
+      }
+    }
+
+    function refreshSellerProfileButton() {
+      const btn = document.getElementById('seller-profile-btn');
+      if (btn && currentUser?.name) {
+        btn.innerHTML = `Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
+      }
+    }
+
+    function openSellerProfileModal() {
+      if (!currentUser) return;
+      document.getElementById('sprof-name').value = currentUser.name || '';
+      document.getElementById('sprof-shop').value = currentUser.shopName || '';
+      document.getElementById('sprof-phone').value = currentUser.phone || '';
+      renderCollegeSelectOptions(
+        document.getElementById('sprof-college'),
+        getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
+      );
+      document.getElementById('seller-profile-modal').classList.remove('hidden');
+    }
+
+    function closeSellerProfileModal() {
+      document.getElementById('seller-profile-modal').classList.add('hidden');
+    }
+
+    async function saveSellerProfile(e) {
+      e.preventDefault();
+      const name = document.getElementById('sprof-name').value.trim();
+      const shopName = document.getElementById('sprof-shop').value.trim();
+      const phone = document.getElementById('sprof-phone').value.trim();
+      const college = setSelectedCollege(document.getElementById('sprof-college').value);
+
+      if (!name || !shopName) return alert('Name and Shop Name are required.');
+      if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
+        return alert('Enter a valid 10-digit Indian mobile number.');
+      }
+
+      const btn = document.getElementById('sprof-save-btn');
+      btn.disabled = true;
+      btn.innerText = 'Saving...';
+
+      const updated = { name, shopName, phone, college };
+      try {
+        const uid = getUserId(currentUser);
+        if (uid) {
+          const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updated)
+          });
+          const { ok, data } = await parseJsonSafe(res);
+          if (ok && data?.user) {
+            currentUser = { ...currentUser, ...data.user, ...updated };
+          } else {
+            currentUser = { ...currentUser, ...updated };
+          }
+        } else {
+          currentUser = { ...currentUser, ...updated };
+        }
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
+        renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
+        refreshSellerProfileButton();
+        closeSellerProfileModal();
+        alert('Seller profile updated!');
+      } catch {
+        currentUser = { ...currentUser, ...updated };
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        refreshSellerProfileButton();
+        closeSellerProfileModal();
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Save Profile';
       }
     }
 
@@ -316,6 +425,7 @@
       const btn = document.getElementById('publish-dish-btn');
       const presetVal = document.getElementById('food-preset').value;
       const isOther = presetVal === 'OTHER';
+      const targetCollege = document.getElementById('seller-product-college').value || getSelectedCollege();
       const dishName = document.getElementById('food-name').value.trim();
       const dishPrice = Number(document.getElementById('food-price').value);
       const dishCategory = isOther ? 'Marketplace' : document.getElementById('food-category').value;
@@ -333,6 +443,7 @@
           body: JSON.stringify({
             sellerId: getUserId(currentUser),
             shopName: currentUser.shopName || currentUser.name || 'Campus Kitchen',
+            college: targetCollege,
             name: dishName,
             price: dishPrice,
             category: dishCategory,
@@ -344,6 +455,7 @@
         const { ok, data } = await parseJsonSafe(res);
         if (!ok) return alert(data.message || 'Could not publish product.');
         e.target.reset();
+        renderCollegeSelectOptions(document.getElementById('seller-product-college'), targetCollege);
         syncCategoryDropdownForPreset(false, 'Snacks');
         document.getElementById('food-available').checked = true;
         clearDishPhoto();
@@ -367,7 +479,7 @@
           <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
             <div>
               <strong>${escapeHtml(item.name)}</strong>
-              <span class="muted"> · ₹${item.price}</span>
+              <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || DEFAULT_COLLEGE)}</span>
             </div>
             <div class="seller-menu-actions">
               <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${item.inStock !== false ? 'Available' : 'Unavailable'}</button>
@@ -468,7 +580,7 @@
               <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
               <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
             </div>
-            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone)}</strong></p>
+            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone)}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
             <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
             <p style="margin-top:6px; font-size:0.85rem;">
               Mode: <strong>${o.paymentMethod}</strong> ·
@@ -502,6 +614,11 @@
 
     if (currentUser && currentUser.role === 'seller') {
       document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
+      renderCollegeSelectOptions(
+        document.getElementById('seller-product-college'),
+        getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
+      );
+      refreshSellerProfileButton();
       loadSellerMenu();
       loadSellerOrders();
       setInterval(loadSellerOrders, 12000);
@@ -519,7 +636,10 @@
       deleteFood,
       sendOrderChat,
       updateOrder,
-      loadSellerOrders
+      loadSellerOrders,
+      openSellerProfileModal,
+      closeSellerProfileModal,
+      saveSellerProfile
     });
   </script>
 </body>

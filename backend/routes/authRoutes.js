@@ -6,7 +6,7 @@ const { db } = require('../firebase');
 
 const router = express.Router();
 const usersCol = db.collection('users');
-const foodCol = db.collection('food');
+const foodCol = db.collection('food_items');
 
 function normalizeIndianPhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -23,6 +23,11 @@ function validateEmail(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
   return emailRegex.test(cleanEmail) ? cleanEmail : null;
+}
+
+function sanitizeCollege(college) {
+  const clean = String(college || '').trim();
+  return clean || 'SRM University-AP';
 }
 
 async function setSellerMenuStock(sellerId, inStock) {
@@ -56,6 +61,7 @@ router.post('/register', async (req, res) => {
       isEmailVerified,
       firebaseUid,
       role,
+      college,
       hostelTower,
       roomNumber,
       shopName,
@@ -110,6 +116,7 @@ router.post('/register', async (req, res) => {
       authProvider: 'email',
       isEmailVerified: true,
       role: userRole,
+      college: sanitizeCollege(college),
       hostelTower: hostelTower || '',
       roomNumber: roomNumber || '',
       shopName: userRole === 'seller' ? (shopName || '') : '',
@@ -134,7 +141,7 @@ router.post('/register', async (req, res) => {
 // Sign in / Link with Google account using the same Firestore users collection
 router.post('/google', async (req, res) => {
   try {
-    const { name, email, firebaseUid, role, phone, hostelTower, roomNumber, shopName } = req.body;
+    const { name, email, firebaseUid, role, college, phone, hostelTower, roomNumber, shopName } = req.body;
     const cleanEmail = validateEmail(email);
 
     if (!cleanEmail) {
@@ -156,6 +163,7 @@ router.post('/google', async (req, res) => {
       if (firebaseUid && !existing.firebaseUid) updates.firebaseUid = firebaseUid;
       if (!existing.authProvider) updates.authProvider = 'google';
       if (name && !existing.name) updates.name = String(name).trim();
+      if (!existing.college && college) updates.college = sanitizeCollege(college);
 
       await doc.ref.update(updates);
       userData = { ...existing, ...updates };
@@ -178,6 +186,7 @@ router.post('/google', async (req, res) => {
         authProvider: 'google',
         isEmailVerified: true,
         role: userRole,
+        college: sanitizeCollege(college),
         hostelTower: hostelTower || '',
         roomNumber: roomNumber || '',
         shopName: userRole === 'seller' ? (shopName || '') : '',
@@ -207,6 +216,7 @@ router.post('/google', async (req, res) => {
         phone: userData.phone || '',
         isEmailVerified: true,
         role: userData.role,
+        college: sanitizeCollege(userData.college),
         hostelTower: userData.hostelTower || '',
         roomNumber: userData.roomNumber || '',
         shopName: userData.shopName || ''
@@ -215,6 +225,75 @@ router.post('/google', async (req, res) => {
   } catch (err) {
     console.error('❌ Google Auth Error:', err.message);
     res.status(500).json({ message: err.message || 'Google sign-in failed!' });
+  }
+});
+
+// Update editable user profile details (Customer / Seller / Admin)
+router.put('/profile/:id', async (req, res) => {
+  try {
+    const docRef = usersCol.doc(req.params.id);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ message: 'User not found!' });
+    }
+
+    const existing = doc.data();
+    const updates = {};
+
+    if (typeof req.body.name === 'string' && req.body.name.trim()) {
+      updates.name = req.body.name.trim();
+    }
+
+    if (typeof req.body.phone === 'string') {
+      const trimmedPhone = req.body.phone.trim();
+      if (trimmedPhone) {
+        const phoneInfo = normalizeIndianPhone(trimmedPhone);
+        if (!phoneInfo.valid || /^(\d)\1{9}$/.test(phoneInfo.cleanPhone)) {
+          return res.status(400).json({ message: 'Enter a valid 10-digit Indian mobile number!' });
+        }
+        updates.phone = phoneInfo.cleanPhone;
+      } else {
+        updates.phone = '';
+      }
+    }
+
+    if (typeof req.body.college === 'string' && req.body.college.trim()) {
+      updates.college = sanitizeCollege(req.body.college);
+    }
+
+    if (typeof req.body.hostelTower === 'string') {
+      updates.hostelTower = req.body.hostelTower.trim();
+    }
+
+    if (typeof req.body.roomNumber === 'string') {
+      updates.roomNumber = req.body.roomNumber.trim();
+    }
+
+    if (typeof req.body.shopName === 'string') {
+      updates.shopName = req.body.shopName.trim();
+    }
+
+    await docRef.update(updates);
+    const merged = { ...existing, ...updates };
+    delete merged.password;
+
+    res.json({
+      message: 'Profile updated successfully!',
+      user: {
+        id: doc.id,
+        name: merged.name,
+        email: merged.email,
+        phone: merged.phone || '',
+        isEmailVerified: Boolean(merged.isEmailVerified),
+        role: merged.role,
+        college: sanitizeCollege(merged.college),
+        hostelTower: merged.hostelTower || '',
+        roomNumber: merged.roomNumber || '',
+        shopName: merged.shopName || ''
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not update profile.' });
   }
 });
 
@@ -239,13 +318,18 @@ router.post('/request-seller/:id', async (req, res) => {
       return res.status(400).json({ message: 'Please enter a valid 10-digit mobile number!' });
     }
 
-    await docRef.update({
+    const updatePayload = {
       role: 'seller',
       shopName,
       phone: phoneInfo.cleanPhone,
       isApproved: false,
       sellerRequestPending: true
-    });
+    };
+    if (req.body.college) {
+      updatePayload.college = sanitizeCollege(req.body.college);
+    }
+
+    await docRef.update(updatePayload);
 
     res.json({
       message: 'Seller request submitted! Once Admin approves your shop, login again to open Seller Dashboard.'
@@ -315,6 +399,7 @@ router.post('/login', async (req, res) => {
         phone: user.phone,
         isEmailVerified: Boolean(user.isEmailVerified),
         role: user.role,
+        college: sanitizeCollege(user.college),
         hostelTower: user.hostelTower,
         roomNumber: user.roomNumber,
         shopName: user.shopName
@@ -333,7 +418,7 @@ router.get('/users', async (req, res) => {
       .map(doc => {
         const d = doc.data();
         delete d.password;
-        return { _id: doc.id, ...d };
+        return { _id: doc.id, college: sanitizeCollege(d.college), ...d };
       })
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     res.json(users);
@@ -397,7 +482,6 @@ router.put('/set-role/:id', async (req, res) => {
       return res.json({ message: 'User promoted to approved Seller!', role: 'seller', isApproved: true });
     }
 
-    // Demote seller / reject seller request back to normal Customer (not suspended)
     await docRef.update({
       role: 'customer',
       isApproved: true,
