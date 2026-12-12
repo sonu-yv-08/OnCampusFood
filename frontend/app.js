@@ -172,13 +172,6 @@ async function getImageFromOpenverse(foodName, category = '') {
   return reqPromise;
 }
 
-async function getFoodImage(foodName, category = '') {
-  if (isKurkureItem(foodName)) {
-    return IMG_POOL.kurkure;
-  }
-  return await getImageFromOpenverse(foodName, category);
-}
-
 function resolveProductImage(name = '', category = '', explicitImage = '') {
   if (isKurkureItem(name)) {
     return IMG_POOL.kurkure;
@@ -202,7 +195,7 @@ async function hydrateVisibleOpenverseImages(items) {
   let anyUpdated = false;
   await Promise.all(
     candidates.map(async (item) => {
-      const resolvedUrl = await getFoodImage(item.name, item.category);
+      const resolvedUrl = await getImageFromOpenverse(item.name, item.category);
       if (resolvedUrl && item.image !== resolvedUrl) {
         item.image = resolvedUrl;
         anyUpdated = true;
@@ -221,7 +214,6 @@ let activeCategory = 'All';
 let cart = [];
 let authMode = 'login';
 let pendingTotal = 0;
-let uploadedDishDataUrl = '';
 let visibleLimit = 36;
 let latestOrdersCache = [];
 
@@ -233,12 +225,10 @@ let verifyPollTimer = null;
 
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
-let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
 
 function saveLocalState() {
   localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
   localStorage.setItem('hb_order_starts', JSON.stringify(orderStartTimes));
-  localStorage.setItem('hb_settled_payouts', JSON.stringify(settledPayouts));
 }
 
 function getUserId(user) {
@@ -365,6 +355,7 @@ function buildFullCampusCatalog() {
 }
 
 function initApp() {
+  if (redirectByRoleIfNeeded()) return;
   updateUIByRole();
   fetchFood();
 
@@ -397,9 +388,9 @@ function initApp() {
   }, 1000);
 
   setInterval(() => {
-    if (!currentUser) return;
-    if (currentUser.role === 'admin') loadAdminData();
-    else loadOrders();
+    if (currentUser && currentUser.role === 'customer') {
+      loadOrders();
+    }
   }, 12000);
 }
 
@@ -409,16 +400,25 @@ if (document.readyState === 'loading') {
   initApp();
 }
 
+function redirectByRoleIfNeeded() {
+  if (currentUser?.role === 'seller') {
+    window.location.replace('./seller.html');
+    return true;
+  }
+  if (currentUser?.role === 'admin') {
+    window.location.replace('./admin.html');
+    return true;
+  }
+  return false;
+}
+
 function updateUIByRole() {
+  if (redirectByRoleIfNeeded()) return;
+
   const nav = document.getElementById('nav-actions');
   const custView = document.getElementById('customer-view');
-  const sellView = document.getElementById('seller-view');
-  const adminView = document.getElementById('admin-view');
   const mobileBar = document.getElementById('mobile-cart-bar');
 
-  custView.classList.add('hidden');
-  sellView.classList.add('hidden');
-  adminView.classList.add('hidden');
   if (mobileBar) mobileBar.classList.add('hidden');
 
   if (!currentUser) {
@@ -443,20 +443,11 @@ function updateUIByRole() {
     <button type="button" class="btn-primary nav-btn" onclick="logout()">Logout</button>
   `;
 
-  if (currentUser.role === 'customer') {
-    custView.classList.remove('hidden');
-    document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
-    document.getElementById('customer-orders-section').classList.remove('hidden');
-    updateMobileBar();
-    loadOrders();
-  } else if (currentUser.role === 'seller') {
-    sellView.classList.remove('hidden');
-    document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Canteen';
-    loadOrders();
-  } else if (currentUser.role === 'admin') {
-    adminView.classList.remove('hidden');
-    loadAdminData();
-  }
+  custView.classList.remove('hidden');
+  document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
+  document.getElementById('customer-orders-section').classList.remove('hidden');
+  updateMobileBar();
+  loadOrders();
 }
 
 function openSellerRequestModal() {
@@ -901,89 +892,6 @@ function logout() {
   updateUIByRole();
 }
 
-function handlePresetSelect() {
-  const val = document.getElementById('food-preset').value;
-  const nameInput = document.getElementById('food-name');
-  const priceInput = document.getElementById('food-price');
-  const catSelect = document.getElementById('food-category');
-
-  if (!val || val === 'OTHER') {
-    nameInput.value = '';
-    priceInput.value = '';
-    nameInput.focus();
-    return;
-  }
-
-  const [presetName, presetPrice, presetCat] = val.split('|');
-  nameInput.value = presetName;
-  priceInput.value = presetPrice;
-  if (presetCat) catSelect.value = presetCat;
-}
-
-function handleDishPhotoSelect(event) {
-  const file = event.target.files?.[0];
-  if (!file) return;
-
-  if (!file.type.startsWith('image/')) {
-    alert('Please select a valid image file (JPG, PNG, or WebP).');
-    event.target.value = '';
-    return;
-  }
-
-  document.getElementById('file-picker-title').innerText = file.name;
-  document.getElementById('food-image').value = '';
-
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const maxDim = 480;
-      let { width, height } = img;
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
-        }
-      }
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
-      uploadedDishDataUrl = canvas.toDataURL('image/jpeg', 0.72);
-
-      document.getElementById('dish-preview-img').src = uploadedDishDataUrl;
-      document.getElementById('dish-preview-wrap').classList.remove('hidden');
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-function handleDishUrlInput() {
-  const urlVal = document.getElementById('food-image').value.trim();
-  if (urlVal) {
-    uploadedDishDataUrl = '';
-    document.getElementById('food-file').value = '';
-    document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
-    document.getElementById('dish-preview-img').src = urlVal;
-    document.getElementById('dish-preview-wrap').classList.remove('hidden');
-  } else if (!uploadedDishDataUrl) {
-    document.getElementById('dish-preview-wrap').classList.add('hidden');
-  }
-}
-
-function clearDishPhoto() {
-  uploadedDishDataUrl = '';
-  document.getElementById('food-file').value = '';
-  document.getElementById('food-image').value = '';
-  document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
-  document.getElementById('dish-preview-wrap').classList.add('hidden');
-}
-
 function getDefaultOrderRank(item) {
   let baseRank = 2;
   if (item.isTop) {
@@ -1061,7 +969,6 @@ async function fetchFood() {
 
   allFood = merged;
   applyFoodFilters(true);
-  if (currentUser?.role === 'seller') renderSellerMenu(markedSellerItems);
 }
 
 function filterFood(category, btn) {
@@ -1307,82 +1214,6 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
   }
 }
 
-async function addFoodItem(e) {
-  e.preventDefault();
-  const btn = document.getElementById('publish-dish-btn');
-  const dishName = document.getElementById('food-name').value.trim();
-  const dishPrice = Number(document.getElementById('food-price').value);
-  const dishCategory = document.getElementById('food-category').value;
-  const isAvailable = document.getElementById('food-available').checked;
-
-  if (!dishName || dishPrice <= 0) {
-    return alert('Please enter a valid product name and price!');
-  }
-
-  btn.disabled = true;
-  btn.innerText = 'Publishing...';
-
-  try {
-    const rawImageInput = uploadedDishDataUrl || document.getElementById('food-image').value.trim();
-    const resolvedUrl = rawImageInput || await getFoodImage(dishName, dishCategory);
-    const finalImage = resolveProductImage(dishName, dishCategory, resolvedUrl);
-    const payload = {
-      sellerId: getUserId(currentUser) || 'seller_default',
-      shopName: currentUser.shopName || currentUser.name || 'Campus Kitchen',
-      name: dishName,
-      price: dishPrice,
-      category: dishCategory,
-      inStock: Boolean(isAvailable),
-      image: finalImage
-    };
-    const res = await fetch(`${API_URL}/food/add`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const { ok, data } = await parseJsonSafe(res);
-    if (!ok) {
-      return alert(data.message || 'Could not add product.');
-    }
-    e.target.reset();
-    document.getElementById('food-available').checked = true;
-    clearDishPhoto();
-    fetchFood();
-  } catch (err) {
-    alert('Error publishing product: ' + err.message);
-  } finally {
-    btn.disabled = false;
-    btn.innerText = '+ Publish Product to Store';
-  }
-}
-
-function renderSellerMenu(backendItems = []) {
-  const uid = getUserId(currentUser);
-  const myItems = backendItems.filter(f => f.sellerId === uid);
-  document.getElementById('seller-menu-list').innerHTML = myItems.map(item => `
-    <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
-      <div>
-        <strong>${escapeHtml(item.name)}</strong>
-        <span class="muted"> · ₹${item.price}</span>
-      </div>
-      <div style="display:flex; gap:6px;">
-        <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${item.inStock !== false ? 'Available' : 'Unavailable'}</button>
-        <button type="button" class="btn-sm" onclick="deleteFood('${item._id}')">Delete</button>
-      </div>
-    </div>
-  `).join('') || '<p class="muted">No products added yet.</p>';
-}
-
-async function toggleStock(id) {
-  await fetch(`${API_URL}/food/toggle/${id}`, { method: 'PUT' });
-  fetchFood();
-}
-
-async function deleteFood(id) {
-  await fetch(`${API_URL}/food/${id}`, { method: 'DELETE' });
-  fetchFood();
-}
-
 function getStatusBadgeClass(status) {
   if (status === 'Pending Seller Approval') return 'badge-pending';
   if (status === 'Order Confirmed' || status === 'Delivered') return 'badge-confirmed';
@@ -1532,8 +1363,7 @@ async function sendOrderChat(orderId) {
   if (!text) return;
 
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
-  const roleName = currentUser?.role || 'member';
-  const senderLabel = `${firstName} (${roleName})`;
+  const senderLabel = `${firstName} (customer)`;
 
   if (!Array.isArray(orderChats[orderId])) {
     orderChats[orderId] = [];
@@ -1583,251 +1413,19 @@ function renderCustomerOrders(orders) {
   }).join('') || '<p class="muted">No orders placed yet.</p>';
 }
 
-function renderSellerOrders(orders) {
-  document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
-    <div class="order-card">
-      <div class="order-top">
-        <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
-        <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
-      </div>
-      <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone)}</strong></p>
-      <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
-      <p style="margin-top:6px; font-size:0.85rem;">
-        Mode: <strong>${o.paymentMethod}</strong> · 
-        ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
-        <span class="paid-tag">${o.paymentStatus}</span>
-      </p>
-      ${o.orderStatus === 'Pending Seller Approval' ? `
-        <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn-primary" style="background:var(--forest); border-color:#0F5A2B; padding:7px 14px; font-size:0.82rem;" 
-            onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
-            Accept Order
-          </button>
-          <button type="button" class="btn-sm" style="background:var(--crimson-tint); color:var(--crimson); border-color:transparent;" 
-            onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
-            Reject Order
-          </button>
-        </div>
-      ` : ''}
-      ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
-        <div style="margin-top:12px; display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
-          <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
-          <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
-        </div>
-      ` : ''}
-      ${renderChatBox(o, true)}
-    </div>
-  `).join('') || '<p class="muted">No incoming orders yet.</p>';
-}
-
 async function loadOrders() {
   if (!currentUser) return;
   try {
     const uid = getUserId(currentUser);
-    const res = await fetch(`${API_URL}/orders?role=${currentUser.role}&userId=${uid}`);
+    const res = await fetch(`${API_URL}/orders?role=customer&userId=${uid}`);
     const { ok, data: orders } = await parseJsonSafe(res);
     if (!ok || !Array.isArray(orders)) return;
 
     latestOrdersCache = orders;
-    if (currentUser.role === 'customer') renderCustomerOrders(orders);
-    else if (currentUser.role === 'seller') renderSellerOrders(orders);
+    renderCustomerOrders(orders);
   } catch (err) {
     console.error('Load orders error:', err);
   }
-}
-
-async function updateOrder(orderId, orderStatus, paymentStatus) {
-  const body = {};
-  if (orderStatus) body.orderStatus = orderStatus;
-  if (paymentStatus) body.paymentStatus = paymentStatus;
-
-  await fetch(`${API_URL}/orders/status/${orderId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  if (currentUser.role === 'admin') loadAdminData();
-  else loadOrders();
-}
-
-function markPayoutSettled(orderId) {
-  settledPayouts[orderId] = true;
-  saveLocalState();
-  loadAdminData();
-}
-
-async function loadAdminData() {
-  try {
-    const [usersRes, ordersRes] = await Promise.all([
-      fetch(`${API_URL}/auth/users`),
-      fetch(`${API_URL}/orders?role=admin`)
-    ]);
-    const usersParsed = await parseJsonSafe(usersRes);
-    const ordersParsed = await parseJsonSafe(ordersRes);
-    const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
-    const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
-
-    const pendingSellers = users.filter(u => u.role === 'seller' && !u.isApproved);
-    const approvedSellers = users.filter(u => u.role === 'seller' && u.isApproved);
-    const customers = users.filter(u => u.role === 'customer');
-    const allSellers = users.filter(u => u.role === 'seller');
-
-    const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
-    const onlinePoolTotal = onlineOrders
-      .filter(o => !settledPayouts[o._id])
-      .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
-
-    document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
-    document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
-
-    const pendingHtml = pendingSellers.map(u => `
-      <div class="admin-user-card">
-        <div class="admin-user-meta">
-          <strong>${escapeHtml(u.shopName || u.name)}</strong>
-          <span class="role-chip pending">Pending Request</span><br>
-          <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
-        </div>
-        <div class="admin-action-group">
-          <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
-          <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${u._id}', '${escapeHtml(u.name)}')">Reject</button>
-        </div>
-      </div>
-    `).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
-
-    const activeSellersHtml = approvedSellers.map(u => `
-      <div class="admin-user-card">
-        <div class="admin-user-meta">
-          <strong>${escapeHtml(u.shopName || u.name)}</strong>
-          <span class="role-chip active-seller">Active Seller</span><br>
-          <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
-        </div>
-        <div class="admin-action-group">
-          <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
-            Suspend
-          </button>
-          <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${u._id}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
-            Make Customer
-          </button>
-        </div>
-      </div>
-    `).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
-
-    // Also show sellers that were suspended via toggleSellerSuspend (role === 'seller' && !isApproved)
-    // Note: pendingSellers are already shown above; if an admin wants to re-activate a suspended seller:
-    const suspendedOnlyHtml = pendingSellers.length ? '' : '';
-
-    const customersHtml = customers.map(u => `
-      <div class="admin-user-card">
-        <div class="admin-user-meta">
-          <strong>${escapeHtml(u.name)}</strong>
-          <span class="role-chip customer">Customer</span><br>
-          <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
-        </div>
-        <div class="admin-action-group">
-          <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
-            Make Seller
-          </button>
-        </div>
-      </div>
-    `).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
-
-    document.getElementById('admin-users-list').innerHTML = `
-      <div class="admin-group-title">Pending Seller Requests</div>
-      ${pendingHtml}
-      ${suspendedOnlyHtml}
-      <div class="admin-group-title" style="margin-top:18px;">Approved Sellers</div>
-      ${activeSellersHtml}
-      <div class="admin-group-title" style="margin-top:18px;">Students (Customers)</div>
-      ${customersHtml}
-    `;
-
-    document.getElementById('admin-orders-list').innerHTML = onlineOrders.map(o => {
-      const settled = Boolean(settledPayouts[o._id]);
-      return `
-        <div class="order-card">
-          <div class="order-top">
-            <span>Order #${o._id.slice(-5).toUpperCase()} · Online ₹${o.totalAmount}</span>
-            <span class="status-tag ${settled ? 'badge-confirmed' : 'badge-pending'}">${settled ? 'Sent to Seller' : 'In Admin Account'}</span>
-          </div>
-          <p class="muted" style="font-size:0.82rem;">
-            Student: <strong>${escapeHtml(o.customerName)}</strong> (${escapeHtml(o.deliveryAddress)})
-            ${o.utrNumber ? ` · UTR: <span class="no-copy-utr" oncopy="return false">${o.utrNumber}</span>` : ''}
-          </p>
-          ${!settled ? `
-            <div style="margin-top:8px;">
-              <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${o._id}')">
-                Mark Paid to Seller
-              </button>
-            </div>
-          ` : ''}
-          ${renderChatBox(o, false)}
-        </div>
-      `;
-    }).join('') || '<p class="muted">No online payments recorded yet.</p>';
-  } catch (err) {
-    console.error('Admin load error:', err);
-  }
-}
-
-async function acceptSellerRequest(id) {
-  await fetch(`${API_URL}/auth/approve-seller/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ isApproved: true })
-  });
-  loadAdminData();
-  fetchFood();
-}
-
-async function rejectSellerRequest(id, name) {
-  if (!confirm(`Reject seller request for ${name}? They will remain an active Customer.`)) return;
-  await fetch(`${API_URL}/auth/set-role/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ role: 'customer', reason: 'rejected' })
-  });
-  loadAdminData();
-  fetchFood();
-}
-
-async function toggleSellerSuspend(id, suspend) {
-  await fetch(`${API_URL}/auth/approve-seller/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ isApproved: !suspend })
-  });
-  loadAdminData();
-  fetchFood();
-}
-
-async function removeSellerToCustomer(id, name) {
-  if (!confirm(`Convert ${name} from Seller back to Customer (Student)? Their account stays active as a customer.`)) return;
-  const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ role: 'customer', reason: 'demoted' })
-  });
-  const { ok, data } = await parseJsonSafe(res);
-  if (!ok) return alert(data.message || 'Could not update role.');
-  alert(data.message || 'Converted back to Customer.');
-  loadAdminData();
-  fetchFood();
-}
-
-async function promoteCustomerToSeller(id, name) {
-  const shopName = prompt(`Enter Shop / Canteen Name for ${name}:`, `${name}'s Kitchen`);
-  if (!shopName || !shopName.trim()) return;
-  const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
-  });
-  const { ok, data } = await parseJsonSafe(res);
-  if (!ok) return alert(data.message || 'Could not promote user.');
-  alert(data.message || 'User promoted to Seller.');
-  loadAdminData();
-  fetchFood();
 }
 
 Object.assign(window, {
@@ -1849,20 +1447,7 @@ Object.assign(window, {
   scrollToCart,
   initiateCheckout,
   confirmUtrOrder,
-  handlePresetSelect,
-  handleDishPhotoSelect,
-  handleDishUrlInput,
-  clearDishPhoto,
-  addFoodItem,
-  toggleStock,
-  deleteFood,
   cancelCustomerOrder,
   sendOrderChat,
-  updateOrder,
-  markPayoutSettled,
-  acceptSellerRequest,
-  rejectSellerRequest,
-  toggleSellerSuspend,
-  removeSellerToCustomer,
-  promoteCustomerToSeller
+  loadOrders
 });

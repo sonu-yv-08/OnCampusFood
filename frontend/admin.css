@@ -1,0 +1,21 @@
+.admin-main {
+  max-width: 1260px;
+}
+
+.admin-stats-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-panel h3 {
+  font-family: 'Fraunces', serif;
+  font-size: 1.22rem;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 600px) {
+  .admin-stats-row {
+    width: 100%;
+  }
+}

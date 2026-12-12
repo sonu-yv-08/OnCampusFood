@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Seller Kitchen Dashboard — OnCampusFood</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./seller.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home">
+        <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
+      </a>
+
+      <nav id="seller-nav-actions" class="nav-links">
+        <a href="./index.html" class="btn-outline nav-btn">Storefront</a>
+        <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container seller-main">
+    <section id="seller-view">
+      <div class="dash-header">
+        <div>
+          <span class="brand-sub">Kitchen Partner Portal</span>
+          <h2>Seller Kitchen Dashboard</h2>
+        </div>
+        <div class="seller-topbar-actions">
+          <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders()">Refresh Orders</button>
+          <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
+        </div>
+      </div>
+
+      <div class="dash-split">
+        <div class="panel seller-publish-panel">
+          <h3>Publish Product / Dish</h3>
+          <p class="muted">Choose from top 15 campus favorites or select "Other" to add your own product.</p>
+
+          <form id="add-food-form" onsubmit="addFoodItem(event)">
+            <label for="food-preset" class="field-label">Select Product (Top 15 Campus Favorites)</label>
+            <select id="food-preset" onchange="handlePresetSelect()" required>
+              <option value="">-- Choose a Popular Product --</option>
+              <optgroup label="Top 15 Most-Ordered Items">
+                <option value="Kurkure Masala Munch (75g)|20|Snacks">1. Kurkure Masala Munch (75g) — ₹20</option>
+                <option value="Lay's India's Magic Masala (50g)|20|Snacks">2. Lay's India's Magic Masala (50g) — ₹20</option>
+                <option value="Lay's Classic Salted Chips (50g)|20|Snacks">3. Lay's Classic Salted Chips (50g) — ₹20</option>
+                <option value="Bingo! Mad Angles Achaari Masti|20|Snacks">4. Bingo! Mad Angles Achaari Masti — ₹20</option>
+                <option value="Cadbury Oreo Vanilla Creme Biscuits|30|Biscuits">5. Cadbury Oreo Vanilla Creme Biscuits — ₹30</option>
+                <option value="Parle-G Gold Biscuits Pack|20|Biscuits">6. Parle-G Gold Biscuits Pack — ₹20</option>
+                <option value="Sunfeast Dark Fantasy Choco Fills|40|Biscuits">7. Sunfeast Dark Fantasy Choco Fills — ₹40</option>
+                <option value="Maggi 2-Minute Masala Noodles|45|Late Night">8. Maggi 2-Minute Masala Noodles — ₹45</option>
+                <option value="Cheese Corn Maggi Bowl|65|Late Night">9. Cheese Corn Maggi Bowl — ₹65</option>
+                <option value="Double Egg Roll|75|Meals">10. Double Egg Roll — ₹75</option>
+                <option value="Paneer Tikka Roll|85|Meals">11. Paneer Tikka Roll — ₹85</option>
+                <option value="Iced Cold Coffee (300ml)|60|Beverages">12. Iced Cold Coffee (300ml) — ₹60</option>
+                <option value="Sting Energy Drink (250ml)|20|Beverages">13. Sting Energy Drink (250ml) — ₹20</option>
+                <option value="Cadbury Dairy Milk Silk|80|Snacks">14. Cadbury Dairy Milk Silk — ₹80</option>
+                <option value="Crispy Aloo Samosa (2 Pcs)|30|Snacks">15. Crispy Aloo Samosa (2 Pcs) — ₹30</option>
+              </optgroup>
+              <optgroup label="Custom Item">
+                <option value="OTHER">+ Other (Add Custom Product Name & Price)</option>
+              </optgroup>
+            </select>
+
+            <div id="custom-product-box" class="custom-product-box">
+              <input type="text" id="food-name" placeholder="Product / Dish Name" required />
+              <input type="number" id="food-price" min="1" placeholder="Price in ₹ (e.g. 50)" required />
+            </div>
+
+            <select id="food-category">
+              <option value="Snacks">Snacks & Chips</option>
+              <option value="Biscuits">Biscuits & Cookies</option>
+              <option value="Meals">Meals & Rolls</option>
+              <option value="Beverages">Coffee & Drinks</option>
+              <option value="Late Night">Late Night</option>
+            </select>
+
+            <label class="availability-toggle">
+              <input type="checkbox" id="food-available" checked />
+              <span>Mark as Available Now (Uncheck to list as Black & White / Unavailable)</span>
+            </label>
+
+            <div class="photo-upload-box">
+              <label for="food-file" class="file-picker-label">
+                <span class="file-picker-icon">📷</span>
+                <div>
+                  <strong id="file-picker-title">Choose Product Photo from Device</strong>
+                  <span class="muted" style="display:block; font-size:0.76rem;">JPG, PNG or WebP from Phone Gallery / Laptop</span>
+                </div>
+              </label>
+              <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
+
+              <div id="dish-preview-wrap" class="dish-preview-wrap hidden">
+                <img id="dish-preview-img" src="" alt="Product Preview" />
+                <button type="button" class="remove-photo-btn" onclick="clearDishPhoto()">✕ Remove</button>
+              </div>
+            </div>
+
+            <input type="url" id="food-image" placeholder="Or paste Photo URL (Optional)" oninput="handleDishUrlInput()" />
+            <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
+          </form>
+
+          <h3 class="seller-menu-heading">Your Listed Products</h3>
+          <p class="muted" style="font-size:0.8rem;">Toggle availability anytime — unavailable items turn black & white and cannot be ordered.</p>
+          <div id="seller-menu-list" class="seller-menu-list"></div>
+        </div>
+
+        <div class="panel seller-orders-panel">
+          <h3>Incoming Student Orders</h3>
+          <p class="muted">Accept or reject orders and chat directly with students.</p>
+          <div id="seller-orders-list" class="order-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-bottom">
+        <span>Designed & Developed by <strong>Sonu Kumar</strong></span>
+        <span class="footer-dot">•</span>
+        <span>© 2026 OnCampusFood. All rights reserved.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
+    const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
+
+    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    if (!currentUser || currentUser.role !== 'seller') {
+      window.location.replace('./index.html');
+    }
+
+    let uploadedDishDataUrl = '';
+    let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+
+    function getUserId(user) {
+      return user?.id || user?._id || '';
+    }
+
+    function escapeHtml(str = '') {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function parseJsonSafe(res) {
+      const rawText = await res.text();
+      if (!rawText) return { ok: res.ok, status: res.status, data: {} };
+      try {
+        return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
+      } catch {
+        return { ok: false, status: res.status, data: {} };
+      }
+    }
+
+    function sellerLogout() {
+      localStorage.removeItem('hb_user');
+      localStorage.removeItem('hb_token');
+      window.location.replace('./index.html');
+    }
+
+    function handlePresetSelect() {
+      const val = document.getElementById('food-preset').value;
+      const nameInput = document.getElementById('food-name');
+      const priceInput = document.getElementById('food-price');
+      const catSelect = document.getElementById('food-category');
+      if (!val || val === 'OTHER') {
+        nameInput.value = '';
+        priceInput.value = '';
+        nameInput.focus();
+        return;
+      }
+      const [presetName, presetPrice, presetCat] = val.split('|');
+      nameInput.value = presetName;
+      priceInput.value = presetPrice;
+      if (presetCat) catSelect.value = presetCat;
+    }
+
+    function handleDishPhotoSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      document.getElementById('file-picker-title').innerText = file.name;
+      document.getElementById('food-image').value = '';
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxDim = 480;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+          uploadedDishDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          document.getElementById('dish-preview-img').src = uploadedDishDataUrl;
+          document.getElementById('dish-preview-wrap').classList.remove('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleDishUrlInput() {
+      const urlVal = document.getElementById('food-image').value.trim();
+      if (urlVal) {
+        uploadedDishDataUrl = '';
+        document.getElementById('food-file').value = '';
+        document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
+        document.getElementById('dish-preview-img').src = urlVal;
+        document.getElementById('dish-preview-wrap').classList.remove('hidden');
+      } else if (!uploadedDishDataUrl) {
+        document.getElementById('dish-preview-wrap').classList.add('hidden');
+      }
+    }
+
+    function clearDishPhoto() {
+      uploadedDishDataUrl = '';
+      document.getElementById('food-file').value = '';
+      document.getElementById('food-image').value = '';
+      document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
+      document.getElementById('dish-preview-wrap').classList.add('hidden');
+    }
+
+    async function fetchFoodImageFallback(name, category) {
+      const lower = String(name || '').toLowerCase();
+      if (lower.includes('kurkure') || lower.includes('kurekure')) return '/kurekure.jpg';
+      try {
+        const res = await fetch(`${OPENVERSE_API_URL}?q=${encodeURIComponent(`${name} ${category}`)}&page_size=3&mature=false`);
+        if (res.ok) {
+          const data = await res.json();
+          const hit = Array.isArray(data?.results) ? data.results.find(r => r && (r.thumbnail || r.url)) : null;
+          if (hit?.thumbnail || hit?.url) return hit.thumbnail || hit.url;
+        }
+      } catch {
+        // Fallback below
+      }
+      return 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?auto=format&fit=crop&w=600&q=80';
+    }
+
+    async function addFoodItem(e) {
+      e.preventDefault();
+      const btn = document.getElementById('publish-dish-btn');
+      const dishName = document.getElementById('food-name').value.trim();
+      const dishPrice = Number(document.getElementById('food-price').value);
+      const dishCategory = document.getElementById('food-category').value;
+      const isAvailable = document.getElementById('food-available').checked;
+
+      if (!dishName || dishPrice <= 0) return alert('Please enter a valid product name and price!');
+      btn.disabled = true;
+      btn.innerText = 'Publishing...';
+
+      try {
+        const image = uploadedDishDataUrl || document.getElementById('food-image').value.trim() || await fetchFoodImageFallback(dishName, dishCategory);
+        const res = await fetch(`${API_URL}/food/add`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sellerId: getUserId(currentUser),
+            shopName: currentUser.shopName || currentUser.name || 'Campus Kitchen',
+            name: dishName,
+            price: dishPrice,
+            category: dishCategory,
+            inStock: Boolean(isAvailable),
+            image
+          })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data.message || 'Could not publish product.');
+        e.target.reset();
+        document.getElementById('food-available').checked = true;
+        clearDishPhoto();
+        loadSellerMenu();
+      } catch (err) {
+        alert('Publish error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '+ Publish Product to Store';
+      }
+    }
+
+    async function loadSellerMenu() {
+      try {
+        const res = await fetch(`${API_URL}/food`);
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok || !Array.isArray(data)) return;
+        const uid = getUserId(currentUser);
+        const myItems = data.filter(f => f.sellerId === uid);
+        document.getElementById('seller-menu-list').innerHTML = myItems.map(item => `
+          <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
+            <div>
+              <strong>${escapeHtml(item.name)}</strong>
+              <span class="muted"> · ₹${item.price}</span>
+            </div>
+            <div class="seller-menu-actions">
+              <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${item.inStock !== false ? 'Available' : 'Unavailable'}</button>
+              <button type="button" class="btn-sm" onclick="deleteFood('${item._id}')">Delete</button>
+            </div>
+          </div>
+        `).join('') || '<p class="muted">No products added yet.</p>';
+      } catch (err) {
+        console.error('Seller menu error:', err);
+      }
+    }
+
+    async function toggleStock(id) {
+      await fetch(`${API_URL}/food/toggle/${id}`, { method: 'PUT' });
+      loadSellerMenu();
+    }
+
+    async function deleteFood(id) {
+      await fetch(`${API_URL}/food/${id}`, { method: 'DELETE' });
+      loadSellerMenu();
+    }
+
+    function getStatusBadgeClass(status) {
+      if (status === 'Pending Seller Approval') return 'badge-pending';
+      if (status === 'Order Confirmed' || status === 'Delivered') return 'badge-confirmed';
+      if (status === 'On the Way' || status === 'Preparing') return 'badge-way';
+      if (status === 'Rejected by Seller' || status === 'Cancelled by Customer') return 'badge-rejected';
+      return '';
+    }
+
+    function renderChatBox(order) {
+      const orderId = order._id;
+      const msgs = orderChats[orderId] || [];
+      const listHtml = msgs.length
+        ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
+        : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
+
+      return `
+        <div class="order-chat-box">
+          <div class="muted" style="font-size:0.75rem; font-weight:700; margin-bottom:4px;">Order Chat</div>
+          <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
+          <div class="chat-input-row">
+            <input type="text" id="chat-input-${orderId}" placeholder="Type message..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
+            <button type="button" class="btn-sm" onclick="sendOrderChat('${orderId}')">Send</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function sendOrderChat(orderId) {
+      const input = document.getElementById(`chat-input-${orderId}`);
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      const senderLabel = `${currentUser.name ? currentUser.name.split(' ')[0] : 'Seller'} (seller)`;
+      if (!Array.isArray(orderChats[orderId])) orderChats[orderId] = [];
+      orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
+      localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
+      input.value = '';
+      const listEl = document.getElementById(`chat-list-${orderId}`);
+      if (listEl) {
+        listEl.innerHTML = orderChats[orderId].map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('');
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+      try {
+        await fetch(`${API_URL}/orders/${orderId}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sender: senderLabel, text })
+        });
+      } catch {
+        // Local chat saved
+      }
+    }
+
+    async function updateOrder(orderId, orderStatus, paymentStatus) {
+      const body = {};
+      if (orderStatus) body.orderStatus = orderStatus;
+      if (paymentStatus) body.paymentStatus = paymentStatus;
+      await fetch(`${API_URL}/orders/status/${orderId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      loadSellerOrders();
+    }
+
+    async function loadSellerOrders() {
+      try {
+        const uid = getUserId(currentUser);
+        const res = await fetch(`${API_URL}/orders?role=seller&userId=${uid}`);
+        const { ok, data: orders } = await parseJsonSafe(res);
+        if (!ok || !Array.isArray(orders)) return;
+
+        document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
+          <div class="order-card">
+            <div class="order-top">
+              <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
+              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+            </div>
+            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone)}</strong></p>
+            <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+            <p style="margin-top:6px; font-size:0.85rem;">
+              Mode: <strong>${o.paymentMethod}</strong> ·
+              ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
+              <span class="paid-tag">${o.paymentStatus}</span>
+            </p>
+            ${o.orderStatus === 'Pending Seller Approval' ? `
+              <div class="seller-order-actions">
+                <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
+                  Accept Order
+                </button>
+                <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
+                  Reject Order
+                </button>
+              </div>
+            ` : ''}
+            ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
+              <div class="seller-order-actions">
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
+                <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
+              </div>
+            ` : ''}
+            ${renderChatBox(o)}
+          </div>
+        `).join('') || '<p class="muted">No incoming orders yet.</p>';
+      } catch (err) {
+        console.error('Seller orders error:', err);
+      }
+    }
+
+    if (currentUser && currentUser.role === 'seller') {
+      document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
+      loadSellerMenu();
+      loadSellerOrders();
+      setInterval(loadSellerOrders, 12000);
+    }
+
+    Object.assign(window, {
+      sellerLogout,
+      handlePresetSelect,
+      handleDishPhotoSelect,
+      handleDishUrlInput,
+      clearDishPhoto,
+      addFoodItem,
+      toggleStock,
+      deleteFood,
+      sendOrderChat,
+      updateOrder,
+      loadSellerOrders
+    });
+  </script>
+</body>
+</html>

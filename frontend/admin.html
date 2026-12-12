@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Admin Panel — OnCampusFood</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./admin.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home">
+        <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
+      </a>
+
+      <nav id="admin-nav-actions" class="nav-links">
+        <a href="./index.html" class="btn-outline nav-btn">Storefront</a>
+        <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container admin-main">
+    <section id="admin-view">
+      <div class="dash-header">
+        <div>
+          <span class="brand-sub">Admin Settlement & Oversight</span>
+          <h2>Admin Panel</h2>
+        </div>
+        <div class="admin-stats-row">
+          <span class="stat-pill" id="stat-online-pool">Online Payments in Admin Pool: ₹0</span>
+          <span class="stat-pill" id="stat-sellers">Sellers: 0</span>
+        </div>
+      </div>
+
+      <div class="dash-split">
+        <div class="panel admin-panel">
+          <h3>Seller Requests, Suspend Switch & Role Controls</h3>
+          <p class="muted">Accept/reject requests, toggle suspend switch, or convert sellers back to customers without blocking accounts.</p>
+          <div id="admin-users-list" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="panel admin-panel">
+          <h3>Order Chats & Online Payment Log</h3>
+          <p class="muted">Monitor customer-seller chats and online payment records.</p>
+          <div id="admin-orders-list" class="order-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-bottom">
+        <span>Designed & Developed by <strong>Sonu Kumar</strong></span>
+        <span class="footer-dot">•</span>
+        <span>© 2026 OnCampusFood. All rights reserved.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
+
+    const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    if (!currentUser || currentUser.role !== 'admin') {
+      window.location.replace('./index.html');
+    }
+
+    let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+    let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
+
+    function escapeHtml(str = '') {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function parseJsonSafe(res) {
+      const rawText = await res.text();
+      if (!rawText) return { ok: res.ok, status: res.status, data: {} };
+      try {
+        return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
+      } catch {
+        return { ok: false, status: res.status, data: {} };
+      }
+    }
+
+    function adminLogout() {
+      localStorage.removeItem('hb_user');
+      localStorage.removeItem('hb_token');
+      window.location.replace('./index.html');
+    }
+
+    function markPayoutSettled(orderId) {
+      settledPayouts[orderId] = true;
+      localStorage.setItem('hb_settled_payouts', JSON.stringify(settledPayouts));
+      loadAdminData();
+    }
+
+    function renderChatBox(order) {
+      const orderId = order._id;
+      const msgs = orderChats[orderId] || [];
+      const listHtml = msgs.length
+        ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
+        : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
+      return `
+        <div class="order-chat-box">
+          <div class="muted" style="font-size:0.75rem; font-weight:700; margin-bottom:4px;">Order Chat</div>
+          <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
+        </div>
+      `;
+    }
+
+    async function loadAdminData() {
+      try {
+        const [usersRes, ordersRes] = await Promise.all([
+          fetch(`${API_URL}/auth/users`),
+          fetch(`${API_URL}/orders?role=admin`)
+        ]);
+        const usersParsed = await parseJsonSafe(usersRes);
+        const ordersParsed = await parseJsonSafe(ordersRes);
+        const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
+        const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
+
+        const pendingSellers = users.filter(u => u.role === 'seller' && !u.isApproved);
+        const approvedSellers = users.filter(u => u.role === 'seller' && u.isApproved);
+        const customers = users.filter(u => u.role === 'customer');
+        const allSellers = users.filter(u => u.role === 'seller');
+
+        const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
+        const onlinePoolTotal = onlineOrders
+          .filter(o => !settledPayouts[o._id])
+          .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+
+        document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
+        document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
+
+        const pendingHtml = pendingSellers.map(u => `
+          <div class="admin-user-card">
+            <div class="admin-user-meta">
+              <strong>${escapeHtml(u.shopName || u.name)}</strong>
+              <span class="role-chip pending">Pending Request</span><br>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+            </div>
+            <div class="admin-action-group">
+              <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
+              <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${u._id}', '${escapeHtml(u.name)}')">Reject</button>
+            </div>
+          </div>
+        `).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
+
+        const activeSellersHtml = approvedSellers.map(u => `
+          <div class="admin-user-card">
+            <div class="admin-user-meta">
+              <strong>${escapeHtml(u.shopName || u.name)}</strong>
+              <span class="role-chip active-seller">Active Seller</span><br>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+            </div>
+            <div class="admin-action-group">
+              <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
+                Suspend
+              </button>
+              <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${u._id}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
+                Make Customer
+              </button>
+            </div>
+          </div>
+        `).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
+
+        const customersHtml = customers.map(u => `
+          <div class="admin-user-card">
+            <div class="admin-user-meta">
+              <strong>${escapeHtml(u.name)}</strong>
+              <span class="role-chip customer">Customer</span><br>
+              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+            </div>
+            <div class="admin-action-group">
+              <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
+                Make Seller
+              </button>
+            </div>
+          </div>
+        `).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
+
+        document.getElementById('admin-users-list').innerHTML = `
+          <div class="admin-group-title">Pending Seller Requests</div>
+          ${pendingHtml}
+          <div class="admin-group-title" style="margin-top:18px;">Approved Sellers</div>
+          ${activeSellersHtml}
+          <div class="admin-group-title" style="margin-top:18px;">Students (Customers)</div>
+          ${customersHtml}
+        `;
+
+        document.getElementById('admin-orders-list').innerHTML = onlineOrders.map(o => {
+          const settled = Boolean(settledPayouts[o._id]);
+          return `
+            <div class="order-card">
+              <div class="order-top">
+                <span>Order #${o._id.slice(-5).toUpperCase()} · Online ₹${o.totalAmount}</span>
+                <span class="status-tag ${settled ? 'badge-confirmed' : 'badge-pending'}">${settled ? 'Sent to Seller' : 'In Admin Account'}</span>
+              </div>
+              <p class="muted" style="font-size:0.82rem;">
+                Student: <strong>${escapeHtml(o.customerName)}</strong> (${escapeHtml(o.deliveryAddress)})
+                ${o.utrNumber ? ` · UTR: <span class="no-copy-utr" oncopy="return false">${o.utrNumber}</span>` : ''}
+              </p>
+              ${!settled ? `
+                <div style="margin-top:8px;">
+                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${o._id}')">
+                    Mark Paid to Seller
+                  </button>
+                </div>
+              ` : ''}
+              ${renderChatBox(o)}
+            </div>
+          `;
+        }).join('') || '<p class="muted">No online payments recorded yet.</p>';
+      } catch (err) {
+        console.error('Admin load error:', err);
+      }
+    }
+
+    async function acceptSellerRequest(id) {
+      await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isApproved: true })
+      });
+      loadAdminData();
+    }
+
+    async function rejectSellerRequest(id, name) {
+      if (!confirm(`Reject seller request for ${name}? They will remain an active Customer.`)) return;
+      await fetch(`${API_URL}/auth/set-role/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'customer', reason: 'rejected' })
+      });
+      loadAdminData();
+    }
+
+    async function toggleSellerSuspend(id, suspend) {
+      await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isApproved: !suspend })
+      });
+      loadAdminData();
+    }
+
+    async function removeSellerToCustomer(id, name) {
+      if (!confirm(`Convert ${name} from Seller back to Customer (Student)? Their account stays active as a customer.`)) return;
+      const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'customer', reason: 'demoted' })
+      });
+      const { ok, data } = await parseJsonSafe(res);
+      if (!ok) return alert(data.message || 'Could not update role.');
+      alert(data.message || 'Converted back to Customer.');
+      loadAdminData();
+    }
+
+    async function promoteCustomerToSeller(id, name) {
+      const shopName = prompt(`Enter Shop / Canteen Name for ${name}:`, `${name}'s Kitchen`);
+      if (!shopName || !shopName.trim()) return;
+      const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
+      });
+      const { ok, data } = await parseJsonSafe(res);
+      if (!ok) return alert(data.message || 'Could not promote user.');
+      alert(data.message || 'User promoted to Seller.');
+      loadAdminData();
+    }
+
+    if (currentUser && currentUser.role === 'admin') {
+      loadAdminData();
+      setInterval(loadAdminData, 12000);
+    }
+
+    Object.assign(window, {
+      adminLogout,
+      markPayoutSettled,
+      acceptSellerRequest,
+      rejectSellerRequest,
+      toggleSellerSuspend,
+      removeSellerToCustomer,
+      promoteCustomerToSeller
+    });
+  </script>
+</body>
+</html>
