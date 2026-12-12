@@ -43,10 +43,10 @@
       <div class="dash-split">
         <div class="panel seller-publish-panel">
           <h3>Publish Product / Dish</h3>
-          <p class="muted">Choose target college, select from top 15 campus favorites or "Other" to add your own product.</p>
+          <p class="muted">Fill all required product details. Photo upload is mandatory only for Marketplace items.</p>
 
           <form id="add-food-form" onsubmit="addFoodItem(event)">
-            <label for="seller-product-college" class="field-label">Target College (Only this college sees this product)</label>
+            <label for="seller-product-college" class="field-label">Target College * (Only this college sees this product)</label>
             <select id="seller-product-college" required></select>
 
             <label for="food-preset" class="field-label">Select Product (Top 15 Campus Favorites)</label>
@@ -75,11 +75,15 @@
             </select>
 
             <div id="custom-product-box" class="custom-product-box">
+              <label for="food-name" class="field-label">Product / Dish Name *</label>
               <input type="text" id="food-name" placeholder="Product / Dish Name" required />
+
+              <label for="food-price" class="field-label">Price in ₹ *</label>
               <input type="number" id="food-price" min="1" placeholder="Price in ₹ (e.g. 50)" required />
             </div>
 
-            <select id="food-category">
+            <label for="food-category" class="field-label">Category *</label>
+            <select id="food-category" required onchange="syncMarketplacePhotoRequirement()">
               <option value="Snacks">Snacks & Chips</option>
               <option value="Biscuits">Biscuits & Cookies</option>
               <option value="Meals">Meals & Rolls</option>
@@ -97,7 +101,7 @@
                 <span class="file-picker-icon">📷</span>
                 <div>
                   <strong id="file-picker-title">Choose Product Photo from Device</strong>
-                  <span class="muted" style="display:block; font-size:0.76rem;">JPG, PNG or WebP • Clean background recommended</span>
+                  <span id="photo-req-hint" class="muted" style="display:block; font-size:0.76rem;">Optional for Snacks, Biscuits, Meals & Beverages • Mandatory for Marketplace</span>
                 </div>
               </label>
               <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
@@ -112,7 +116,7 @@
               </div>
             </div>
 
-            <input type="url" id="food-image" placeholder="Or paste Photo URL (Optional)" oninput="handleDishUrlInput()" />
+            <input type="url" id="food-image" placeholder="Or paste Photo URL (Required for Marketplace if no file chosen)" oninput="handleDishUrlInput()" />
             <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
           </form>
 
@@ -172,18 +176,18 @@
       'Andhra University',
       'JNTUK Kakinada'
     ];
-    const FALLBACK_DEFAULT = 'SRM University-AP';
+    const FALLBACK_DEFAULT = '';
 
     let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
     let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
       try {
-        return localStorage.getItem('ocf_selected_college') || fb;
-      } catch {
-        return fb;
-      }
+        const saved = localStorage.getItem('ocf_selected_college');
+        if (saved !== null) return saved;
+      } catch {}
+      return fb;
     };
     let setSelectedCollege = (val) => {
-      const clean = String(val || '').trim() || FALLBACK_DEFAULT;
+      const clean = String(val || '').trim();
       try {
         localStorage.setItem('ocf_selected_college', clean);
       } catch {}
@@ -191,16 +195,19 @@
     };
     let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT) => {
       if (!selectEl) return;
-      const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
-      selectEl.innerHTML = list
+      const current = String(selectedVal || '').trim();
+      const list = Array.from(new Set([...FALLBACK_COLLEGES, current].filter(Boolean)));
+      const placeholderOption = `<option value="">Select College</option>`;
+      const collegeOptions = list
         .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
         .join('');
-      selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT;
+      selectEl.innerHTML = placeholderOption + collegeOptions;
+      selectEl.value = current && list.includes(current) ? current : '';
     };
 
     try {
       const mod = await import('./colleges.js');
-      if (mod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
+      if (typeof mod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
       if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
       if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
       if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
@@ -255,6 +262,29 @@
         return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
       } catch {
         return { ok: false, status: res.status, data: {} };
+      }
+    }
+
+    function isMarketplaceCategorySelected() {
+      const presetVal = document.getElementById('food-preset')?.value || '';
+      const catVal = String(document.getElementById('food-category')?.value || '').trim().toLowerCase();
+      return presetVal === 'OTHER' || catVal === 'marketplace';
+    }
+
+    function syncMarketplacePhotoRequirement() {
+      const isMarket = isMarketplaceCategorySelected();
+      const hintEl = document.getElementById('photo-req-hint');
+      const urlInput = document.getElementById('food-image');
+      if (hintEl) {
+        hintEl.innerText = isMarket
+          ? 'Required for Marketplace * (Upload photo or paste image URL)'
+          : 'Optional for Snacks, Biscuits, Meals & Beverages • Required for Marketplace';
+        hintEl.style.color = isMarket ? 'var(--crimson, #b91c1c)' : '';
+      }
+      if (urlInput) {
+        urlInput.placeholder = isMarket
+          ? 'Or paste Photo URL * (Required for Marketplace if no photo uploaded)'
+          : 'Or paste Photo URL (Optional)';
       }
     }
 
@@ -347,6 +377,7 @@
       if (isOther) {
         catSelect.innerHTML = `<option value="Marketplace">Marketplace</option>`;
         catSelect.value = 'Marketplace';
+        syncMarketplacePhotoRequirement();
         return;
       }
 
@@ -354,6 +385,7 @@
       catSelect.innerHTML = DEFAULT_CATEGORY_OPTIONS_HTML;
       const validValues = ['Snacks', 'Biscuits', 'Meals', 'Beverages', 'Marketplace'];
       catSelect.value = validValues.includes(prevSelected) ? prevSelected : 'Snacks';
+      syncMarketplacePhotoRequirement();
     }
 
     function handlePresetSelect() {
@@ -461,18 +493,29 @@
       const btn = document.getElementById('publish-dish-btn');
       const presetVal = document.getElementById('food-preset').value;
       const isOther = presetVal === 'OTHER';
-      const targetCollege = document.getElementById('seller-product-college').value || getSelectedCollege();
+      const targetCollege = String(document.getElementById('seller-product-college').value || '').trim();
       const dishName = document.getElementById('food-name').value.trim();
       const dishPrice = Number(document.getElementById('food-price').value);
-      const dishCategory = isOther ? 'Marketplace' : document.getElementById('food-category').value;
+      const dishCategory = isOther ? 'Marketplace' : String(document.getElementById('food-category').value || '').trim();
       const isAvailable = document.getElementById('food-available').checked;
+      const manualImageUrl = document.getElementById('food-image').value.trim();
 
-      if (!dishName || dishPrice <= 0) return alert('Please enter a valid product name and price!');
+      if (!targetCollege) return alert('Please select a Target College!');
+      if (!presetVal) return alert('Please choose a product option or "+ Other"!');
+      if (!dishName) return alert('Please enter a valid Product / Dish Name!');
+      if (!Number.isFinite(dishPrice) || dishPrice <= 0) return alert('Please enter a valid Price greater than ₹0!');
+      if (!dishCategory) return alert('Please select a Category!');
+
+      const isMarketplace = isOther || dishCategory.toLowerCase() === 'marketplace';
+      if (isMarketplace && !uploadedDishDataUrl && !manualImageUrl) {
+        return alert('Photo upload or Photo URL is mandatory for Marketplace products!');
+      }
+
       btn.disabled = true;
       btn.innerText = 'Publishing...';
 
       try {
-        const image = uploadedDishDataUrl || document.getElementById('food-image').value.trim() || await fetchFoodImageFallback(dishName, dishCategory);
+        const image = uploadedDishDataUrl || manualImageUrl || await fetchFoodImageFallback(dishName, dishCategory);
         const res = await fetch(`${API_URL}/food/add`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -483,7 +526,7 @@
             name: dishName,
             price: dishPrice,
             category: dishCategory,
-            isCustom: isOther,
+            isCustom: isMarketplace,
             inStock: Boolean(isAvailable),
             image
           })
@@ -515,7 +558,7 @@
           <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
             <div>
               <strong>${escapeHtml(item.name)}</strong>
-              <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || DEFAULT_COLLEGE)}</span>
+              <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || 'Select College')}</span>
             </div>
             <div class="seller-menu-actions">
               <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${item.inStock !== false ? 'Available' : 'Unavailable'}</button>
@@ -654,6 +697,7 @@
         document.getElementById('seller-product-college'),
         getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
       );
+      syncMarketplacePhotoRequirement();
       refreshSellerProfileButton();
       loadSellerMenu();
       loadSellerOrders();
@@ -664,6 +708,7 @@
       goBackToMainPage,
       sellerLogout,
       handlePresetSelect,
+      syncMarketplacePhotoRequirement,
       handleDishPhotoSelect,
       handleDishUrlInput,
       clearDishPhoto,

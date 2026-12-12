@@ -394,6 +394,16 @@ function syncSellerCategorySelect() {
   } else {
     selectEl.value = 'Snacks';
   }
+
+  syncSellerPhotoRequirement();
+}
+
+function syncSellerPhotoRequirement() {
+  const selectEl = document.getElementById('product-category') || document.getElementById('food-category');
+  const photoInput = document.getElementById('dish-photo-input') || document.getElementById('product-photo-input');
+  if (!selectEl || !photoInput) return;
+  const isMarketplace = String(selectEl.value || '').trim().toLowerCase() === 'marketplace';
+  photoInput.required = isMarketplace;
 }
 
 function onSellerPhotoInputChange(e) {
@@ -412,15 +422,50 @@ function onSellerPhotoInputChange(e) {
 }
 
 function prepareSellerProductSubmission(rawProduct = {}) {
-  const hasCustomPhoto = Boolean(uploadedDishPhotoDataUrl);
-  const isCustomProduct = Boolean(rawProduct.isCustom || rawProduct.isCustomProduct || hasCustomPhoto);
-  const finalImage = uploadedDishPhotoDataUrl || rawProduct.image || '';
-  const finalCategory = normalizeCategoryName(rawProduct.category, hasCustomPhoto, isCustomProduct);
-  const finalCollege = String(rawProduct.college || getSelectedCollege()).trim();
+  const cleanName = String(rawProduct.name || rawProduct.title || '').trim();
+  const numPrice = Number(rawProduct.price);
+  const rawCategory = String(rawProduct.category || '').trim();
+  const finalCollege = String(rawProduct.college || getSelectedCollege() || '').trim();
+  const uploadedPhoto = String(uploadedDishPhotoDataUrl || '').trim();
+  const providedImage = String(rawProduct.image || '').trim();
+
+  if (!cleanName) {
+    throw new Error('Please enter the Product Name.');
+  }
+  if (!Number.isFinite(numPrice) || numPrice <= 0) {
+    throw new Error('Please enter a valid Price greater than ₹0.');
+  }
+  if (!rawCategory) {
+    throw new Error('Please select a Category.');
+  }
+  if (!finalCollege) {
+    throw new Error('Please select a College.');
+  }
+
+  const isMarketplace =
+    rawCategory.toLowerCase() === 'marketplace' ||
+    Boolean(rawProduct.isCustom || rawProduct.isCustomProduct);
+
+  if (isMarketplace && !uploadedPhoto && !providedImage) {
+    throw new Error('Please upload a Product Photo for Marketplace items.');
+  }
+
+  const normalizedCategory = normalizeCategoryName(
+    rawCategory,
+    Boolean(uploadedPhoto),
+    isMarketplace
+  );
+
+  const finalImage =
+    uploadedPhoto ||
+    providedImage ||
+    getFallbackImageByName(cleanName, normalizedCategory);
 
   return {
     ...rawProduct,
-    category: finalCategory,
+    name: cleanName,
+    price: numPrice,
+    category: normalizedCategory,
     college: finalCollege,
     image: finalImage
   };
@@ -818,6 +863,11 @@ function initApp() {
   syncSellerCategorySelect();
   updateUIByRole();
   fetchFood();
+
+  const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
+  if (categorySelect) {
+    categorySelect.addEventListener('change', syncSellerPhotoRequirement);
+  }
 
   const photoInput = document.getElementById('dish-photo-input') || document.getElementById('product-photo-input');
   if (photoInput) {
@@ -1425,30 +1475,32 @@ async function fetchFood() {
 
   const activeSellerNames = new Set(
     sellerItems
-      .filter(s => s && s.inStock !== false)
+      .filter(s => s && s.inStock !== false && String(s?.name || s?.title || '').trim())
       .map(s => String(s?.name || s?.title || '').trim().toLowerCase())
-      .filter(Boolean)
   );
 
   const syncedCatalog = baseCatalog.map(catItem => {
-    const isAvail = activeSellerNames.has(String(catItem.name || '').trim().toLowerCase());
+    const cleanName = String(catItem.name || '').trim();
+    const isAvail = activeSellerNames.has(cleanName.toLowerCase());
     const normCat = normalizeCategoryName(catItem.category);
     const itemCol = getItemCollege(catItem, false);
     return {
       ...catItem,
+      name: cleanName,
       category: normCat,
       college: itemCol,
       inStock: isAvail,
       isSellerAdded: false,
       canOrder: isAvail,
-      image: resolveProductImage(catItem.name, normCat, catItem.image)
+      image: resolveProductImage(cleanName, normCat, catItem.image)
     };
   });
 
   const markedSellerItems = sellerItems
     .filter(sItem => sItem && typeof sItem === 'object')
-    .map((sItem, index) => {
-      const cleanName = String(sItem?.name || sItem?.title || '').trim() || `Campus Item #${index + 1}`;
+    .map(sItem => {
+      const cleanName = String(sItem?.name || sItem?.title || '').trim();
+      if (!cleanName) return null;
       const isAvail = sItem.inStock !== false;
       const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
       const normCat = normalizeCategoryName(
@@ -1470,9 +1522,18 @@ async function fetchFood() {
         canOrder: isAvail,
         image: resolveProductImage(cleanName, normCat, sItem.image)
       };
-    });
+    })
+    .filter(Boolean);
 
-  const merged = [...markedSellerItems, ...syncedCatalog];
+  const seenNames = new Set();
+  const merged = [];
+  for (const item of [...markedSellerItems, ...syncedCatalog]) {
+    const key = String(item.name || '').trim().toLowerCase();
+    if (!key || seenNames.has(key)) continue;
+    seenNames.add(key);
+    merged.push(item);
+  }
+
   merged.sort((a, b) => getDefaultOrderRank(a) - getDefaultOrderRank(b));
 
   allFood = merged;
@@ -1501,9 +1562,12 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
   const currentCol = getSelectedCollege(activeCollege);
 
-  let filtered = currentCol
-    ? allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol)
-    : [...allFood];
+  // Only show available products so unavailable cards don't clutter the catalog
+  let filtered = allFood.filter(f => Boolean(f?.canOrder));
+
+  if (currentCol) {
+    filtered = filtered.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol);
+  }
 
   if (activeCategory !== 'All') {
     filtered = filtered.filter(f => normalizeCategoryName(f?.category) === activeCategory);
@@ -1520,9 +1584,8 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
 
   const label = document.getElementById('catalog-count-label');
   if (label) {
-    const orderableCount = filtered.filter(i => i.canOrder).length;
     const collegeTitle = currentCol || 'All Colleges (Select College)';
-    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
+    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} available products`;
   }
 
   const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -1542,7 +1605,7 @@ function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
     const colLabel = getSelectedCollege(activeCollege) || 'your selected college';
-    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
+    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No available products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
     return;
   }
 
@@ -1970,6 +2033,7 @@ Object.assign(window, {
   sendOrderChat,
   loadOrders,
   syncSellerCategorySelect,
+  syncSellerPhotoRequirement,
   onSellerPhotoInputChange,
   prepareSellerProductSubmission,
   handleCollegeChange,
