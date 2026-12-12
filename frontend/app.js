@@ -513,14 +513,15 @@ function buildFullCampusCatalog() {
 
 function redirectByRoleIfNeeded() {
   if (sessionStorage.getItem('ocf_stay_storefront') === '1') {
+    sessionStorage.removeItem('ocf_stay_storefront');
     return false;
   }
   if (currentUser?.role === 'seller') {
-    window.location.href = './seller.html';
+    window.location.replace('./seller.html');
     return true;
   }
   if (currentUser?.role === 'admin') {
-    window.location.href = './admin.html';
+    window.location.replace('./admin.html');
     return true;
   }
   return false;
@@ -529,9 +530,9 @@ function redirectByRoleIfNeeded() {
 function openRoleDashboard(role) {
   sessionStorage.removeItem('ocf_stay_storefront');
   if (role === 'seller') {
-    window.location.href = './seller.html';
+    window.location.replace('./seller.html');
   } else if (role === 'admin') {
-    window.location.href = './admin.html';
+    window.location.replace('./admin.html');
   }
 }
 
@@ -669,7 +670,7 @@ async function submitBecomeSeller(e) {
     localStorage.removeItem('hb_token');
     currentUser = null;
     cart = [];
-    window.location.href = './index.html';
+    window.location.replace('./index.html');
   } catch (err) {
     alert('Request Error: ' + err.message);
   } finally {
@@ -1077,7 +1078,7 @@ function logout() {
   localStorage.removeItem('hb_token');
   currentUser = null;
   cart = [];
-  window.location.href = './index.html';
+  window.location.replace('./index.html');
 }
 
 function getDefaultOrderRank(item) {

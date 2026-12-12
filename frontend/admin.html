@@ -74,19 +74,19 @@
     const currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     if (!currentUser || currentUser.role !== 'admin') {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.href = './index.html';
+      window.location.replace('./index.html');
     }
 
     function goBackToMainPage() {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.href = './index.html';
+      window.location.replace('./index.html');
     }
 
     if (window.history && typeof window.history.pushState === 'function') {
       window.history.pushState({ page: 'admin' }, '', window.location.href);
       window.addEventListener('popstate', () => {
         sessionStorage.setItem('ocf_stay_storefront', '1');
-        window.location.href = './index.html';
+        window.location.replace('./index.html');
       });
     }
 
@@ -116,7 +116,7 @@
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
-      window.location.href = './index.html';
+      window.location.replace('./index.html');
     }
 
     function markPayoutSettled(orderId) {
