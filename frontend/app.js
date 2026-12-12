@@ -1562,12 +1562,9 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const q = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
   const currentCol = getSelectedCollege(activeCollege);
 
-  // Only show available products so unavailable cards don't clutter the catalog
-  let filtered = allFood.filter(f => Boolean(f?.canOrder));
-
-  if (currentCol) {
-    filtered = filtered.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol);
-  }
+  let filtered = currentCol
+    ? allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol)
+    : [...allFood];
 
   if (activeCategory !== 'All') {
     filtered = filtered.filter(f => normalizeCategoryName(f?.category) === activeCategory);
@@ -1584,8 +1581,9 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
 
   const label = document.getElementById('catalog-count-label');
   if (label) {
+    const orderableCount = filtered.filter(i => i.canOrder).length;
     const collegeTitle = currentCol || 'All Colleges (Select College)';
-    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} available products`;
+    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
   }
 
   const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -1605,7 +1603,7 @@ function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
     const colLabel = getSelectedCollege(activeCollege) || 'your selected college';
-    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No available products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
+    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
     return;
   }
 
