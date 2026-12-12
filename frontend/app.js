@@ -915,12 +915,61 @@ if (document.readyState === 'loading') {
   initApp();
 }
 
+function toggleProfileMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('profile-dropdown-menu');
+  if (!menu) return;
+  const isHidden = menu.classList.contains('hidden');
+  closeAllProfileMenus();
+  if (isHidden) {
+    menu.classList.remove('hidden');
+  }
+}
+
+function closeAllProfileMenus() {
+  document.querySelectorAll('.profile-dropdown-menu').forEach(menu => {
+    menu.classList.add('hidden');
+  });
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.profile-menu-wrap')) {
+    closeAllProfileMenus();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeAllProfileMenus();
+  }
+});
+
 function renderProfileChipHtml() {
-  const firstName = escapeHtml((currentUser?.name || 'User').split(' ')[0]);
+  const userTitle = escapeHtml(currentUser?.name || currentUser?.email || 'Account');
   return `
-    <button type="button" class="btn-outline nav-btn profile-chip-btn" onclick="openProfileModal()" title="View & Edit Profile">
-      Profile · <strong>${firstName}</strong>
-    </button>
+    <div class="profile-menu-wrap">
+      <button
+        type="button"
+        class="btn-outline nav-btn profile-icon-btn"
+        aria-label="Profile Menu"
+        aria-expanded="false"
+        title="${userTitle}"
+        onclick="toggleProfileMenu(event)"
+      >
+        <svg class="profile-svg-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21a8 8 0 0 0-16 0"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+      </button>
+      <div id="profile-dropdown-menu" class="profile-dropdown-menu hidden" role="menu">
+        <button type="button" class="profile-menu-item" role="menuitem" onclick="closeAllProfileMenus(); openProfileModal();">
+          My Profile
+        </button>
+        <button type="button" class="profile-menu-item danger" role="menuitem" onclick="closeAllProfileMenus(); logout();">
+          Logout
+        </button>
+      </div>
+    </div>
   `;
 }
 
@@ -962,7 +1011,6 @@ function updateUIByRole() {
     <div class="nav-action-group">
       ${renderProfileChipHtml()}
       ${roleExtraBtn}
-      <button type="button" class="btn-primary nav-btn logout-btn" onclick="logout()">Logout</button>
     </div>
   `;
   syncCollegeDropdownUI();
@@ -1158,6 +1206,7 @@ function toggleRoleFields() {
 
 function closeModals() {
   stopVerifyPolling();
+  closeAllProfileMenus();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
   const sellerReqModal = document.getElementById('seller-request-modal');
@@ -2041,5 +2090,7 @@ Object.assign(window, {
   handleCollegeChange,
   openProfileModal,
   closeProfileModal,
-  saveUserProfile
+  saveUserProfile,
+  toggleProfileMenu,
+  closeAllProfileMenus
 });
