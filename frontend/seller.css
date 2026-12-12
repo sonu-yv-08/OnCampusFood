@@ -81,3 +81,94 @@
     flex: 1 1 auto;
   }
 }
+
+/* Seller Kitchen Dashboard Layout & Controls */
+.seller-main {
+  padding-top: 20px;
+}
+
+.seller-topbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seller-publish-panel,
+.seller-orders-panel {
+  min-width: 0;
+}
+
+.seller-menu-heading {
+  margin-top: 24px;
+  font-family: 'Fraunces', serif;
+  font-size: 1.15rem;
+}
+
+.seller-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.seller-menu-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.seller-order-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.btn-accept-order {
+  background: var(--forest);
+  color: #FFFFFF;
+  padding: 7px 14px;
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.btn-accept-order:hover:not(:disabled) {
+  background: #166534;
+}
+
+.btn-reject-order {
+  background: var(--crimson-tint);
+  color: var(--crimson);
+  border: 1px solid #FECACA;
+  padding: 7px 14px;
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.btn-reject-order:hover:not(:disabled) {
+  background: #FCA5A5;
+}
+
+@media (max-width: 600px) {
+  .seller-topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .seller-menu-list .cart-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .seller-menu-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
