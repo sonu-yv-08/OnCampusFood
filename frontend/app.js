@@ -935,11 +935,11 @@ function updateUIByRole() {
 
   if (!currentUser) {
     nav.innerHTML = `
-      <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
       <div class="nav-action-group">
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
       </div>
+      <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
     `;
     syncCollegeDropdownUI();
     custView.classList.remove('hidden');
@@ -958,12 +958,12 @@ function updateUIByRole() {
   }
 
   nav.innerHTML = `
-    <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
     <div class="nav-action-group">
       ${renderProfileChipHtml()}
       ${roleExtraBtn}
       <button type="button" class="btn-primary nav-btn logout-btn" onclick="logout()">Logout</button>
     </div>
+    <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
   `;
   syncCollegeDropdownUI();
 

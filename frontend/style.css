@@ -112,19 +112,20 @@ svg {
 
 .nav-links {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
   margin-left: auto;
 }
 
 .nav-action-group {
+  order: 1;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .logout-btn {
@@ -1478,11 +1479,14 @@ input:focus, select:focus {
 
 /* College Selector & Profile Chip in Navbar */
 .nav-college-select {
-  max-width: 190px;
+  order: 2;
+  width: auto !important;
+  min-width: 175px;
+  max-width: 220px !important;
   margin-top: 0 !important;
-  padding: 6px 10px !important;
-  min-height: 36px;
-  font-size: 0.82rem !important;
+  padding: 5px 10px !important;
+  min-height: 34px;
+  font-size: 0.8rem !important;
   font-weight: 700;
   background-color: var(--surface);
   color: var(--ink);
@@ -1579,18 +1583,8 @@ input:focus, select:focus {
     gap: 6px;
   }
 
-  .nav-college-select {
-    order: 1;
-    width: auto !important;
-    max-width: 210px !important;
-    margin-top: 0 !important;
-    padding: 5px 10px !important;
-    min-height: 32px;
-    font-size: 0.78rem !important;
-  }
-
   .nav-action-group {
-    order: 2;
+    order: 1;
     width: 100%;
     display: flex;
     justify-content: flex-end;
@@ -1609,6 +1603,14 @@ input:focus, select:focus {
 
   .logout-btn {
     margin-left: 0;
+  }
+
+  .nav-college-select {
+    order: 2;
+    min-width: 0;
+    max-width: 210px !important;
+    min-height: 32px;
+    font-size: 0.76rem !important;
   }
 
   .container {
