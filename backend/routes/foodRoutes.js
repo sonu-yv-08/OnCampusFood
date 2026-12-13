@@ -58,7 +58,7 @@ function sanitizeImageUrl(val = '') {
   return clean.slice(0, 500);
 }
 
-async function getAllFoodsCached(allowStaleOnQuota = false) {
+async function getAllFoodsCached(allowFallback = false) {
   const now = Date.now();
   if (Array.isArray(foodCache.items) && now < foodCache.expiresAt) {
     return foodCache.items;
@@ -86,8 +86,12 @@ async function getAllFoodsCached(allowStaleOnQuota = false) {
     };
     return items;
   } catch (err) {
-    if (allowStaleOnQuota && isQuotaError(err) && Array.isArray(foodCache.items)) {
-      return foodCache.items;
+    if (allowFallback) {
+      console.error('GET /api/food Appwrite fallback:', err?.message || err);
+      if (Array.isArray(foodCache.items)) {
+        return foodCache.items;
+      }
+      return [];
     }
     throw err;
   }
@@ -206,8 +210,9 @@ router.post('/add', async (req, res) => {
     };
 
     const created = await createRow(TABLES.foodItems, newItem);
+    const createdId = created?._id || created?.id || '';
     invalidateFoodCache();
-    res.status(201).json({ _id: created._id, ...newItem });
+    res.status(201).json({ _id: createdId, id: createdId, ...newItem });
   } catch (err) {
     res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }

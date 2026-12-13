@@ -45,14 +45,21 @@ function normalizeRow(row = {}) {
 
 async function listRows(tableId, queries = []) {
   if (tablesDB && typeof tablesDB.listRows === 'function') {
-    const res = await tablesDB.listRows({
-      databaseId: DATABASE_ID,
-      tableId,
-      queries
-    });
-    const rows = Array.isArray(res?.rows) ? res.rows : (Array.isArray(res?.documents) ? res.documents : []);
-    return rows.map(normalizeRow);
+    try {
+      const res = await tablesDB.listRows({
+        databaseId: DATABASE_ID,
+        tableId,
+        queries
+      });
+      const rows = Array.isArray(res?.rows) ? res.rows : (Array.isArray(res?.documents) ? res.documents : []);
+      return rows.map(normalizeRow);
+    } catch (tablesErr) {
+      if (!databases || typeof databases.listDocuments !== 'function') {
+        throw tablesErr;
+      }
+    }
   }
+
   const res = await databases.listDocuments(DATABASE_ID, tableId, queries);
   const docs = Array.isArray(res?.documents) ? res.documents : [];
   return docs.map(normalizeRow);
@@ -61,12 +68,17 @@ async function listRows(tableId, queries = []) {
 async function getRow(tableId, rowId) {
   try {
     if (tablesDB && typeof tablesDB.getRow === 'function') {
-      const row = await tablesDB.getRow({
-        databaseId: DATABASE_ID,
-        tableId,
-        rowId
-      });
-      return normalizeRow(row);
+      try {
+        const row = await tablesDB.getRow({
+          databaseId: DATABASE_ID,
+          tableId,
+          rowId
+        });
+        return normalizeRow(row);
+      } catch (tablesErr) {
+        if (tablesErr?.code === 404) return null;
+        if (!databases || typeof databases.getDocument !== 'function') throw tablesErr;
+      }
     }
     const doc = await databases.getDocument(DATABASE_ID, tableId, rowId);
     return normalizeRow(doc);
@@ -78,13 +90,17 @@ async function getRow(tableId, rowId) {
 
 async function createRow(tableId, data, rowId = sdk.ID.unique()) {
   if (tablesDB && typeof tablesDB.createRow === 'function') {
-    const row = await tablesDB.createRow({
-      databaseId: DATABASE_ID,
-      tableId,
-      rowId,
-      data
-    });
-    return normalizeRow(row);
+    try {
+      const row = await tablesDB.createRow({
+        databaseId: DATABASE_ID,
+        tableId,
+        rowId,
+        data
+      });
+      return normalizeRow(row);
+    } catch (tablesErr) {
+      if (!databases || typeof databases.createDocument !== 'function') throw tablesErr;
+    }
   }
   const doc = await databases.createDocument(DATABASE_ID, tableId, rowId, data);
   return normalizeRow(doc);
@@ -92,13 +108,17 @@ async function createRow(tableId, data, rowId = sdk.ID.unique()) {
 
 async function updateRow(tableId, rowId, data) {
   if (tablesDB && typeof tablesDB.updateRow === 'function') {
-    const row = await tablesDB.updateRow({
-      databaseId: DATABASE_ID,
-      tableId,
-      rowId,
-      data
-    });
-    return normalizeRow(row);
+    try {
+      const row = await tablesDB.updateRow({
+        databaseId: DATABASE_ID,
+        tableId,
+        rowId,
+        data
+      });
+      return normalizeRow(row);
+    } catch (tablesErr) {
+      if (!databases || typeof databases.updateDocument !== 'function') throw tablesErr;
+    }
   }
   const doc = await databases.updateDocument(DATABASE_ID, tableId, rowId, data);
   return normalizeRow(doc);
@@ -106,13 +126,17 @@ async function updateRow(tableId, rowId, data) {
 
 async function upsertRow(tableId, rowId, data) {
   if (tablesDB && typeof tablesDB.upsertRow === 'function') {
-    const row = await tablesDB.upsertRow({
-      databaseId: DATABASE_ID,
-      tableId,
-      rowId,
-      data
-    });
-    return normalizeRow(row);
+    try {
+      const row = await tablesDB.upsertRow({
+        databaseId: DATABASE_ID,
+        tableId,
+        rowId,
+        data
+      });
+      return normalizeRow(row);
+    } catch {
+      // Fallback below
+    }
   }
   const existing = await getRow(tableId, rowId);
   if (existing) {
@@ -123,12 +147,16 @@ async function upsertRow(tableId, rowId, data) {
 
 async function deleteRow(tableId, rowId) {
   if (tablesDB && typeof tablesDB.deleteRow === 'function') {
-    await tablesDB.deleteRow({
-      databaseId: DATABASE_ID,
-      tableId,
-      rowId
-    });
-    return true;
+    try {
+      await tablesDB.deleteRow({
+        databaseId: DATABASE_ID,
+        tableId,
+        rowId
+      });
+      return true;
+    } catch (tablesErr) {
+      if (!databases || typeof databases.deleteDocument !== 'function') throw tablesErr;
+    }
   }
   await databases.deleteDocument(DATABASE_ID, tableId, rowId);
   return true;
