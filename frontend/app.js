@@ -43,10 +43,12 @@ let checkAppwriteEmailVerified = async () => ({ emailVerified: false });
 let sendAppwritePasswordResetLink = async () => {
   throw new Error('Appwrite password reset helper not loaded.');
 };
+let completeAppwritePasswordRecovery = async () => ({ recovered: false, email: '' });
 let verifyAppwritePasswordLogin = async () => ({ verified: false, emailVerified: false });
 let signInWithGoogleOAuth = async () => {
   throw new Error('Google sign-in helper not loaded.');
 };
+let handleGoogleOAuthCallback = async () => null;
 
 try {
   const collegesMod = await import('./colleges.js');
@@ -69,11 +71,19 @@ try {
   if (typeof authMod.sendAppwritePasswordResetLink === 'function') sendAppwritePasswordResetLink = authMod.sendAppwritePasswordResetLink;
   else if (typeof authMod.sendFirebasePasswordResetLink === 'function') sendAppwritePasswordResetLink = authMod.sendFirebasePasswordResetLink;
 
+  if (typeof authMod.completeAppwritePasswordRecovery === 'function') {
+    completeAppwritePasswordRecovery = authMod.completeAppwritePasswordRecovery;
+  }
+
   if (typeof authMod.verifyAppwritePasswordLogin === 'function') verifyAppwritePasswordLogin = authMod.verifyAppwritePasswordLogin;
   else if (typeof authMod.verifyFirebasePasswordLogin === 'function') verifyAppwritePasswordLogin = authMod.verifyFirebasePasswordLogin;
 
   if (typeof authMod.signInWithGoogleOAuth === 'function') signInWithGoogleOAuth = authMod.signInWithGoogleOAuth;
   else if (typeof authMod.signInWithGooglePopup === 'function') signInWithGoogleOAuth = authMod.signInWithGooglePopup;
+
+  if (typeof authMod.handleGoogleOAuthCallback === 'function') {
+    handleGoogleOAuthCallback = authMod.handleGoogleOAuthCallback;
+  }
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
 }
@@ -1407,13 +1417,102 @@ function openRoleDashboard(role) {
   }
 }
 
-function initApp() {
+async function completeOAuthLoginIfReturned() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('oauth') === 'failed') {
+    window.history.replaceState({}, '', './index.html');
+    showQuotaOrAuthNotice('Google Sign-In was cancelled or failed.', false);
+    return;
+  }
+
+  try {
+    const googleUser = await handleGoogleOAuthCallback();
+    if (!googleUser || !googleUser.email) return;
+
+    const res = await fetch(`${API_URL}/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: googleUser.name,
+        email: googleUser.email,
+        appwriteUserId: googleUser.uid,
+        firebaseUid: googleUser.uid,
+        role: 'customer',
+        college: activeCollege
+      })
+    });
+
+    const { ok, status, data } = await parseJsonSafe(res);
+    window.history.replaceState({}, '', './index.html');
+
+    if (!ok) {
+      showQuotaOrAuthNotice(
+        data.message || 'Google sign-in failed.',
+        isQuotaLimitResponse(status, data.message)
+      );
+      return;
+    }
+
+    sessionStorage.removeItem('ocf_stay_storefront');
+    localStorage.setItem('hb_user', JSON.stringify(data.user));
+    if (data.token) localStorage.setItem('hb_token', data.token);
+    currentUser = data.user;
+    if (typeof currentUser?.college === 'string' && currentUser.college) {
+      activeCollege = setSelectedCollege(currentUser.college);
+    }
+    updateUIByRole();
+    fetchFood();
+    showQuotaOrAuthNotice(`Signed in as ${data.user.name}!`, false);
+  } catch (err) {
+    window.history.replaceState({}, '', './index.html');
+    showQuotaOrAuthNotice('Google Sign-In Error: ' + (err.message || 'Could not complete login.'), false);
+  }
+}
+
+async function handlePasswordRecoveryReturnIfAny() {
+  const params = new URLSearchParams(window.location.search);
+  const userId = params.get('userId');
+  const secret = params.get('secret');
+  const isReset = params.get('resetPassword') === '1' || (userId && secret);
+  if (!isReset || !userId || !secret) return;
+
+  const newPass = window.prompt('Enter your new password (minimum 6 characters):');
+  if (!newPass || newPass.trim().length < 6) {
+    window.history.replaceState({}, '', './index.html');
+    showQuotaOrAuthNotice('Password reset cancelled or password was shorter than 6 characters.', false);
+    return;
+  }
+
+  try {
+    const result = await completeAppwritePasswordRecovery(newPass.trim());
+    window.history.replaceState({}, '', './index.html');
+    if (result?.recovered) {
+      showQuotaOrAuthNotice('Password updated! You can now log in with your new password.', false);
+      openAuthModal('login');
+    } else {
+      showQuotaOrAuthNotice('Invalid or expired password reset link.', false);
+    }
+  } catch (err) {
+    window.history.replaceState({}, '', './index.html');
+    showQuotaOrAuthNotice('Password Reset Error: ' + (err.message || 'Could not reset password.'), false);
+  }
+}
+
+async function initApp() {
   if (redirectByRoleIfNeeded()) return;
   syncCollegeDropdownUI();
   setupTouchBackExitGuard();
   syncSellerCategorySelect();
   updateUIByRole();
   fetchFood();
+
+  await completeOAuthLoginIfReturned();
+  await handlePasswordRecoveryReturnIfAny();
+
+  if (new URLSearchParams(window.location.search).get('verifyEmail') === '1') {
+    openAuthModal('register');
+    verifyEmailClickStatus(false);
+  }
 
   const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
   if (categorySelect) {

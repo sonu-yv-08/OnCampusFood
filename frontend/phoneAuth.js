@@ -70,7 +70,7 @@ export async function sendAppwriteEmailLink(email, password) {
 
   const account = await getAppwriteAccount();
   const sessionUser = await ensureAppwriteSession(account, cleanEmail, pass);
-  const redirectUrl = `${window.location.origin}/?verifyEmail=1`;
+  const redirectUrl = `${window.location.origin}/?verifyEmail=1&email=${encodeURIComponent(cleanEmail)}`;
 
   await account.createVerification(redirectUrl);
 
@@ -88,22 +88,37 @@ export async function checkAppwriteEmailVerified(email, password) {
   const params = new URLSearchParams(window.location.search);
   const userIdFromUrl = params.get('userId');
   const secretFromUrl = params.get('secret');
+  const emailFromUrl = String(params.get('email') || cleanEmail || '').trim().toLowerCase();
+
+  let verifiedNow = false;
   if (userIdFromUrl && secretFromUrl) {
     try {
       await account.updateVerification(userIdFromUrl, secretFromUrl);
+      verifiedNow = true;
     } catch {
       // Ignore if already verified
     }
   }
 
   try {
-    if (pass.length >= 6) {
+    if (pass.length >= 6 && cleanEmail) {
       await account.createEmailPasswordSession(cleanEmail, pass).catch(() => {});
     }
     const me = await account.get();
+    const isVerified = Boolean(me?.emailVerification) || verifiedNow;
+    const targetEmail = String(me?.email || emailFromUrl || '').trim().toLowerCase();
+
+    if (isVerified && targetEmail) {
+      await fetch(`${API_URL}/auth/sync-email-verified`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail })
+      }).catch(() => {});
+    }
+
     return {
       uid: me?.$id || '',
-      emailVerified: Boolean(me?.emailVerification)
+      emailVerified: isVerified
     };
   } catch {
     return {
@@ -125,11 +140,11 @@ export async function sendAppwritePasswordResetLink(email) {
   return true;
 }
 
-export async function completeAppwritePasswordRecovery(newPassword) {
+export async function completeAppwritePasswordRecovery(newPassword, explicitEmail = '') {
   const params = new URLSearchParams(window.location.search);
   const userId = params.get('userId');
   const secret = params.get('secret');
-  const email = params.get('email') || '';
+  const email = String(explicitEmail || params.get('email') || '').trim().toLowerCase();
 
   if (!userId || !secret) {
     return { recovered: false, email: '' };
@@ -137,6 +152,15 @@ export async function completeAppwritePasswordRecovery(newPassword) {
 
   const account = await getAppwriteAccount();
   await account.updateRecovery(userId, secret, newPassword, newPassword);
+
+  if (email) {
+    await fetch(`${API_URL}/auth/sync-password-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, newPassword })
+    }).catch(() => {});
+  }
+
   return { recovered: true, email };
 }
 
@@ -161,25 +185,41 @@ export async function verifyAppwritePasswordLogin(email, password) {
   }
 }
 
-export async function signInWithGoogleOAuth() {
+// Redirect ke baad page load par call karo taaki OAuth session user mil sake
+export async function handleGoogleOAuthCallback() {
+  const params = new URLSearchParams(window.location.search);
+  const oauthStatus = params.get('oauth');
+  if (oauthStatus !== 'google') return null;
+
   const account = await getAppwriteAccount();
-  const successUrl = `${window.location.origin}/?oauth=google`;
-  const failureUrl = `${window.location.origin}/?oauth=failed`;
-
-  account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
-
   const me = await account.get();
   const resolvedEmail = String(me?.email || '').trim().toLowerCase();
-  if (!resolvedEmail) {
-    return null;
+  if (!resolvedEmail) return null;
+
+  let jwtToken = '';
+  try {
+    const jwtRes = await account.createJWT();
+    jwtToken = jwtRes?.jwt || '';
+  } catch {
+    jwtToken = '';
   }
 
   return {
     uid: me.$id,
     name: me.name || resolvedEmail.split('@')[0],
     email: resolvedEmail,
-    emailVerified: true
+    emailVerified: true,
+    appwriteJwt: jwtToken
   };
+}
+
+export async function signInWithGoogleOAuth() {
+  const account = await getAppwriteAccount();
+  const successUrl = `${window.location.origin}/?oauth=google`;
+  const failureUrl = `${window.location.origin}/?oauth=failed`;
+
+  account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
+  return null;
 }
 
 // Backward-compatible aliases so existing imports in app.js continue working seamlessly

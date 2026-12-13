@@ -1,7 +1,8 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
 require('./appwrite');
 
 const authRoutes = require('./routes/authRoutes');
@@ -33,6 +34,11 @@ app.get('/logo.png', (req, res) => {
 
 app.get('/kurekure.jpg', (req, res) => {
   res.sendFile(path.join(__dirname, '../frontend/kurekure.jpg'));
+});
+
+// Quick health check route
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, service: 'OnCampusFood' });
 });
 
 // API Routes

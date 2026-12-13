@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { Client, Account } = require('node-appwrite');
 const {
   TABLES,
   listRows,
@@ -127,16 +128,184 @@ function canManageUser(req, res, userId) {
   return req.auth?.role === 'admin' || req.auth?.id === userId;
 }
 
-// Serve public Firebase Web Config from environment variables
-router.get('/firebase-config', (req, res) => {
-  res.json({
-    apiKey: String(process.env.FIREBASE_WEB_API_KEY || '').trim(),
-    authDomain: String(process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
-    projectId: String(process.env.FIREBASE_PROJECT_ID || '').trim()
-  });
+// Verify Appwrite user session via Appwrite JWT
+async function verifyAppwriteAccount(appwriteJwt) {
+  const endpoint = String(process.env.APPWRITE_ENDPOINT || '').trim();
+  const projectId = String(process.env.APPWRITE_PROJECT_ID || '').trim();
+  if (!endpoint || !projectId || !appwriteJwt) return null;
+
+  const client = new Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId)
+    .setJWT(String(appwriteJwt).trim());
+
+  const account = new Account(client);
+  return account.get();
+}
+
+// Serve public Appwrite Web Config from environment variables
+router.get('/appwrite-config', (req, res) => {
+  const endpoint = String(process.env.APPWRITE_ENDPOINT || '').trim();
+  const projectId = String(process.env.APPWRITE_PROJECT_ID || '').trim();
+
+  if (!endpoint || !projectId) {
+    return res.status(500).json({
+      message: 'Appwrite configuration is missing on server (APPWRITE_ENDPOINT / APPWRITE_PROJECT_ID).'
+    });
+  }
+
+  res.json({ endpoint, projectId });
 });
 
-// Register user (requires verified email)
+async function upsertOAuthOrAppwriteUser(req, res, defaultProvider = 'google') {
+  const {
+    appwriteJwt,
+    name,
+    email,
+    appwriteUserId,
+    role,
+    college,
+    phone,
+    hostelTower,
+    roomNumber,
+    shopName,
+    authProvider
+  } = req.body;
+
+  let verifiedUser = null;
+  if (appwriteJwt) {
+    verifiedUser = await verifyAppwriteAccount(appwriteJwt);
+    if (!verifiedUser || !verifiedUser.email) {
+      return res.status(401).json({ message: 'Invalid or expired Appwrite session.' });
+    }
+  }
+
+  const rawEmail = verifiedUser?.email || email;
+  const cleanEmail = validateEmail(rawEmail);
+  if (!cleanEmail) {
+    return res.status(400).json({ message: 'Valid email is required!' });
+  }
+
+  const resolvedAppwriteId = String(verifiedUser?.$id || appwriteUserId || '').trim();
+  const resolvedName = String(verifiedUser?.name || name || cleanEmail.split('@')[0]).trim();
+  const resolvedVerified = verifiedUser ? Boolean(verifiedUser.emailVerification) : true;
+  const providerLabel = String(authProvider || defaultProvider).trim().slice(0, 50);
+
+  const matches = await findUsersByField('email', cleanEmail);
+  let docId = '';
+  let userData = null;
+
+  if (matches.length > 0) {
+    const existing = matches[0];
+    docId = existing._id || existing.id;
+
+    const updates = {
+      isEmailVerified: Boolean(existing.isEmailVerified || resolvedVerified)
+    };
+    if (resolvedAppwriteId && !existing.appwriteUserId) {
+      updates.appwriteUserId = resolvedAppwriteId.slice(0, 150);
+    }
+    if (resolvedName && !existing.name) {
+      updates.name = resolvedName.slice(0, 150);
+    }
+    if (!existing.authProvider) {
+      updates.authProvider = providerLabel;
+    }
+    if (!existing.college && college) {
+      updates.college = sanitizeCollege(college).slice(0, 150);
+    }
+    if (!existing.whatsappNumber && existing.phone) {
+      updates.whatsappNumber = String(existing.phone).slice(0, 30);
+    }
+
+    await updateRow(TABLES.users, docId, updates);
+    invalidateUsersCache();
+    userData = { ...existing, ...updates };
+  } else {
+    const userRole = role === 'seller' ? 'seller' : 'customer';
+    const phoneInfo = normalizeIndianPhone(phone);
+    const cleanPhone = (phoneInfo.valid && !/^(\d)\1{9}$/.test(phoneInfo.cleanPhone))
+      ? phoneInfo.cleanPhone
+      : '';
+
+    const randomSecret = crypto.randomBytes(24).toString('hex');
+    const hashedPassword = await bcrypt.hash(randomSecret, 10);
+
+    const newUser = {
+      name: resolvedName.slice(0, 150),
+      email: cleanEmail.slice(0, 180),
+      password: hashedPassword.slice(0, 255),
+      phone: cleanPhone.slice(0, 30),
+      whatsappNumber: cleanPhone.slice(0, 30),
+      appwriteUserId: resolvedAppwriteId.slice(0, 150),
+      authProvider: providerLabel,
+      isEmailVerified: resolvedVerified,
+      role: userRole,
+      college: sanitizeCollege(college).slice(0, 150),
+      hostelTower: String(hostelTower || '').trim().slice(0, 100),
+      roomNumber: String(roomNumber || '').trim().slice(0, 50),
+      shopName: (userRole === 'seller' ? String(shopName || '').trim() : '').slice(0, 150),
+      profilePhoto: '',
+      verificationPhoto: '',
+      hasHumanFace: false,
+      isApproved: userRole === 'seller' ? false : true,
+      sellerRequestPending: userRole === 'seller' ? true : false,
+      createdAt: Math.floor(Date.now())
+    };
+
+    const created = await createRow(TABLES.users, newUser);
+    invalidateUsersCache();
+    docId = created._id || created.id;
+    userData = newUser;
+  }
+
+  if (userData.role === 'seller' && !userData.isApproved) {
+    return res.status(403).json({
+      message: 'Account linked! Your Seller account is waiting for Admin approval.'
+    });
+  }
+
+  const token = jwt.sign({ id: docId, role: userData.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  return res.json({
+    token,
+    user: {
+      id: docId,
+      name: userData.name,
+      email: userData.email,
+      phone: userData.phone || '',
+      whatsappNumber: userData.whatsappNumber || userData.phone || '',
+      isEmailVerified: Boolean(userData.isEmailVerified),
+      role: userData.role,
+      college: sanitizeCollege(userData.college),
+      hostelTower: userData.hostelTower || '',
+      roomNumber: userData.roomNumber || '',
+      shopName: userData.shopName || '',
+      profilePhoto: userData.profilePhoto || ''
+    }
+  });
+}
+
+// Sign in / Link with Google account
+router.post('/google', async (req, res) => {
+  try {
+    return await upsertOAuthOrAppwriteUser(req, res, 'google');
+  } catch (err) {
+    console.error('❌ Google Auth Error:', err.message);
+    return sendRouteError(res, err, 'Google sign-in failed!');
+  }
+});
+
+// Exchange/link an authenticated Appwrite account into app JWT & DB row
+router.post('/appwrite-session', async (req, res) => {
+  try {
+    return await upsertOAuthOrAppwriteUser(req, res, 'appwrite');
+  } catch (err) {
+    console.error('❌ Appwrite Session Error:', err.message);
+    return sendRouteError(res, err, 'Session verification failed!');
+  }
+});
+
+// Register user (creates user row in DB; email verification is completed via Appwrite verification link)
 router.post('/register', async (req, res) => {
   try {
     const {
@@ -144,8 +313,7 @@ router.post('/register', async (req, res) => {
       email,
       password,
       phone,
-      isEmailVerified,
-      firebaseUid,
+      appwriteUserId,
       role,
       college,
       hostelTower,
@@ -161,12 +329,6 @@ router.post('/register', async (req, res) => {
 
     if (!String(name || '').trim()) {
       return res.status(400).json({ message: 'Please enter your Full Name!' });
-    }
-
-    if (!isEmailVerified) {
-      return res.status(400).json({
-        message: 'Please verify your email via the verification link before creating your account!'
-      });
     }
 
     const phoneInfo = normalizeIndianPhone(phone);
@@ -220,9 +382,9 @@ router.post('/register', async (req, res) => {
       password: hashedPassword.slice(0, 255),
       phone: phoneInfo.cleanPhone.slice(0, 30),
       whatsappNumber: phoneInfo.cleanPhone.slice(0, 30),
-      firebaseUid: String(firebaseUid || '').slice(0, 150),
+      appwriteUserId: String(appwriteUserId || '').slice(0, 150),
       authProvider: 'email',
-      isEmailVerified: true,
+      isEmailVerified: false,
       role: finalRole,
       college: sanitizeCollege(college).slice(0, 150),
       hostelTower: String(hostelTower || '').trim().slice(0, 100),
@@ -241,110 +403,12 @@ router.post('/register', async (req, res) => {
 
     res.status(201).json({
       message: finalRole === 'seller'
-        ? 'Email Verified & Registered! Ask Admin to approve your shop before login.'
-        : 'Email Verified & Registration Successful! Please login.'
+        ? 'Registered! Check your email to verify, and ask Admin to approve your shop before login.'
+        : 'Registered! Verification link sent to your email.'
     });
   } catch (err) {
     console.error('❌ Register Error:', err.message);
     return sendRouteError(res, err, 'Registration failed!');
-  }
-});
-
-// Sign in / Link with Google account using Appwrite users table
-router.post('/google', async (req, res) => {
-  try {
-    const { name, email, firebaseUid, role, college, phone, hostelTower, roomNumber, shopName } = req.body;
-    const cleanEmail = validateEmail(email);
-
-    if (!cleanEmail) {
-      return res.status(400).json({ message: 'Valid Google email is required!' });
-    }
-
-    const matches = await findUsersByField('email', cleanEmail);
-    let docId = '';
-    let userData = null;
-
-    if (matches.length > 0) {
-      const existing = matches[0];
-      docId = existing._id || existing.id;
-
-      const updates = {
-        isEmailVerified: true
-      };
-      if (firebaseUid && !existing.firebaseUid) updates.firebaseUid = String(firebaseUid).slice(0, 150);
-      if (!existing.authProvider) updates.authProvider = 'google';
-      if (name && !existing.name) updates.name = String(name).trim().slice(0, 150);
-      if (!existing.college && college) updates.college = sanitizeCollege(college).slice(0, 150);
-      if (!existing.whatsappNumber && existing.phone) updates.whatsappNumber = String(existing.phone).slice(0, 30);
-
-      await updateRow(TABLES.users, docId, updates);
-      invalidateUsersCache();
-      userData = { ...existing, ...updates };
-    } else {
-      const userRole = role === 'seller' ? 'seller' : 'customer';
-      const phoneInfo = normalizeIndianPhone(phone);
-      const cleanPhone = (phoneInfo.valid && !/^(\d)\1{9}$/.test(phoneInfo.cleanPhone))
-        ? phoneInfo.cleanPhone
-        : '';
-
-      const randomSecret = crypto.randomBytes(24).toString('hex');
-      const hashedPassword = await bcrypt.hash(randomSecret, 10);
-
-      const newGoogleUser = {
-        name: String(name || cleanEmail.split('@')[0]).trim().slice(0, 150),
-        email: cleanEmail.slice(0, 180),
-        password: hashedPassword.slice(0, 255),
-        phone: cleanPhone.slice(0, 30),
-        whatsappNumber: cleanPhone.slice(0, 30),
-        firebaseUid: String(firebaseUid || '').slice(0, 150),
-        authProvider: 'google',
-        isEmailVerified: true,
-        role: userRole,
-        college: sanitizeCollege(college).slice(0, 150),
-        hostelTower: String(hostelTower || '').trim().slice(0, 100),
-        roomNumber: String(roomNumber || '').trim().slice(0, 50),
-        shopName: (userRole === 'seller' ? String(shopName || '').trim() : '').slice(0, 150),
-        profilePhoto: '',
-        verificationPhoto: '',
-        hasHumanFace: false,
-        isApproved: userRole === 'seller' ? false : true,
-        sellerRequestPending: userRole === 'seller' ? true : false,
-        createdAt: Math.floor(Date.now())
-      };
-
-      const created = await createRow(TABLES.users, newGoogleUser);
-      invalidateUsersCache();
-      docId = created._id || created.id;
-      userData = newGoogleUser;
-    }
-
-    if (userData.role === 'seller' && !userData.isApproved) {
-      return res.status(403).json({
-        message: 'Google account linked! Your Seller account is waiting for Admin approval.'
-      });
-    }
-
-    const token = jwt.sign({ id: docId, role: userData.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-    res.json({
-      token,
-      user: {
-        id: docId,
-        name: userData.name,
-        email: userData.email,
-        phone: userData.phone || '',
-        whatsappNumber: userData.whatsappNumber || userData.phone || '',
-        isEmailVerified: true,
-        role: userData.role,
-        college: sanitizeCollege(userData.college),
-        hostelTower: userData.hostelTower || '',
-        roomNumber: userData.roomNumber || '',
-        shopName: userData.shopName || '',
-        profilePhoto: userData.profilePhoto || ''
-      }
-    });
-  } catch (err) {
-    console.error('❌ Google Auth Error:', err.message);
-    return sendRouteError(res, err, 'Google sign-in failed!');
   }
 });
 
@@ -491,8 +555,8 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
   }
 });
 
-// Sync email verification status
-router.post('/sync-email-verified', authenticate, async (req, res) => {
+// Sync email verification status after Appwrite updateVerification succeeds
+router.post('/sync-email-verified', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
     if (!cleanEmail) {
@@ -503,24 +567,53 @@ router.post('/sync-email-verified', authenticate, async (req, res) => {
     if (matches.length === 0) {
       return res.status(404).json({ message: 'User not found!' });
     }
+
     const targetUser = matches[0];
     const targetId = targetUser._id || targetUser.id;
-    if (targetId !== req.auth.id) {
-      return res.status(403).json({ message: 'You can only verify your own account.' });
-    }
-
     await updateRow(TABLES.users, targetId, { isEmailVerified: true });
     invalidateUsersCache();
+
     res.json({ message: 'Email verification status updated!', isEmailVerified: true });
   } catch (err) {
     return sendRouteError(res, err);
   }
 });
 
-// Login (also syncs password if user reset it via Firebase email reset link)
+// Sync password hash after Appwrite updateRecovery succeeds
+router.post('/sync-password-reset', async (req, res) => {
+  try {
+    const cleanEmail = validateEmail(req.body.email);
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!cleanEmail || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Valid email and password (min 6 chars) required!' });
+    }
+
+    const matches = await findUsersByField('email', cleanEmail);
+    if (matches.length === 0) {
+      return res.status(404).json({ message: 'User not found!' });
+    }
+
+    const targetUser = matches[0];
+    const targetId = targetUser._id || targetUser.id;
+    const updatedHash = await bcrypt.hash(newPassword, 10);
+
+    await updateRow(TABLES.users, targetId, {
+      password: updatedHash.slice(0, 255),
+      isEmailVerified: true
+    });
+    invalidateUsersCache();
+
+    res.json({ message: 'Password synced successfully!' });
+  } catch (err) {
+    return sendRouteError(res, err);
+  }
+});
+
+// Login
 router.post('/login', async (req, res) => {
   try {
-    const { email, password, firebasePasswordVerified } = req.body;
+    const { email, password, appwritePasswordVerified } = req.body;
     const cleanEmail = validateEmail(email);
     if (!cleanEmail) {
       return res.status(400).json({ message: 'Please enter a valid Email Address!' });
@@ -539,9 +632,12 @@ router.post('/login', async (req, res) => {
 
     let isMatch = await bcrypt.compare(password, user.password);
 
-    if (!isMatch && firebasePasswordVerified && String(password || '').length >= 6) {
+    if (!isMatch && appwritePasswordVerified && String(password || '').length >= 6) {
       const updatedHash = await bcrypt.hash(String(password), 10);
-      await updateRow(TABLES.users, docId, { password: updatedHash.slice(0, 255), isEmailVerified: true });
+      await updateRow(TABLES.users, docId, {
+        password: updatedHash.slice(0, 255),
+        isEmailVerified: true
+      });
       invalidateUsersCache();
       isMatch = true;
     }
