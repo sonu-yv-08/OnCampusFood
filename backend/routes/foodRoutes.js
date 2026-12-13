@@ -1,9 +1,14 @@
 const express = require('express');
-const { db } = require('../firebase');
+const {
+  TABLES,
+  listRows,
+  getRow,
+  createRow,
+  updateRow,
+  deleteRow
+} = require('../appwrite');
 
 const router = express.Router();
-const foodCol = db.collection('food_items');
-const usersCol = db.collection('users');
 
 const FOOD_CACHE_TTL_MS = 20000; // 20s cache for GET /api/food
 const SELLER_CACHE_TTL_MS = 60000; // 60s cache for seller phone lookup
@@ -25,7 +30,14 @@ function invalidateFoodCache() {
 function isQuotaError(err) {
   const code = String(err?.code ?? '').toLowerCase();
   const msg = String(err?.message || '').toLowerCase();
-  return code === '8' || code === 'resource-exhausted' || msg.includes('resource_exhausted') || msg.includes('quota exceeded');
+  return (
+    code === '8' ||
+    code === '429' ||
+    code === 'resource-exhausted' ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('rate limit')
+  );
 }
 
 function sanitizeCollege(college) {
@@ -37,6 +49,15 @@ function extractPhoneDigits(val = '') {
   return String(val || '').replace(/\D/g, '').trim();
 }
 
+function sanitizeImageUrl(val = '') {
+  const clean = String(val || '').trim();
+  if (!clean) return 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500';
+  if (clean.startsWith('data:image/') && clean.length > 480) {
+    return 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500';
+  }
+  return clean.slice(0, 500);
+}
+
 async function getAllFoodsCached(allowStaleOnQuota = false) {
   const now = Date.now();
   if (Array.isArray(foodCache.items) && now < foodCache.expiresAt) {
@@ -44,16 +65,19 @@ async function getAllFoodsCached(allowStaleOnQuota = false) {
   }
 
   try {
-    const snapshot = await foodCol.get();
-    const items = snapshot.docs
-      .map(doc => {
-        const d = doc.data();
-        return {
-          _id: doc.id,
-          ...d,
-          college: sanitizeCollege(d.college)
-        };
-      })
+    const rows = await listRows(TABLES.foodItems);
+    const items = rows
+      .map(d => ({
+        ...d,
+        _id: d._id || d.id,
+        price: Number(d.price) || 0,
+        inStock: d.inStock !== false,
+        isTop: Boolean(d.isTop),
+        isCustom: Boolean(d.isCustom),
+        isCustomProduct: Boolean(d.isCustomProduct),
+        college: sanitizeCollege(d.college),
+        createdAt: Number(d.createdAt) || 0
+      }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     foodCache = {
@@ -74,13 +98,13 @@ async function getSellersCached() {
   if (Array.isArray(sellersCache.docs) && now < sellersCache.expiresAt) {
     return sellersCache.docs;
   }
-  const snap = await usersCol.where('role', '==', 'seller').get();
-  const docs = snap.docs.map(doc => doc.data() || {});
+  const rows = await listRows(TABLES.users);
+  const sellerRows = rows.filter(u => String(u?.role || '').toLowerCase() === 'seller');
   sellersCache = {
-    docs,
+    docs: sellerRows,
     expiresAt: now + SELLER_CACHE_TTL_MS
   };
-  return docs;
+  return sellerRows;
 }
 
 async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = '') {
@@ -90,9 +114,8 @@ async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = 
   const cleanSellerId = String(sellerId || '').trim();
   if (cleanSellerId && cleanSellerId !== 'campus_store') {
     try {
-      const doc = await usersCol.doc(cleanSellerId).get();
-      if (doc.exists) {
-        const u = doc.data() || {};
+      const u = await getRow(TABLES.users, cleanSellerId);
+      if (u) {
         const found = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
         if (found) return found;
       }
@@ -114,7 +137,7 @@ async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = 
         }
       }
     } catch {
-      // Ignore fallback query error
+      // Ignore fallback lookup error
     }
   }
 
@@ -135,7 +158,7 @@ router.get('/', async (req, res) => {
   } catch (err) {
     if (isQuotaError(err)) {
       return res.status(503).json({
-        message: '8 RESOURCE_EXHAUSTED: Firestore read quota exceeded. Please retry after quota resets.'
+        message: '8 RESOURCE_EXHAUSTED: Database quota exceeded. Please retry shortly.'
       });
     }
     res.status(500).json({ message: err.message });
@@ -156,31 +179,35 @@ router.post('/add', async (req, res) => {
       ? 'Marketplace'
       : (rawCategory && rawCategory.toLowerCase() !== 'late night' ? rawCategory : 'Marketplace');
 
-    const cleanSellerId = String(req.body.sellerId || 'campus_store').trim();
-    const cleanShopName = String(req.body.shopName || 'Campus Kitchen').trim();
+    const cleanSellerId = String(req.body.sellerId || 'campus_store').trim().slice(0, 100);
+    const cleanShopName = String(req.body.shopName || 'Campus Kitchen').trim().slice(0, 150);
     const sellerPhone = await resolveSellerPhone(
       cleanSellerId,
       cleanShopName,
       req.body.sellerPhone || req.body.sellerWhatsapp || req.body.phone || ''
     );
+    const safePhone = String(sellerPhone || '').slice(0, 30);
 
     const newItem = {
       sellerId: cleanSellerId,
       shopName: cleanShopName,
-      sellerPhone,
-      sellerWhatsapp: sellerPhone,
-      college: sanitizeCollege(req.body.college),
-      name: cleanName,
+      sellerPhone: safePhone,
+      sellerWhatsapp: safePhone,
+      college: sanitizeCollege(req.body.college).slice(0, 150),
+      name: cleanName.slice(0, 255),
       price: numPrice,
-      category: finalCategory,
+      category: finalCategory.slice(0, 100),
       isCustom,
-      image: req.body.image || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500',
+      isCustomProduct: Boolean(req.body.isCustomProduct || isCustom),
+      isTop: Boolean(req.body.isTop),
+      image: sanitizeImageUrl(req.body.image),
       inStock: req.body.inStock !== false,
-      createdAt: Date.now()
+      createdAt: Math.floor(Date.now())
     };
-    const docRef = await foodCol.add(newItem);
+
+    const created = await createRow(TABLES.foodItems, newItem);
     invalidateFoodCache();
-    res.status(201).json({ _id: docRef.id, ...newItem });
+    res.status(201).json({ _id: created._id, ...newItem });
   } catch (err) {
     res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
@@ -188,13 +215,12 @@ router.post('/add', async (req, res) => {
 
 router.put('/toggle/:id', async (req, res) => {
   try {
-    const docRef = foodCol.doc(req.params.id);
-    const doc = await docRef.get();
-    if (!doc.exists) return res.status(404).json({ message: 'Item not found' });
-    const updatedStock = !doc.data().inStock;
-    await docRef.update({ inStock: updatedStock });
+    const existing = await getRow(TABLES.foodItems, req.params.id);
+    if (!existing) return res.status(404).json({ message: 'Item not found' });
+    const updatedStock = existing.inStock === false ? true : false;
+    await updateRow(TABLES.foodItems, req.params.id, { inStock: updatedStock });
     invalidateFoodCache();
-    res.json({ _id: doc.id, inStock: updatedStock });
+    res.json({ _id: existing._id, inStock: updatedStock });
   } catch (err) {
     res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
@@ -205,22 +231,20 @@ router.delete('/marketplace/:id', async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) return res.status(400).json({ message: 'Product ID is required.' });
 
-    const docRef = foodCol.doc(id);
-    const doc = await docRef.get();
-    if (!doc.exists) {
+    const item = await getRow(TABLES.foodItems, id);
+    if (!item) {
       return res.status(404).json({ message: 'Marketplace product not found.' });
     }
 
-    const item = doc.data() || {};
     const isMarketItem =
       String(item.category || '').trim().toLowerCase() === 'marketplace' ||
-      Boolean(item.isCustom);
+      Boolean(item.isCustom || item.isCustomProduct);
 
     if (!isMarketItem) {
       return res.status(400).json({ message: 'Only Marketplace products can be removed via moderation.' });
     }
 
-    await docRef.delete();
+    await deleteRow(TABLES.foodItems, id);
     invalidateFoodCache();
     res.json({
       message: 'Inappropriate Marketplace product deleted.',
@@ -234,7 +258,7 @@ router.delete('/marketplace/:id', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   try {
-    await foodCol.doc(req.params.id).delete();
+    await deleteRow(TABLES.foodItems, req.params.id);
     invalidateFoodCache();
     res.json({ message: 'Item deleted' });
   } catch (err) {

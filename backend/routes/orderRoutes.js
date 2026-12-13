@@ -1,14 +1,63 @@
 const express = require('express');
-const admin = require('firebase-admin');
-const { db } = require('../firebase');
+const {
+  TABLES,
+  listRows,
+  getRow,
+  createRow,
+  updateRow,
+  upsertRow
+} = require('../appwrite');
 
 const router = express.Router();
-const ordersCol = db.collection('orders');
-const usersCol = db.collection('users');
-const adminSellerChatsCol = db.collection('admin_seller_chats');
 
 function extractPhoneDigits(val = '') {
   return String(val || '').replace(/\D/g, '').trim();
+}
+
+function parseJsonArray(val, fallback = []) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+function serializeJsonArray(val, maxLen = 9000) {
+  const arr = Array.isArray(val) ? val : [];
+  let raw = JSON.stringify(arr);
+  if (raw.length <= maxLen) return raw;
+
+  // Trim oldest entries if payload exceeds column size limit
+  const copy = [...arr];
+  while (copy.length > 0 && JSON.stringify(copy).length > maxLen) {
+    copy.shift();
+  }
+  raw = JSON.stringify(copy);
+  return raw.length <= maxLen ? raw : '[]';
+}
+
+function hydrateOrderRow(row = {}) {
+  const id = row._id || row.id || '';
+  const items = parseJsonArray(row.items, []);
+  const sellerIds = parseJsonArray(row.sellerIds, []);
+  const chat = parseJsonArray(row.chat, []);
+  return {
+    ...row,
+    _id: id,
+    id,
+    items,
+    sellerIds,
+    chat,
+    totalAmount: Number(row.totalAmount) || 0,
+    createdAt: Number(row.createdAt) || 0,
+    placedAt: Number(row.placedAt) || Number(row.createdAt) || 0,
+    updatedAt: Number(row.updatedAt) || 0
+  };
 }
 
 async function resolveSellerContactMap(sellerIds = []) {
@@ -17,9 +66,8 @@ async function resolveSellerContactMap(sellerIds = []) {
 
   for (const sid of uniqueIds) {
     try {
-      const userDoc = await usersCol.doc(sid).get();
-      if (userDoc.exists) {
-        const u = userDoc.data() || {};
+      const u = await getRow(TABLES.users, sid);
+      if (u) {
         const phone = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
         if (phone) {
           contactMap.set(sid, {
@@ -35,14 +83,15 @@ async function resolveSellerContactMap(sellerIds = []) {
 
   if (contactMap.size < uniqueIds.length) {
     try {
-      const snap = await usersCol.where('role', '==', 'seller').get();
-      snap.forEach(doc => {
-        const u = doc.data() || {};
+      const allUsers = await listRows(TABLES.users);
+      allUsers.forEach((u) => {
+        if (String(u?.role || '').toLowerCase() !== 'seller') return;
+        const docId = String(u._id || u.id || '').trim();
         const phone = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
         if (!phone) return;
         const entry = { phone, shopName: String(u.shopName || u.name || 'Campus Kitchen').trim() };
-        if (uniqueIds.includes(doc.id) && !contactMap.has(doc.id)) {
-          contactMap.set(doc.id, entry);
+        if (uniqueIds.includes(docId) && !contactMap.has(docId)) {
+          contactMap.set(docId, entry);
         }
         if (u.shopName) {
           const shopKey = String(u.shopName).trim().toLowerCase();
@@ -50,7 +99,7 @@ async function resolveSellerContactMap(sellerIds = []) {
         }
       });
     } catch {
-      // Ignore fallback query errors
+      // Ignore fallback lookup errors
     }
   }
 
@@ -72,7 +121,19 @@ router.post('/generate-upi', async (req, res) => {
 
 router.post('/place', async (req, res) => {
   try {
-    const { customerId, customerName, customerPhone, deliveryAddress, items, totalAmount, paymentMethod, utrNumber } = req.body;
+    const {
+      customerId,
+      customerName,
+      customerPhone,
+      college,
+      deliveryAddress,
+      items,
+      totalAmount,
+      paymentMethod,
+      utrNumber,
+      placedAt
+    } = req.body;
+
     const safeItems = Array.isArray(items) ? items : [];
     const sellerIds = [...new Set(safeItems.map(i => i.sellerId).filter(Boolean))];
     const contactMap = await resolveSellerContactMap(sellerIds);
@@ -95,41 +156,62 @@ router.post('/place', async (req, res) => {
       };
     });
 
-    const orderData = {
-      customerId,
-      customerName,
-      customerPhone,
-      sellerPhone: primarySellerPhone,
-      sellerWhatsapp: primarySellerWhatsapp,
-      deliveryAddress,
-      items: enrichedItems,
-      sellerIds,
-      chat: [],
-      totalAmount: Number(totalAmount),
-      paymentMethod,
+    const nowMs = Math.floor(Date.now());
+    const orderPayload = {
+      customerId: String(customerId || '').trim().slice(0, 120),
+      customerName: String(customerName || '').trim().slice(0, 150),
+      customerPhone: String(customerPhone || '').trim().slice(0, 30),
+      sellerPhone: String(primarySellerPhone || '').slice(0, 30),
+      sellerWhatsapp: String(primarySellerWhatsapp || '').slice(0, 30),
+      college: String(college || '').trim().slice(0, 150),
+      deliveryAddress: String(deliveryAddress || '').trim().slice(0, 300),
+      items: serializeJsonArray(enrichedItems, 7800),
+      sellerIds: serializeJsonArray(sellerIds, 1450),
+      chat: serializeJsonArray([], 1900),
+      totalAmount: Number(totalAmount) || 0,
+      paymentMethod: String(paymentMethod || '').trim().slice(0, 30),
       orderStatus: 'Pending Seller Approval',
-      createdAt: Date.now()
+      placedAt: Number(placedAt) || nowMs,
+      createdAt: nowMs,
+      updatedAt: nowMs
     };
 
     if (paymentMethod === 'UPI_QR') {
       const cleanUtr = String(utrNumber || '').trim();
-      if (!/^\d{12}$/.test(cleanUtr)) return res.status(400).json({ message: 'Invalid UTR! Enter exact 12-digit numeric UPI Ref ID.' });
-      if (/^(\d)\1{11}$/.test(cleanUtr) || cleanUtr === '123456789012') return res.status(400).json({ message: 'Fake UTR pattern blocked!' });
+      if (!/^\d{12}$/.test(cleanUtr)) {
+        return res.status(400).json({ message: 'Invalid UTR! Enter exact 12-digit numeric UPI Ref ID.' });
+      }
+      if (/^(\d)\1{11}$/.test(cleanUtr) || cleanUtr === '123456789012') {
+        return res.status(400).json({ message: 'Fake UTR pattern blocked!' });
+      }
 
-      const duplicateCheck = await ordersCol.where('utrNumber', '==', cleanUtr).get();
-      if (!duplicateCheck.empty) return res.status(400).json({ message: 'Duplicate UTR! This transaction ID has already been used.' });
+      const existingOrders = await listRows(TABLES.orders);
+      const duplicateCheck = existingOrders.some(o => String(o?.utrNumber || '').trim() === cleanUtr);
+      if (duplicateCheck) {
+        return res.status(400).json({ message: 'Duplicate UTR! This transaction ID has already been used.' });
+      }
 
-      orderData.utrNumber = cleanUtr;
-      orderData.paymentStatus = 'Verification Pending';
+      orderPayload.utrNumber = cleanUtr.slice(0, 30);
+      orderPayload.paymentStatus = 'Verification Pending';
     } else if (paymentMethod === 'COD') {
-      orderData.utrNumber = null;
-      orderData.paymentStatus = 'COD Pending';
+      orderPayload.utrNumber = '';
+      orderPayload.paymentStatus = 'COD Pending';
     } else {
       return res.status(400).json({ message: 'Invalid payment method.' });
     }
 
-    const docRef = await ordersCol.add(orderData);
-    res.status(201).json({ message: 'Request sent! Waiting for Seller approval.', order: { _id: docRef.id, ...orderData } });
+    const created = await createRow(TABLES.orders, orderPayload);
+    const hydratedOrder = {
+      ...hydrateOrderRow(created),
+      items: enrichedItems,
+      sellerIds,
+      chat: []
+    };
+
+    res.status(201).json({
+      message: 'Request sent! Waiting for Seller approval.',
+      order: hydratedOrder
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -138,13 +220,16 @@ router.post('/place', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const { role, userId } = req.query;
-    const snapshot = await ordersCol.get();
-    let orders = snapshot.docs
-      .map(doc => ({ _id: doc.id, ...doc.data() }))
+    const rows = await listRows(TABLES.orders);
+    let orders = rows
+      .map(hydrateOrderRow)
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    if (role === 'customer') orders = orders.filter(o => o.customerId === userId);
-    else if (role === 'seller') orders = orders.filter(o => o.sellerIds && o.sellerIds.includes(userId));
+    if (role === 'customer') {
+      orders = orders.filter(o => String(o.customerId || '') === String(userId || ''));
+    } else if (role === 'seller') {
+      orders = orders.filter(o => Array.isArray(o.sellerIds) && o.sellerIds.includes(String(userId || '')));
+    }
 
     const allSellerIds = orders.flatMap(o => Array.isArray(o.sellerIds) ? o.sellerIds : []);
     const contactMap = await resolveSellerContactMap(allSellerIds);
@@ -179,38 +264,30 @@ async function appendOrderChatMessage(req, res) {
     if (!orderId) return res.status(400).json({ message: 'Order ID is required.' });
     if (!text) return res.status(400).json({ message: 'Message text is required.' });
 
-    const docRef = ordersCol.doc(orderId);
-    const doc = await docRef.get();
-    if (!doc.exists) return res.status(404).json({ message: 'Order not found.' });
+    const existingRow = await getRow(TABLES.orders, orderId);
+    if (!existingRow) return res.status(404).json({ message: 'Order not found.' });
 
     const msgItem = {
       sender,
       text,
-      time: Date.now()
+      time: Math.floor(Date.now())
     };
 
-    const arrayUnion = admin?.firestore?.FieldValue?.arrayUnion;
-    if (typeof arrayUnion === 'function') {
-      await docRef.update({
-        chat: arrayUnion(msgItem),
-        updatedAt: Date.now()
-      });
-    } else {
-      const currentData = doc.data() || {};
-      const existingChat = Array.isArray(currentData.chat) ? currentData.chat : [];
-      existingChat.push(msgItem);
-      await docRef.update({
-        chat: existingChat,
-        updatedAt: Date.now()
-      });
-    }
+    const existingChat = parseJsonArray(existingRow.chat, []);
+    existingChat.push(msgItem);
+    const serializedChat = serializeJsonArray(existingChat, 1900);
+    const updatedAt = Math.floor(Date.now());
 
-    const updatedDoc = await docRef.get();
-    const updatedData = updatedDoc.data() || {};
+    await updateRow(TABLES.orders, existingRow._id || existingRow.id, {
+      chat: serializedChat,
+      updatedAt
+    });
+
+    const parsedUpdatedChat = parseJsonArray(serializedChat, [msgItem]);
     res.status(201).json({
       message: 'Message sent',
       msg: msgItem,
-      chat: Array.isArray(updatedData.chat) ? updatedData.chat : [msgItem]
+      chat: parsedUpdatedChat
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -225,10 +302,13 @@ router.get('/admin-seller-chat/:sellerId', async (req, res) => {
     const sellerId = String(req.params.sellerId || '').trim();
     if (!sellerId) return res.status(400).json({ message: 'Seller ID is required.' });
 
-    const doc = await adminSellerChatsCol.doc(sellerId).get();
-    const messages = doc.exists && Array.isArray(doc.data()?.messages)
-      ? doc.data().messages
-      : [];
+    let chatRow = await getRow(TABLES.adminSellerChats, sellerId);
+    if (!chatRow) {
+      const allChats = await listRows(TABLES.adminSellerChats);
+      chatRow = allChats.find(r => String(r?.sellerId || '').trim() === sellerId) || null;
+    }
+
+    const messages = chatRow ? parseJsonArray(chatRow.messages, []) : [];
     res.json({ sellerId, messages });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -245,37 +325,35 @@ router.post('/admin-seller-chat/:sellerId', async (req, res) => {
     if (!sellerId) return res.status(400).json({ message: 'Seller ID is required.' });
     if (!text) return res.status(400).json({ message: 'Message text is required.' });
 
+    let existingRow = await getRow(TABLES.adminSellerChats, sellerId);
+    let targetDocId = sellerId;
+    if (!existingRow) {
+      const allChats = await listRows(TABLES.adminSellerChats);
+      existingRow = allChats.find(r => String(r?.sellerId || '').trim() === sellerId) || null;
+      if (existingRow) {
+        targetDocId = existingRow._id || existingRow.id || sellerId;
+      }
+    }
+
     const msgItem = {
       sender,
       role,
       text,
-      time: Date.now()
+      time: Math.floor(Date.now())
     };
 
-    const docRef = adminSellerChatsCol.doc(sellerId);
-    const arrayUnion = admin?.firestore?.FieldValue?.arrayUnion;
-    if (typeof arrayUnion === 'function') {
-      await docRef.set({
-        sellerId,
-        updatedAt: Date.now(),
-        messages: arrayUnion(msgItem)
-      }, { merge: true });
-    } else {
-      const snap = await docRef.get();
-      const existing = snap.exists && Array.isArray(snap.data()?.messages) ? snap.data().messages : [];
-      existing.push(msgItem);
-      await docRef.set({
-        sellerId,
-        updatedAt: Date.now(),
-        messages: existing
-      }, { merge: true });
-    }
+    const existingMsgs = existingRow ? parseJsonArray(existingRow.messages, []) : [];
+    existingMsgs.push(msgItem);
+    const serializedMessages = serializeJsonArray(existingMsgs, 7800);
+    const updatedAt = Math.floor(Date.now());
 
-    const updatedSnap = await docRef.get();
-    const messages = updatedSnap.exists && Array.isArray(updatedSnap.data()?.messages)
-      ? updatedSnap.data().messages
-      : [msgItem];
+    await upsertRow(TABLES.adminSellerChats, targetDocId, {
+      sellerId: sellerId.slice(0, 120),
+      messages: serializedMessages,
+      updatedAt
+    });
 
+    const messages = parseJsonArray(serializedMessages, [msgItem]);
     res.status(201).json({ message: 'Sent', msg: msgItem, messages });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -285,20 +363,29 @@ router.post('/admin-seller-chat/:sellerId', async (req, res) => {
 router.put('/status/:id', async (req, res) => {
   try {
     const { orderStatus, paymentStatus } = req.body;
-    const docRef = ordersCol.doc(req.params.id);
-    const doc = await docRef.get();
-    if (!doc.exists) return res.status(404).json({ message: 'Order not found' });
+    const currentRow = await getRow(TABLES.orders, req.params.id);
+    if (!currentRow) return res.status(404).json({ message: 'Order not found' });
 
-    const current = doc.data();
-    const updates = {};
-    if (orderStatus) updates.orderStatus = orderStatus;
-    if (paymentStatus) updates.paymentStatus = paymentStatus;
-    if (paymentStatus === 'Verified & Paid' && current.orderStatus === 'Pending Seller Approval') updates.orderStatus = 'Order Confirmed';
-    if (paymentStatus === 'Rejected (Invalid UTR)') updates.orderStatus = 'Rejected by Seller';
-    if (orderStatus === 'Delivered' && current.paymentMethod === 'COD') updates.paymentStatus = 'COD Collected';
+    const current = hydrateOrderRow(currentRow);
+    const updates = {
+      updatedAt: Math.floor(Date.now())
+    };
 
-    await docRef.update(updates);
-    res.json({ _id: doc.id, ...current, ...updates });
+    if (orderStatus) updates.orderStatus = String(orderStatus).slice(0, 80);
+    if (paymentStatus) updates.paymentStatus = String(paymentStatus).slice(0, 60);
+    if (paymentStatus === 'Verified & Paid' && current.orderStatus === 'Pending Seller Approval') {
+      updates.orderStatus = 'Order Confirmed';
+    }
+    if (paymentStatus === 'Rejected (Invalid UTR)') {
+      updates.orderStatus = 'Rejected by Seller';
+    }
+    if (orderStatus === 'Delivered' && current.paymentMethod === 'COD') {
+      updates.paymentStatus = 'COD Collected';
+    }
+
+    const docId = current._id || current.id;
+    await updateRow(TABLES.orders, docId, updates);
+    res.json({ ...current, ...updates, _id: docId });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

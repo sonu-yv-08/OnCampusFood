@@ -36,15 +36,15 @@ let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLE
   selectEl.value = current && list.includes(current) ? current : '';
 };
 
-let sendFirebaseEmailLink = async () => {
-  throw new Error('Firebase auth helper not loaded.');
+let sendAppwriteEmailLink = async () => {
+  throw new Error('Appwrite auth helper not loaded.');
 };
-let checkFirebaseEmailVerified = async () => ({ emailVerified: false });
-let sendFirebasePasswordResetLink = async () => {
-  throw new Error('Firebase password reset helper not loaded.');
+let checkAppwriteEmailVerified = async () => ({ emailVerified: false });
+let sendAppwritePasswordResetLink = async () => {
+  throw new Error('Appwrite password reset helper not loaded.');
 };
-let verifyFirebasePasswordLogin = async () => ({ verified: false, emailVerified: false });
-let signInWithGooglePopup = async () => {
+let verifyAppwritePasswordLogin = async () => ({ verified: false, emailVerified: false });
+let signInWithGoogleOAuth = async () => {
   throw new Error('Google sign-in helper not loaded.');
 };
 
@@ -60,11 +60,20 @@ try {
 
 try {
   const authMod = await import('./phoneAuth.js');
-  if (typeof authMod.sendFirebaseEmailLink === 'function') sendFirebaseEmailLink = authMod.sendFirebaseEmailLink;
-  if (typeof authMod.checkFirebaseEmailVerified === 'function') checkFirebaseEmailVerified = authMod.checkFirebaseEmailVerified;
-  if (typeof authMod.sendFirebasePasswordResetLink === 'function') sendFirebasePasswordResetLink = authMod.sendFirebasePasswordResetLink;
-  if (typeof authMod.verifyFirebasePasswordLogin === 'function') verifyFirebasePasswordLogin = authMod.verifyFirebasePasswordLogin;
-  if (typeof authMod.signInWithGooglePopup === 'function') signInWithGooglePopup = authMod.signInWithGooglePopup;
+  if (typeof authMod.sendAppwriteEmailLink === 'function') sendAppwriteEmailLink = authMod.sendAppwriteEmailLink;
+  else if (typeof authMod.sendFirebaseEmailLink === 'function') sendAppwriteEmailLink = authMod.sendFirebaseEmailLink;
+
+  if (typeof authMod.checkAppwriteEmailVerified === 'function') checkAppwriteEmailVerified = authMod.checkAppwriteEmailVerified;
+  else if (typeof authMod.checkFirebaseEmailVerified === 'function') checkAppwriteEmailVerified = authMod.checkFirebaseEmailVerified;
+
+  if (typeof authMod.sendAppwritePasswordResetLink === 'function') sendAppwritePasswordResetLink = authMod.sendAppwritePasswordResetLink;
+  else if (typeof authMod.sendFirebasePasswordResetLink === 'function') sendAppwritePasswordResetLink = authMod.sendFirebasePasswordResetLink;
+
+  if (typeof authMod.verifyAppwritePasswordLogin === 'function') verifyAppwritePasswordLogin = authMod.verifyAppwritePasswordLogin;
+  else if (typeof authMod.verifyFirebasePasswordLogin === 'function') verifyAppwritePasswordLogin = authMod.verifyFirebasePasswordLogin;
+
+  if (typeof authMod.signInWithGoogleOAuth === 'function') signInWithGoogleOAuth = authMod.signInWithGoogleOAuth;
+  else if (typeof authMod.signInWithGooglePopup === 'function') signInWithGoogleOAuth = authMod.signInWithGooglePopup;
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
 }
@@ -81,7 +90,7 @@ const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
 const MAX_OLD_ORDERS = 10;
-const ORDERS_POLL_MS = 20000; // 20s polling to keep Firestore reads low
+const ORDERS_POLL_MS = 20000;
 
 const ORDER_TRACK_STEPS = [
   { key: 'confirmed', label: 'Order Confirmed' },
@@ -130,14 +139,13 @@ const IMG_POOL = {
 
 function isQuotaLimitResponse(status, msg = '') {
   const m = String(msg || '').toLowerCase();
-  return status === 503 || status === 429 || m.includes('resource_exhausted') || m.includes('quota exceeded');
+  return status === 503 || status === 429 || m.includes('resource_exhausted') || m.includes('quota exceeded') || m.includes('rate limit');
 }
 
 function showQuotaOrAuthNotice(message, isQuota = false) {
   const cleanMsg = String(message || '').trim();
   if (!cleanMsg) return;
 
-  // 1) Update inline notice inside auth modal if open
   const authModal = document.getElementById('auth-modal');
   if (authModal && !authModal.classList.contains('hidden')) {
     let modalNotice = document.getElementById('auth-inline-notice');
@@ -164,7 +172,6 @@ function showQuotaOrAuthNotice(message, isQuota = false) {
     modalNotice.innerText = cleanMsg;
   }
 
-  // 2) Non-blocking top/bottom banner (no blocking alert() popup)
   let banner = document.getElementById('ocf-nonblocking-notice');
   if (!banner) {
     banner = document.createElement('div');
@@ -1795,15 +1802,16 @@ async function handleGoogleSignIn() {
   }
 
   try {
-    const googleUser = await signInWithGooglePopup();
-    if (!googleUser.email) {
-      throw new Error('Google account email is not available.');
+    const googleUser = await signInWithGoogleOAuth();
+    if (!googleUser || !googleUser.email) {
+      return;
     }
 
     const isReg = authMode === 'register';
     const payload = {
       name: isReg ? (document.getElementById('auth-name')?.value.trim() || googleUser.name) : googleUser.name,
       email: googleUser.email,
+      appwriteUserId: googleUser.uid,
       firebaseUid: googleUser.uid,
       role: isReg ? (document.getElementById('auth-role')?.value || 'customer') : 'customer',
       college: activeCollege,
@@ -1864,7 +1872,7 @@ async function sendEmailVerificationLink() {
   btn.innerText = 'Sending...';
 
   try {
-    const res = await sendFirebaseEmailLink(email, password);
+    const res = await sendAppwriteEmailLink(email, password);
     if (res.emailVerified) {
       setSignupVerifiedConfirmed(res.uid, email);
       btn.innerText = 'Verified ✓';
@@ -1900,7 +1908,7 @@ async function verifyEmailClickStatus(silent = false) {
   }
 
   try {
-    const status = await checkFirebaseEmailVerified(email, password);
+    const status = await checkAppwriteEmailVerified(email, password);
     if (status.emailVerified) {
       setSignupVerifiedConfirmed(status.uid, email);
       return true;
@@ -1933,7 +1941,7 @@ async function handleAuth(e) {
     submitBtn.innerText = 'Sending Reset Link...';
 
     try {
-      await sendFirebasePasswordResetLink(email);
+      await sendAppwritePasswordResetLink(email);
       showQuotaOrAuthNotice(`Password reset link sent to ${email}! Check your inbox/spam.`, false);
       openAuthModal('login');
       return;
@@ -1953,13 +1961,13 @@ async function handleAuth(e) {
     }
 
     try {
-      let fbLoginCheck = { verified: false, emailVerified: false };
+      let awLoginCheck = { verified: false, emailVerified: false };
       try {
-        fbLoginCheck = await verifyFirebasePasswordLogin(email, password);
-      } catch (fbErr) {
-        if (isQuotaLimitResponse(0, fbErr?.message || '')) {
+        awLoginCheck = await verifyAppwritePasswordLogin(email, password);
+      } catch (awErr) {
+        if (isQuotaLimitResponse(0, awErr?.message || '')) {
           return showQuotaOrAuthNotice(
-            '8 RESOURCE_EXHAUSTED: Firebase quota/rate limit reached. Please wait a bit and try again.',
+            'Appwrite rate limit reached. Please wait a bit and try again.',
             true
           );
         }
@@ -1971,7 +1979,7 @@ async function handleAuth(e) {
         body: JSON.stringify({
           email,
           password,
-          firebasePasswordVerified: Boolean(fbLoginCheck.verified)
+          appwritePasswordVerified: Boolean(awLoginCheck.verified)
         })
       });
       const { ok, status, data } = await parseJsonSafe(res);
@@ -1980,9 +1988,9 @@ async function handleAuth(e) {
         return showQuotaOrAuthNotice(msg, isQuotaLimitResponse(status, msg));
       }
 
-      const statusCheck = fbLoginCheck.verified
-        ? fbLoginCheck
-        : await checkFirebaseEmailVerified(email, password).catch(() => ({ emailVerified: false }));
+      const statusCheck = awLoginCheck.verified
+        ? awLoginCheck
+        : await checkAppwriteEmailVerified(email, password).catch(() => ({ emailVerified: false }));
 
       if (statusCheck.emailVerified && !data.user.isEmailVerified) {
         data.user.isEmailVerified = true;
@@ -2048,6 +2056,7 @@ async function handleAuth(e) {
       email,
       password,
       phone,
+      appwriteUserId: verifiedSignupUid || '',
       firebaseUid: verifiedSignupUid || '',
       isEmailVerified: true,
       role,
@@ -2139,7 +2148,7 @@ async function fetchFood() {
     } else if (isQuotaLimitResponse(status, data?.message)) {
       quotaHit = true;
       showQuotaOrAuthNotice(
-        '8 RESOURCE_EXHAUSTED: Firestore quota exceeded. Showing available catalog.',
+        'Database rate limit exceeded. Showing available catalog.',
         true
       );
     }
@@ -2147,7 +2156,6 @@ async function fetchFood() {
     console.error('Backend food fetch:', err);
   }
 
-  // If quota was hit and we already have live seller items in allFood, keep them
   if (quotaHit && allFood.length > 0 && sellerItems.length === 0) {
     sellerItems = allFood.filter(item => item.isSellerAdded);
   }

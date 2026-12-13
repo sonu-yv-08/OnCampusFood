@@ -1,13 +1,4 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
-import {
-  getAuth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  GoogleAuthProvider,
-  signInWithPopup
-} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+import { Client, Account, ID, OAuthProvider } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
 const isLocalHost =
   window.location.hostname === 'localhost' ||
@@ -15,26 +6,58 @@ const isLocalHost =
 
 const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
 
-let authInstance = null;
+let accountInstance = null;
+let cachedConfig = null;
 
-async function getFirebaseAuth() {
-  if (authInstance) return authInstance;
+async function getAppwriteAccount() {
+  if (accountInstance) return accountInstance;
 
-  const res = await fetch(`${API_URL}/auth/firebase-config`);
+  const res = await fetch(`${API_URL}/auth/appwrite-config`);
   if (!res.ok) {
-    throw new Error('Could not load Firebase config from server.');
+    throw new Error('Could not load Appwrite config from server.');
   }
-  const firebaseConfig = await res.json();
-  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
-    throw new Error('Firebase environment variables are missing on server.');
+  const cfg = await res.json();
+  if (!cfg.endpoint || !cfg.projectId) {
+    throw new Error('Appwrite environment variables are missing on server.');
   }
 
-  const app = initializeApp(firebaseConfig);
-  authInstance = getAuth(app);
-  return authInstance;
+  cachedConfig = cfg;
+  const client = new Client()
+    .setEndpoint(cfg.endpoint)
+    .setProject(cfg.projectId);
+
+  accountInstance = new Account(client);
+  return accountInstance;
 }
 
-export async function sendFirebaseEmailLink(email, password) {
+async function ensureAppwriteSession(account, email, password) {
+  try {
+    return await account.get();
+  } catch {
+    if (!email || !password || password.length < 6) return null;
+    try {
+      await account.createEmailPasswordSession(email, password);
+      return await account.get();
+    } catch (loginErr) {
+      if (loginErr?.code === 401) {
+        try {
+          await account.create(ID.unique(), email, password);
+          await account.createEmailPasswordSession(email, password);
+          return await account.get();
+        } catch (signupErr) {
+          if (signupErr?.code === 409) {
+            await account.createEmailPasswordSession(email, password);
+            return await account.get();
+          }
+          throw signupErr;
+        }
+      }
+      throw loginErr;
+    }
+  }
+}
+
+export async function sendAppwriteEmailLink(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
 
@@ -45,69 +68,79 @@ export async function sendFirebaseEmailLink(email, password) {
     throw new Error('Password must be at least 6 characters to send verification link!');
   }
 
-  const auth = await getFirebaseAuth();
-  let userCredential;
-  try {
-    userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
-  } catch (err) {
-    if (err.code === 'auth/email-already-in-use') {
-      userCredential = await signInWithEmailAndPassword(auth, cleanEmail, pass);
-    } else {
-      throw err;
-    }
-  }
+  const account = await getAppwriteAccount();
+  const sessionUser = await ensureAppwriteSession(account, cleanEmail, pass);
+  const redirectUrl = `${window.location.origin}/?verifyEmail=1`;
 
-  await sendEmailVerification(userCredential.user);
+  await account.createVerification(redirectUrl);
+
   return {
-    uid: userCredential.user.uid,
-    emailVerified: Boolean(userCredential.user.emailVerified)
+    uid: sessionUser?.$id || '',
+    emailVerified: Boolean(sessionUser?.emailVerification)
   };
 }
 
-export async function checkFirebaseEmailVerified(email, password) {
+export async function checkAppwriteEmailVerified(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
-  const auth = await getFirebaseAuth();
+  const account = await getAppwriteAccount();
 
-  if (auth.currentUser && auth.currentUser.email?.toLowerCase() === cleanEmail) {
-    await auth.currentUser.reload();
-    return {
-      uid: auth.currentUser.uid,
-      emailVerified: Boolean(auth.currentUser.emailVerified)
-    };
-  }
-
-  if (pass.length >= 6) {
+  const params = new URLSearchParams(window.location.search);
+  const userIdFromUrl = params.get('userId');
+  const secretFromUrl = params.get('secret');
+  if (userIdFromUrl && secretFromUrl) {
     try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
-      await cred.user.reload();
-      return {
-        uid: cred.user.uid,
-        emailVerified: Boolean(cred.user.emailVerified)
-      };
+      await account.updateVerification(userIdFromUrl, secretFromUrl);
     } catch {
-      // Ignore if not yet created in Firebase Auth
+      // Ignore if already verified
     }
   }
 
-  return {
-    uid: auth.currentUser?.uid || '',
-    emailVerified: Boolean(auth.currentUser?.emailVerified)
-  };
+  try {
+    if (pass.length >= 6) {
+      await account.createEmailPasswordSession(cleanEmail, pass).catch(() => {});
+    }
+    const me = await account.get();
+    return {
+      uid: me?.$id || '',
+      emailVerified: Boolean(me?.emailVerification)
+    };
+  } catch {
+    return {
+      uid: '',
+      emailVerified: false
+    };
+  }
 }
 
-export async function sendFirebasePasswordResetLink(email) {
+export async function sendAppwritePasswordResetLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Please enter your registered Email Address first!');
   }
 
-  const auth = await getFirebaseAuth();
-  await sendPasswordResetEmail(auth, cleanEmail);
+  const account = await getAppwriteAccount();
+  const recoveryUrl = `${window.location.origin}/?resetPassword=1&email=${encodeURIComponent(cleanEmail)}`;
+  await account.createRecovery(cleanEmail, recoveryUrl);
   return true;
 }
 
-export async function verifyFirebasePasswordLogin(email, password) {
+export async function completeAppwritePasswordRecovery(newPassword) {
+  const params = new URLSearchParams(window.location.search);
+  const userId = params.get('userId');
+  const secret = params.get('secret');
+  const email = params.get('email') || '';
+
+  if (!userId || !secret) {
+    return { recovered: false, email: '' };
+  }
+
+  const account = await getAppwriteAccount();
+  await account.updateRecovery(userId, secret, newPassword, newPassword);
+  return { recovered: true, email };
+}
+
+export async function verifyAppwritePasswordLogin(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const pass = String(password || '');
   if (!cleanEmail || pass.length < 6) {
@@ -115,41 +148,46 @@ export async function verifyFirebasePasswordLogin(email, password) {
   }
 
   try {
-    const auth = await getFirebaseAuth();
-    const cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
-    await cred.user.reload();
+    const account = await getAppwriteAccount();
+    await account.createEmailPasswordSession(cleanEmail, pass);
+    const me = await account.get();
     return {
       verified: true,
-      uid: cred.user.uid,
-      emailVerified: Boolean(cred.user.emailVerified)
+      uid: me?.$id || '',
+      emailVerified: Boolean(me?.emailVerification)
     };
   } catch {
     return { verified: false, uid: '', emailVerified: false };
   }
 }
 
-export async function signInWithGooglePopup() {
-  const auth = await getFirebaseAuth();
-  const provider = new GoogleAuthProvider();
-  provider.addScope('email');
-  provider.addScope('profile');
-  provider.setCustomParameters({ prompt: 'select_account' });
+export async function signInWithGoogleOAuth() {
+  const account = await getAppwriteAccount();
+  const successUrl = `${window.location.origin}/?oauth=google`;
+  const failureUrl = `${window.location.origin}/?oauth=failed`;
 
-  const result = await signInWithPopup(auth, provider);
-  const user = result.user;
-  const providerEmail = Array.isArray(user.providerData)
-    ? user.providerData.find(p => p && p.email)?.email
-    : '';
-  const resolvedEmail = (user.email || providerEmail || '').trim().toLowerCase();
+  account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
 
+  const me = await account.get();
+  const resolvedEmail = String(me?.email || '').trim().toLowerCase();
   if (!resolvedEmail) {
-    throw new Error('Google account did not share an email address. Check Firebase Google Sign-In settings.');
+    return null;
   }
 
   return {
-    uid: user.uid,
-    name: user.displayName || resolvedEmail.split('@')[0],
+    uid: me.$id,
+    name: me.name || resolvedEmail.split('@')[0],
     email: resolvedEmail,
     emailVerified: true
   };
+}
+
+// Backward-compatible aliases so existing imports in app.js continue working seamlessly
+export const sendFirebaseEmailLink = sendAppwriteEmailLink;
+export const checkFirebaseEmailVerified = checkAppwriteEmailVerified;
+export const sendFirebasePasswordResetLink = sendAppwritePasswordResetLink;
+export const verifyFirebasePasswordLogin = verifyAppwritePasswordLogin;
+export const signInWithGooglePopup = signInWithGoogleOAuth;
+export function getAppwriteMeta() {
+  return cachedConfig;
 }
