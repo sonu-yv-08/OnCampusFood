@@ -112,6 +112,7 @@ router.post('/register', async (req, res) => {
       email: cleanEmail,
       password: hashedPassword,
       phone: phoneInfo.cleanPhone,
+      whatsappNumber: phoneInfo.cleanPhone,
       firebaseUid: firebaseUid || '',
       authProvider: 'email',
       isEmailVerified: true,
@@ -120,6 +121,7 @@ router.post('/register', async (req, res) => {
       hostelTower: hostelTower || '',
       roomNumber: roomNumber || '',
       shopName: userRole === 'seller' ? (shopName || '') : '',
+      profilePhoto: '',
       isApproved: userRole === 'seller' ? false : true,
       sellerRequestPending: userRole === 'seller' ? true : false,
       createdAt: Date.now()
@@ -164,6 +166,7 @@ router.post('/google', async (req, res) => {
       if (!existing.authProvider) updates.authProvider = 'google';
       if (name && !existing.name) updates.name = String(name).trim();
       if (!existing.college && college) updates.college = sanitizeCollege(college);
+      if (!existing.whatsappNumber && existing.phone) updates.whatsappNumber = existing.phone;
 
       await doc.ref.update(updates);
       userData = { ...existing, ...updates };
@@ -182,6 +185,7 @@ router.post('/google', async (req, res) => {
         email: cleanEmail,
         password: hashedPassword,
         phone: cleanPhone,
+        whatsappNumber: cleanPhone,
         firebaseUid: firebaseUid || '',
         authProvider: 'google',
         isEmailVerified: true,
@@ -190,6 +194,7 @@ router.post('/google', async (req, res) => {
         hostelTower: hostelTower || '',
         roomNumber: roomNumber || '',
         shopName: userRole === 'seller' ? (shopName || '') : '',
+        profilePhoto: '',
         isApproved: userRole === 'seller' ? false : true,
         sellerRequestPending: userRole === 'seller' ? true : false,
         createdAt: Date.now()
@@ -214,12 +219,14 @@ router.post('/google', async (req, res) => {
         name: userData.name,
         email: userData.email,
         phone: userData.phone || '',
+        whatsappNumber: userData.whatsappNumber || userData.phone || '',
         isEmailVerified: true,
         role: userData.role,
         college: sanitizeCollege(userData.college),
         hostelTower: userData.hostelTower || '',
         roomNumber: userData.roomNumber || '',
-        shopName: userData.shopName || ''
+        shopName: userData.shopName || '',
+        profilePhoto: userData.profilePhoto || ''
       }
     });
   } catch (err) {
@@ -252,8 +259,10 @@ router.put('/profile/:id', async (req, res) => {
           return res.status(400).json({ message: 'Enter a valid 10-digit Indian mobile number!' });
         }
         updates.phone = phoneInfo.cleanPhone;
+        updates.whatsappNumber = phoneInfo.cleanPhone;
       } else {
         updates.phone = '';
+        updates.whatsappNumber = '';
       }
     }
 
@@ -273,6 +282,14 @@ router.put('/profile/:id', async (req, res) => {
       updates.shopName = req.body.shopName.trim();
     }
 
+    if (typeof req.body.profilePhoto === 'string') {
+      updates.profilePhoto = req.body.profilePhoto;
+    }
+
+    if (typeof req.body.hasHumanFace === 'boolean') {
+      updates.hasHumanFace = req.body.hasHumanFace;
+    }
+
     await docRef.update(updates);
     const merged = { ...existing, ...updates };
     delete merged.password;
@@ -284,12 +301,15 @@ router.put('/profile/:id', async (req, res) => {
         name: merged.name,
         email: merged.email,
         phone: merged.phone || '',
+        whatsappNumber: merged.whatsappNumber || merged.phone || '',
         isEmailVerified: Boolean(merged.isEmailVerified),
         role: merged.role || 'customer',
         college: sanitizeCollege(merged.college),
         hostelTower: merged.hostelTower || '',
         roomNumber: merged.roomNumber || '',
-        shopName: merged.shopName || ''
+        shopName: merged.shopName || '',
+        profilePhoto: merged.profilePhoto || '',
+        hasHumanFace: Boolean(merged.hasHumanFace)
       }
     });
   } catch (err) {
@@ -322,11 +342,15 @@ router.post('/request-seller/:id', async (req, res) => {
       role: 'seller',
       shopName,
       phone: phoneInfo.cleanPhone,
+      whatsappNumber: phoneInfo.cleanPhone,
       isApproved: false,
       sellerRequestPending: true
     };
     if (typeof req.body.college === 'string') {
       updatePayload.college = sanitizeCollege(req.body.college);
+    }
+    if (typeof req.body.verificationPhoto === 'string') {
+      updatePayload.verificationPhoto = req.body.verificationPhoto;
     }
 
     await docRef.update(updatePayload);
@@ -397,12 +421,15 @@ router.post('/login', async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
+        whatsappNumber: user.whatsappNumber || user.phone || '',
         isEmailVerified: Boolean(user.isEmailVerified),
         role: user.role,
         college: sanitizeCollege(user.college),
         hostelTower: user.hostelTower,
         roomNumber: user.roomNumber,
-        shopName: user.shopName
+        shopName: user.shopName,
+        profilePhoto: user.profilePhoto || '',
+        hasHumanFace: Boolean(user.hasHumanFace)
       }
     });
   } catch (err) {

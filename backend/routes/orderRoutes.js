@@ -1,8 +1,60 @@
 const express = require('express');
+const admin = require('firebase-admin');
 const { db } = require('../firebase');
 
 const router = express.Router();
 const ordersCol = db.collection('orders');
+const usersCol = db.collection('users');
+
+function extractPhoneDigits(val = '') {
+  return String(val || '').replace(/\D/g, '').trim();
+}
+
+async function resolveSellerContactMap(sellerIds = []) {
+  const uniqueIds = [...new Set((Array.isArray(sellerIds) ? sellerIds : []).map(id => String(id || '').trim()).filter(Boolean))];
+  const contactMap = new Map();
+
+  for (const sid of uniqueIds) {
+    try {
+      const userDoc = await usersCol.doc(sid).get();
+      if (userDoc.exists) {
+        const u = userDoc.data() || {};
+        const phone = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
+        if (phone) {
+          contactMap.set(sid, {
+            phone,
+            shopName: String(u.shopName || u.name || 'Campus Kitchen').trim()
+          });
+        }
+      }
+    } catch {
+      // Ignore individual user lookup errors
+    }
+  }
+
+  if (contactMap.size < uniqueIds.length) {
+    try {
+      const snap = await usersCol.where('role', '==', 'seller').get();
+      snap.forEach(doc => {
+        const u = doc.data() || {};
+        const phone = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
+        if (!phone) return;
+        const entry = { phone, shopName: String(u.shopName || u.name || 'Campus Kitchen').trim() };
+        if (uniqueIds.includes(doc.id) && !contactMap.has(doc.id)) {
+          contactMap.set(doc.id, entry);
+        }
+        if (u.shopName) {
+          const shopKey = String(u.shopName).trim().toLowerCase();
+          if (!contactMap.has(shopKey)) contactMap.set(shopKey, entry);
+        }
+      });
+    } catch {
+      // Ignore fallback query errors
+    }
+  }
+
+  return contactMap;
+}
 
 router.post('/generate-upi', async (req, res) => {
   try {
@@ -20,11 +72,42 @@ router.post('/generate-upi', async (req, res) => {
 router.post('/place', async (req, res) => {
   try {
     const { customerId, customerName, customerPhone, deliveryAddress, items, totalAmount, paymentMethod, utrNumber } = req.body;
-    const sellerIds = [...new Set(items.map(i => i.sellerId))];
+    const safeItems = Array.isArray(items) ? items : [];
+    const sellerIds = [...new Set(safeItems.map(i => i.sellerId).filter(Boolean))];
+    const contactMap = await resolveSellerContactMap(sellerIds);
+
+    let primarySellerPhone = '';
+    let primarySellerWhatsapp = '';
+    const enrichedItems = safeItems.map(item => {
+      const sid = String(item?.sellerId || '').trim();
+      const shopKey = String(item?.shopName || '').trim().toLowerCase();
+      const matched = contactMap.get(sid) || contactMap.get(shopKey) || null;
+      const itemPhone = extractPhoneDigits(item?.sellerPhone || item?.sellerWhatsapp || matched?.phone || '');
+      if (itemPhone && !primarySellerPhone) {
+        primarySellerPhone = itemPhone;
+        primarySellerWhatsapp = itemPhone;
+      }
+      return {
+        ...item,
+        sellerPhone: itemPhone || item?.sellerPhone || '',
+        sellerWhatsapp: itemPhone || item?.sellerWhatsapp || ''
+      };
+    });
+
     const orderData = {
-      customerId, customerName, customerPhone, deliveryAddress, items, sellerIds,
-      totalAmount: Number(totalAmount), paymentMethod,
-      orderStatus: 'Pending Seller Approval', createdAt: Date.now()
+      customerId,
+      customerName,
+      customerPhone,
+      sellerPhone: primarySellerPhone,
+      sellerWhatsapp: primarySellerWhatsapp,
+      deliveryAddress,
+      items: enrichedItems,
+      sellerIds,
+      chat: [],
+      totalAmount: Number(totalAmount),
+      paymentMethod,
+      orderStatus: 'Pending Seller Approval',
+      createdAt: Date.now()
     };
 
     if (paymentMethod === 'UPI_QR') {
@@ -61,11 +144,80 @@ router.get('/', async (req, res) => {
 
     if (role === 'customer') orders = orders.filter(o => o.customerId === userId);
     else if (role === 'seller') orders = orders.filter(o => o.sellerIds && o.sellerIds.includes(userId));
+
+    const allSellerIds = orders.flatMap(o => Array.isArray(o.sellerIds) ? o.sellerIds : []);
+    const contactMap = await resolveSellerContactMap(allSellerIds);
+
+    orders = orders.map(o => {
+      const firstItem = Array.isArray(o.items) && o.items.length ? o.items[0] : null;
+      const sid = String(firstItem?.sellerId || (Array.isArray(o.sellerIds) ? o.sellerIds[0] : '') || '').trim();
+      const shopKey = String(firstItem?.shopName || o.shopName || '').trim().toLowerCase();
+      const matched = contactMap.get(sid) || contactMap.get(shopKey) || null;
+      const resolvedPhone = extractPhoneDigits(
+        o.sellerWhatsapp || o.sellerPhone || o.shopPhone || firstItem?.sellerPhone || matched?.phone || ''
+      );
+      return {
+        ...o,
+        sellerPhone: resolvedPhone || o.sellerPhone || '',
+        sellerWhatsapp: resolvedPhone || o.sellerWhatsapp || ''
+      };
+    });
+
     res.json(orders);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 });
+
+async function appendOrderChatMessage(req, res) {
+  try {
+    const orderId = String(req.params.id || req.body?.orderId || '').trim();
+    const sender = String(req.body?.sender || req.body?.role || 'User').trim();
+    const text = String(req.body?.text || req.body?.message || '').trim();
+
+    if (!orderId) return res.status(400).json({ message: 'Order ID is required.' });
+    if (!text) return res.status(400).json({ message: 'Message text is required.' });
+
+    const docRef = ordersCol.doc(orderId);
+    const doc = await docRef.get();
+    if (!doc.exists) return res.status(404).json({ message: 'Order not found.' });
+
+    const msgItem = {
+      sender,
+      text,
+      time: Date.now()
+    };
+
+    const arrayUnion = admin?.firestore?.FieldValue?.arrayUnion;
+    if (typeof arrayUnion === 'function') {
+      await docRef.update({
+        chat: arrayUnion(msgItem),
+        updatedAt: Date.now()
+      });
+    } else {
+      const currentData = doc.data() || {};
+      const existingChat = Array.isArray(currentData.chat) ? currentData.chat : [];
+      existingChat.push(msgItem);
+      await docRef.update({
+        chat: existingChat,
+        updatedAt: Date.now()
+      });
+    }
+
+    const updatedDoc = await docRef.get();
+    const updatedData = updatedDoc.data() || {};
+    res.status(201).json({
+      message: 'Message sent',
+      msg: msgItem,
+      chat: Array.isArray(updatedData.chat) ? updatedData.chat : [msgItem]
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+}
+
+router.post('/:id/chat', appendOrderChatMessage);
+router.post('/:id/messages', appendOrderChatMessage);
 
 router.put('/status/:id', async (req, res) => {
   try {

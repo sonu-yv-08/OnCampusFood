@@ -26,9 +26,13 @@ app.use(
   })
 );
 
-// Logo route taaki /logo.png direct serve ho sake
+// Logo & product fallback asset routes taaki direct serve ho sakein
 app.get('/logo.png', (req, res) => {
   res.sendFile(path.join(__dirname, '../frontend/logo.png'));
+});
+
+app.get('/kurekure.jpg', (req, res) => {
+  res.sendFile(path.join(__dirname, '../frontend/kurekure.jpg'));
 });
 
 // API Routes

@@ -3,10 +3,54 @@ const { db } = require('../firebase');
 
 const router = express.Router();
 const foodCol = db.collection('food_items');
+const usersCol = db.collection('users');
 
 function sanitizeCollege(college) {
   const clean = String(college || '').trim();
   return clean || '';
+}
+
+function extractPhoneDigits(val = '') {
+  return String(val || '').replace(/\D/g, '').trim();
+}
+
+async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = '') {
+  const direct = extractPhoneDigits(providedPhone);
+  if (direct) return direct;
+
+  const cleanSellerId = String(sellerId || '').trim();
+  if (cleanSellerId && cleanSellerId !== 'campus_store') {
+    try {
+      const doc = await usersCol.doc(cleanSellerId).get();
+      if (doc.exists) {
+        const u = doc.data() || {};
+        const found = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
+        if (found) return found;
+      }
+    } catch {
+      // Ignore lookup error
+    }
+  }
+
+  const cleanShop = String(shopName || '').trim().toLowerCase();
+  if (cleanShop) {
+    try {
+      const snap = await usersCol.where('role', '==', 'seller').get();
+      for (const doc of snap.docs) {
+        const u = doc.data() || {};
+        const uShop = String(u.shopName || '').trim().toLowerCase();
+        const uName = String(u.name || '').trim().toLowerCase();
+        if (uShop === cleanShop || uName === cleanShop) {
+          const found = extractPhoneDigits(u.whatsappNumber || u.phone || u.mobile || '');
+          if (found) return found;
+        }
+      }
+    } catch {
+      // Ignore fallback query error
+    }
+  }
+
+  return '';
 }
 
 router.get('/', async (req, res) => {
@@ -48,9 +92,19 @@ router.post('/add', async (req, res) => {
       ? 'Marketplace'
       : (rawCategory && rawCategory.toLowerCase() !== 'late night' ? rawCategory : 'Marketplace');
 
+    const cleanSellerId = String(req.body.sellerId || 'campus_store').trim();
+    const cleanShopName = String(req.body.shopName || 'Campus Kitchen').trim();
+    const sellerPhone = await resolveSellerPhone(
+      cleanSellerId,
+      cleanShopName,
+      req.body.sellerPhone || req.body.sellerWhatsapp || req.body.phone || ''
+    );
+
     const newItem = {
-      sellerId: String(req.body.sellerId || 'campus_store').trim(),
-      shopName: String(req.body.shopName || 'Campus Kitchen').trim(),
+      sellerId: cleanSellerId,
+      shopName: cleanShopName,
+      sellerPhone,
+      sellerWhatsapp: sellerPhone,
       college: sanitizeCollege(req.body.college),
       name: cleanName,
       price: numPrice,
