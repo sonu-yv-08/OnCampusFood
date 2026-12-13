@@ -2451,34 +2451,20 @@ function getOrderTimestampMs(order) {
     return Number(order.placedAt);
   }
   if (order.createdAt) {
-    const parsed = Date.parse(order.createdAt);
-    if (!Number.isNaN(parsed)) {
+    const parsed = typeof order.createdAt === 'number' ? order.createdAt : Date.parse(order.createdAt);
+    if (!Number.isNaN(parsed) && parsed > 0) {
       orderStartTimes[order._id] = parsed;
       saveLocalState();
       return parsed;
     }
   }
-  const now = Date.now();
-  orderStartTimes[order._id] = now;
-  saveLocalState();
-  return now;
+  return 0;
 }
 
 function getDeliveredTimestampMs(order) {
   if (orderDeliveredTimes[order._id]) return Number(orderDeliveredTimes[order._id]);
-  const raw = order.deliveredAt || order.updatedAt;
-  if (raw) {
-    const parsed = Date.parse(raw);
-    if (!Number.isNaN(parsed)) {
-      orderDeliveredTimes[order._id] = parsed;
-      saveLocalState();
-      return parsed;
-    }
-  }
-  const now = Date.now();
-  orderDeliveredTimes[order._id] = now;
-  saveLocalState();
-  return now;
+  if (Number(order.deliveredAt) > 0) return Number(order.deliveredAt);
+  return 0;
 }
 
 function getRejectedTimestampMs(order) {
@@ -2491,14 +2477,12 @@ function getRejectedTimestampMs(order) {
       return ts;
     }
   }
-  const now = Date.now();
-  orderRejectedTimes[order._id] = now;
-  saveLocalState();
-  return now;
+  return 0;
 }
 
 function getRemainingRejectedLiveMs(order) {
   const rejectedAt = getRejectedTimestampMs(order);
+  if (!rejectedAt) return 0;
   return Math.max(0, THREE_MIN_MS - (Date.now() - rejectedAt));
 }
 
@@ -2512,14 +2496,16 @@ function isOrderCurrentlyLive(order) {
   }
   if (order.orderStatus === 'Delivered') {
     const deliveredAt = getDeliveredTimestampMs(order);
+    if (!deliveredAt) return false;
     return (Date.now() - deliveredAt) < DELIVERED_GRACE_MS;
   }
   return true;
 }
 
 function getRemainingCancelMs(order) {
-  const elapsed = Date.now() - getOrderTimestampMs(order);
-  return Math.max(0, TWO_MIN_MS - elapsed);
+  const startMs = getOrderTimestampMs(order);
+  if (!startMs) return 0;
+  return Math.max(0, TWO_MIN_MS - (Date.now() - startMs));
 }
 
 function formatCountdown(ms) {
@@ -2832,7 +2818,7 @@ function renderCustomerOrders(orders) {
   });
   if (activeChatId) {
     const inp = document.getElementById(activeChatId);
-    if (inp) inp.focus();
+    if (inp) inp.focus({ preventScroll: true });
   }
 
   renderMyOrdersHistory(orders);

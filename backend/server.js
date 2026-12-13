@@ -21,6 +21,9 @@ app.use(
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('.js')) {
         res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (filePath.endsWith('.html') || filePath.endsWith('.css')) {
+        res.setHeader('Cache-Control', 'no-cache');
       }
     }
   })
@@ -39,6 +42,10 @@ app.get('/kurekure.jpg', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/food', foodRoutes);
 app.use('/api/orders', orderRoutes);
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: 'API route not found.' });
+});
 
 // Home route par index.html open karega
 app.get('/', (req, res) => {

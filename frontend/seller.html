@@ -68,8 +68,8 @@
                 <option value="Cadbury Oreo Vanilla Creme Biscuits|30|Biscuits">5. Cadbury Oreo Vanilla Creme Biscuits — ₹30</option>
                 <option value="Parle-G Gold Biscuits Pack|20|Biscuits">6. Parle-G Gold Biscuits Pack — ₹20</option>
                 <option value="Sunfeast Dark Fantasy Choco Fills|40|Biscuits">7. Sunfeast Dark Fantasy Choco Fills — ₹40</option>
-                <option value="Maggi 2-Minute Masala Noodles|45|Marketplace">8. Maggi 2-Minute Masala Noodles — ₹45</option>
-                <option value="Cheese Corn Maggi Bowl|65|Marketplace">9. Cheese Corn Maggi Bowl — ₹65</option>
+                <option value="Maggi 2-Minute Masala Noodles|45|Meals">8. Maggi 2-Minute Masala Noodles — ₹45</option>
+                <option value="Cheese Corn Maggi Bowl|65|Meals">9. Cheese Corn Maggi Bowl — ₹65</option>
                 <option value="Double Egg Roll|75|Meals">10. Double Egg Roll — ₹75</option>
                 <option value="Paneer Tikka Roll|85|Meals">11. Paneer Tikka Roll — ₹85</option>
                 <option value="Iced Cold Coffee (300ml)|60|Beverages">12. Iced Cold Coffee (300ml) — ₹60</option>
@@ -633,17 +633,13 @@
       const id = String(order?._id || '');
       if (order.orderStatus === 'Delivered') {
         if (sellerDeliveredTimestamps[id]) return Number(sellerDeliveredTimestamps[id]);
-        const ts = Number(order.deliveredAt || order.updatedAt || Date.now());
-        sellerDeliveredTimestamps[id] = ts;
-        localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
-        return ts;
+        if (Number(order.deliveredAt) > 0) return Number(order.deliveredAt);
+        return 0;
       }
       if (order.orderStatus === 'Rejected by Seller') {
         if (sellerRejectTimestamps[id]) return Number(sellerRejectTimestamps[id]);
-        const ts = Number(order.rejectedAt || order.updatedAt || Date.now());
-        sellerRejectTimestamps[id] = ts;
-        localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
-        return ts;
+        if (Number(order.rejectedAt) > 0) return Number(order.rejectedAt);
+        return 0;
       }
       return 0;
     }
@@ -653,6 +649,7 @@
       if (order.orderStatus === 'Cancelled by Customer') return false;
       if (order.orderStatus === 'Delivered' || order.orderStatus === 'Rejected by Seller') {
         const finishedAt = getSellerFinishedTimestampMs(order);
+        if (!finishedAt) return false;
         return (Date.now() - finishedAt) < THREE_MIN_MS;
       }
       return true;
@@ -662,6 +659,7 @@
       if (!order) return 0;
       if (order.orderStatus !== 'Delivered' && order.orderStatus !== 'Rejected by Seller') return 0;
       const finishedAt = getSellerFinishedTimestampMs(order);
+      if (!finishedAt) return 0;
       return Math.max(0, THREE_MIN_MS - (Date.now() - finishedAt));
     }
 
@@ -692,7 +690,7 @@
 
       const uid = getUserId(currentUser);
       const completedOrders = (Array.isArray(orders) ? orders : []).filter(
-        o => o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller'
+        o => (o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller') && !isSellerOrderInLiveWindow(o)
       );
       const deliveredOnly = completedOrders.filter(o => o.orderStatus === 'Delivered');
       const totalEarned = deliveredOnly.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
@@ -867,7 +865,7 @@
       const [presetName, presetPrice, presetCat] = val.split('|');
       nameInput.value = presetName;
       priceInput.value = presetPrice;
-      const normalizedCat = presetCat === 'Late Night' ? 'Marketplace' : presetCat;
+      const normalizedCat = presetCat === 'Late Night' ? 'Meals' : presetCat;
       if (normalizedCat) {
         syncCategoryDropdownForPreset(false, normalizedCat);
       }
@@ -946,14 +944,16 @@
     async function addFoodItem(e) {
       e.preventDefault();
       const btn = document.getElementById('publish-dish-btn');
-      const presetVal = document.getElementById('food-preset').value;
+      const presetVal = String(document.getElementById('food-preset')?.value || '').trim();
       const isOther = presetVal === 'OTHER';
-      const targetCollege = String(document.getElementById('seller-product-college').value || '').trim();
-      const dishName = document.getElementById('food-name').value.trim();
-      const dishPrice = Number(document.getElementById('food-price').value);
-      const dishCategory = isOther ? 'Marketplace' : String(document.getElementById('food-category').value || '').trim();
-      const isAvailable = document.getElementById('food-available').checked;
-      const manualImageUrl = document.getElementById('food-image').value.trim();
+      const targetCollege = String(document.getElementById('seller-product-college')?.value || '').trim();
+      const dishName = String(document.getElementById('food-name')?.value || '').trim();
+      const dishPrice = Number(document.getElementById('food-price')?.value);
+      const dishCategory = isOther
+        ? 'Marketplace'
+        : String(document.getElementById('food-category')?.value || 'Snacks').trim();
+      const isAvailable = Boolean(document.getElementById('food-available')?.checked ?? true);
+      const manualImageUrl = String(document.getElementById('food-image')?.value || '').trim();
 
       if (!targetCollege) return alert('Please select a Target College!');
       if (!presetVal) return alert('Please choose a product option or "+ Other"!');
@@ -983,7 +983,7 @@
             price: dishPrice,
             category: dishCategory,
             isCustom: isMarketplace,
-            inStock: Boolean(isAvailable),
+            inStock: isAvailable,
             image
           })
         });
@@ -1350,17 +1350,13 @@
           return alert('Please choose a short rejection reason before rejecting the order.');
         }
         body.rejectionReason = reason;
-        if (!sellerRejectTimestamps[orderId]) {
-          sellerRejectTimestamps[orderId] = nowMs;
-          localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
-        }
-        body.rejectedAt = sellerRejectTimestamps[orderId];
+        sellerRejectTimestamps[orderId] = nowMs;
+        localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
+        body.rejectedAt = nowMs;
       } else if (orderStatus === 'Delivered') {
-        if (!sellerDeliveredTimestamps[orderId]) {
-          sellerDeliveredTimestamps[orderId] = nowMs;
-          localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
-        }
-        body.deliveredAt = sellerDeliveredTimestamps[orderId];
+        sellerDeliveredTimestamps[orderId] = nowMs;
+        localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
+        body.deliveredAt = nowMs;
       }
 
       await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
