@@ -627,7 +627,7 @@
         if (uid) {
           const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
             method: 'PUT',
-            headers: getAuthHeaders(true),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
@@ -920,6 +920,11 @@
       `;
     }
 
+    function isUserNearChatBottom(listEl, threshold = 70) {
+      if (!listEl) return true;
+      return (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) <= threshold;
+    }
+
     function formatSellerChatMessagesHtml(orderId) {
       const msgs = orderChats[orderId] || [];
       if (!msgs.length) {
@@ -937,11 +942,21 @@
       }).join('');
     }
 
-    function refreshSellerChatDom(orderId) {
+    function refreshSellerChatDom(orderId, forceBottom = true) {
       const listEl = document.getElementById(`chat-list-${orderId}`);
       if (!listEl) return;
+      const wasNearBottom = isUserNearChatBottom(listEl);
+      const prevScrollTop = listEl.scrollTop;
+
       listEl.innerHTML = formatSellerChatMessagesHtml(orderId);
-      listEl.scrollTop = listEl.scrollHeight;
+
+      requestAnimationFrame(() => {
+        if (forceBottom || wasNearBottom) {
+          listEl.scrollTop = listEl.scrollHeight;
+        } else {
+          listEl.scrollTop = prevScrollTop;
+        }
+      });
     }
 
     function renderChatBox(order) {
@@ -1000,7 +1015,7 @@
       orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
       localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
       input.value = '';
-      refreshSellerChatDom(orderId);
+      refreshSellerChatDom(orderId, true);
 
       const chatEndpoints = [
         `${API_URL}/orders/${encodeURIComponent(orderId)}/chat`,
@@ -1050,6 +1065,16 @@
         if (inp.value) draftTexts[inp.id] = inp.value;
       });
 
+      const chatScrollStates = {};
+      document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
+        const oid = listEl.id.replace('chat-list-', '');
+        chatScrollStates[oid] = {
+          scrollTop: listEl.scrollTop,
+          scrollHeight: listEl.scrollHeight,
+          nearBottom: isUserNearChatBottom(listEl)
+        };
+      });
+
       document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
         <div class="order-card">
           <div class="order-top">
@@ -1083,6 +1108,21 @@
           ${renderChatBox(o)}
         </div>
       `).join('') || '<p class="muted">No incoming orders yet.</p>';
+
+      document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
+        const oid = listEl.id.replace('chat-list-', '');
+        const st = chatScrollStates[oid];
+        if (!st) {
+          listEl.scrollTop = listEl.scrollHeight;
+          return;
+        }
+        const hasNewMessages = listEl.scrollHeight > st.scrollHeight;
+        if (st.nearBottom || hasNewMessages) {
+          listEl.scrollTop = listEl.scrollHeight;
+        } else {
+          listEl.scrollTop = st.scrollTop;
+        }
+      });
 
       Object.entries(draftTexts).forEach(([id, val]) => {
         const inp = document.getElementById(id);

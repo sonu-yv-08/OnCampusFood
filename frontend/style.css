@@ -1575,6 +1575,7 @@ input:focus, select:focus {
 .chat-messages {
   max-height: 165px;
   overflow-y: auto;
+  overflow-anchor: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;

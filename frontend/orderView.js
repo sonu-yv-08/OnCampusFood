@@ -53,6 +53,8 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
     getStatusBadgeClass = defaultStatusClass,
     maskUtr = defaultMaskUtr,
     renderChatBox = () => '',
+    renderOrderStatusStepper = null,
+    viewerRole = 'customer',
     currentUser = null,
     activeCollege = ''
   } = helpers;
@@ -74,6 +76,9 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
       const itemsText = Array.isArray(o.items)
         ? o.items.map((i) => `${escapeOrderHtml(i.name)} × ${Number(i.quantity) || 1}`).join(', ')
         : '';
+      const stepperHtml = typeof renderOrderStatusStepper === 'function'
+        ? renderOrderStatusStepper(o)
+        : '';
 
       return `
         <div class="order-card">
@@ -82,6 +87,7 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
             <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeOrderHtml(o.orderStatus)}</span>
           </div>
           <p class="muted">${itemsText}</p>
+          ${stepperHtml}
           <p style="margin-top:8px; font-size:0.84rem;">
             Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
             ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${escapeOrderHtml(maskUtr(o.utrNumber))}</span>` : ''}
@@ -94,7 +100,7 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
               <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${escapeOrderHtml(o._id)}')">Cancel Order</button>
             </div>
           ` : ''}
-          ${renderChatBox(o, true)}
+          ${renderChatBox(o, true, viewerRole)}
         </div>
       `;
     })

@@ -72,6 +72,16 @@
   margin-top: 10px;
 }
 
+.admin-panel .order-chat-box {
+  margin-top: 12px;
+}
+
+.admin-panel .chat-messages {
+  max-height: 150px;
+  overflow-y: auto;
+  overflow-anchor: auto;
+}
+
 @media (max-width: 600px) {
   .admin-stats-row {
     width: 100%;

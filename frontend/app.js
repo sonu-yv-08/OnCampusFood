@@ -2546,6 +2546,11 @@ async function cancelCustomerOrder(orderId) {
   renderCustomerOrders(latestOrdersCache);
 }
 
+function isUserNearChatBottom(listEl, threshold = 70) {
+  if (!listEl) return true;
+  return (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) <= threshold;
+}
+
 function formatChatMessagesHtml(orderId, viewerRole = 'customer') {
   const msgs = orderChats[orderId] || [];
   if (!msgs.length) {
@@ -2564,11 +2569,21 @@ function formatChatMessagesHtml(orderId, viewerRole = 'customer') {
   }).join('');
 }
 
-function refreshOrderChatDom(orderId, viewerRole = 'customer') {
+function refreshOrderChatDom(orderId, viewerRole = 'customer', forceBottom = true) {
   const listEl = document.getElementById(`chat-list-${orderId}`);
   if (!listEl) return;
+  const wasNearBottom = isUserNearChatBottom(listEl);
+  const prevScrollTop = listEl.scrollTop;
+
   listEl.innerHTML = formatChatMessagesHtml(orderId, viewerRole);
-  listEl.scrollTop = listEl.scrollHeight;
+
+  requestAnimationFrame(() => {
+    if (forceBottom || wasNearBottom) {
+      listEl.scrollTop = listEl.scrollHeight;
+    } else {
+      listEl.scrollTop = prevScrollTop;
+    }
+  });
 }
 
 function renderChatBox(order, canSend, viewerRole = 'customer') {
@@ -2634,7 +2649,7 @@ async function sendOrderChat(orderId, viewerRole = 'customer') {
   orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
   saveLocalState();
   input.value = '';
-  refreshOrderChatDom(orderId, cleanRole);
+  refreshOrderChatDom(orderId, cleanRole, true);
 
   const chatEndpoints = [
     `${API_URL}/orders/${encodeURIComponent(orderId)}/chat`,
@@ -2699,6 +2714,16 @@ function renderCustomerOrders(orders) {
     if (inp.value) draftTexts[inp.id] = inp.value;
   });
 
+  const chatScrollStates = {};
+  document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
+    const oid = listEl.id.replace('chat-list-', '');
+    chatScrollStates[oid] = {
+      scrollTop: listEl.scrollTop,
+      scrollHeight: listEl.scrollHeight,
+      nearBottom: isUserNearChatBottom(listEl)
+    };
+  });
+
   const liveOrders = (Array.isArray(orders) ? orders : []).filter(isOrderCurrentlyLive);
   const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
 
@@ -2728,6 +2753,21 @@ function renderCustomerOrders(orders) {
       </div>
     `;
   }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
+
+  document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
+    const oid = listEl.id.replace('chat-list-', '');
+    const st = chatScrollStates[oid];
+    if (!st) {
+      listEl.scrollTop = listEl.scrollHeight;
+      return;
+    }
+    const hasNewMessages = listEl.scrollHeight > st.scrollHeight;
+    if (st.nearBottom || hasNewMessages) {
+      listEl.scrollTop = listEl.scrollHeight;
+    } else {
+      listEl.scrollTop = st.scrollTop;
+    }
+  });
 
   Object.entries(draftTexts).forEach(([id, val]) => {
     const inp = document.getElementById(id);

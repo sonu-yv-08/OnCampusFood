@@ -64,21 +64,33 @@
 
   <!-- ADMIN PROFILE MODAL -->
   <div id="admin-profile-modal" class="modal hidden">
-    <div class="modal-card">
-      <button type="button" class="close-btn" onclick="closeAdminProfileModal()">✕</button>
-      <h3>Admin Profile</h3>
-      <p class="muted" style="margin-bottom:8px;">View and update your profile details.</p>
+    <div class="modal-card profile-ui-card">
+      <div class="profile-sheet-top">
+        <button type="button" class="profile-sheet-back" aria-label="Back" onclick="closeAdminProfileModal()">←</button>
+        <span class="profile-sheet-title">Edit Profile</span>
+        <button type="button" class="profile-sheet-close" aria-label="Close" onclick="closeAdminProfileModal()">✕</button>
+      </div>
+
+      <h3 class="profile-main-heading">Admin Profile</h3>
+      <p class="muted profile-sub-heading">View and update your profile details.</p>
+
       <form onsubmit="saveAdminProfile(event)">
         <label for="aprof-name" class="field-label">Full Name</label>
-        <input type="text" id="aprof-name" required />
+        <div class="profile-input-field">
+          <input type="text" id="aprof-name" required />
+        </div>
 
         <label for="aprof-phone" class="field-label">Mobile Number</label>
-        <input type="tel" id="aprof-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+        <div class="profile-input-field">
+          <input type="tel" id="aprof-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+        </div>
 
         <label for="aprof-college" class="field-label">Default College</label>
-        <select id="aprof-college"></select>
+        <div class="profile-input-field">
+          <select id="aprof-college"></select>
+        </div>
 
-        <button type="submit" id="aprof-save-btn" class="btn-primary full">Save Profile</button>
+        <button type="submit" id="aprof-save-btn" class="btn-primary full profile-save-btn">Save Profile</button>
       </form>
     </div>
   </div>
@@ -128,18 +140,18 @@
       'Andhra University',
       'JNTUK Kakinada'
     ];
-    const FALLBACK_DEFAULT = 'SRM University-AP';
+    const FALLBACK_DEFAULT = '';
 
     let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
     let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
       try {
-        return localStorage.getItem('ocf_selected_college') || fb;
-      } catch {
-        return fb;
-      }
+        const saved = localStorage.getItem('ocf_selected_college');
+        if (saved !== null) return saved;
+      } catch {}
+      return fb;
     };
     let setSelectedCollege = (val) => {
-      const clean = String(val || '').trim() || FALLBACK_DEFAULT;
+      const clean = String(val || '').trim();
       try {
         localStorage.setItem('ocf_selected_college', clean);
       } catch {}
@@ -147,16 +159,19 @@
     };
     let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT) => {
       if (!selectEl) return;
-      const list = Array.from(new Set([...FALLBACK_COLLEGES, selectedVal].filter(Boolean)));
-      selectEl.innerHTML = list
+      const current = String(selectedVal || '').trim();
+      const list = Array.from(new Set([...FALLBACK_COLLEGES, current].filter(Boolean)));
+      const placeholderOption = `<option value="">Select College</option>`;
+      const collegeOptions = list
         .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
         .join('');
-      selectEl.value = list.includes(selectedVal) ? selectedVal : FALLBACK_DEFAULT;
+      selectEl.innerHTML = placeholderOption + collegeOptions;
+      selectEl.value = current && list.includes(current) ? current : '';
     };
 
     try {
       const mod = await import('./colleges.js');
-      if (mod.DEFAULT_COLLEGE) DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
+      if (typeof mod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
       if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
       if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
       if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
@@ -182,6 +197,14 @@
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
+
+    function getAuthHeaders(includeJson = true) {
+      const headers = {};
+      if (includeJson) headers['Content-Type'] = 'application/json';
+      const token = localStorage.getItem('hb_token');
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return headers;
+    }
 
     function getUserId(user) {
       return user?.id || user?._id || '';
@@ -348,7 +371,7 @@
         if (uid) {
           const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders(true),
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
@@ -391,13 +414,42 @@
 
     function renderChatBox(order) {
       const orderId = order._id;
+      const serverMsgs = Array.isArray(order.chat)
+        ? order.chat
+        : (Array.isArray(order.messages) ? order.messages : (Array.isArray(order.chatMessages) ? order.chatMessages : []));
+
+      if (serverMsgs.length > 0) {
+        const existingLocal = orderChats[orderId] || [];
+        if (serverMsgs.length >= existingLocal.length) {
+          orderChats[orderId] = serverMsgs.map(m => ({
+            sender: m.sender || m.senderName || m.role || 'User',
+            text: m.text || m.message || '',
+            time: m.time || m.createdAt || Date.now()
+          }));
+          localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
+        }
+      }
+
       const msgs = orderChats[orderId] || [];
       const listHtml = msgs.length
-        ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
-        : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
+        ? msgs.map(m => {
+            const senderText = String(m.sender || 'User');
+            const isSellerMsg = senderText.toLowerCase().includes('(seller)');
+            return `
+              <div class="chat-bubble ${isSellerMsg ? 'chat-bubble-self' : 'chat-bubble-other'}">
+                <span class="chat-sender">${escapeHtml(senderText)}</span>
+                <div class="chat-text">${escapeHtml(m.text)}</div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="chat-empty-note">No messages yet in this order.</div>`;
+
       return `
         <div class="order-chat-box">
-          <div class="muted" style="font-size:0.75rem; font-weight:700; margin-bottom:4px;">Order Chat</div>
+          <div class="chat-header-row">
+            <span class="chat-title">💬 Order Chat</span>
+            <span class="chat-live-pill">Realtime</span>
+          </div>
           <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
         </div>
       `;
@@ -406,8 +458,8 @@
     async function loadAdminData() {
       try {
         const [usersRes, ordersRes] = await Promise.all([
-          fetch(`${API_URL}/auth/users`),
-          fetch(`${API_URL}/orders?role=admin`)
+          fetch(`${API_URL}/auth/users`, { headers: getAuthHeaders(false) }),
+          fetch(`${API_URL}/orders?role=admin`, { headers: getAuthHeaders(false) })
         ]);
         const usersParsed = await parseJsonSafe(usersRes);
         const ordersParsed = await parseJsonSafe(ordersRes);
@@ -434,7 +486,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.shopName || u.name)}</strong>
               <span class="role-chip pending">Pending Request</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
@@ -448,7 +500,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.shopName || u.name)}</strong>
               <span class="role-chip active-seller">Active Seller</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
+              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
@@ -466,7 +518,7 @@
             <div class="admin-user-meta">
               <strong>${escapeHtml(u.name)}</strong>
               <span class="role-chip customer">Customer</span><br>
-              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · ${escapeHtml(u.college || DEFAULT_COLLEGE)}</small>
+              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
             </div>
             <div class="admin-action-group">
               <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
@@ -514,9 +566,9 @@
     }
 
     async function acceptSellerRequest(id) {
-      await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+      await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ isApproved: true })
       });
       loadAdminData();
@@ -524,18 +576,18 @@
 
     async function rejectSellerRequest(id, name) {
       if (!confirm(`Reject seller request for ${name}? They will remain an active Customer.`)) return;
-      await fetch(`${API_URL}/auth/set-role/${id}`, {
+      await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ role: 'customer', reason: 'rejected' })
       });
       loadAdminData();
     }
 
     async function toggleSellerSuspend(id, suspend) {
-      await fetch(`${API_URL}/auth/approve-seller/${id}`, {
+      await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ isApproved: !suspend })
       });
       loadAdminData();
@@ -543,9 +595,9 @@
 
     async function removeSellerToCustomer(id, name) {
       if (!confirm(`Convert ${name} from Seller back to Customer (Student)? Their account stays active as a customer.`)) return;
-      const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+      const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ role: 'customer', reason: 'demoted' })
       });
       const { ok, data } = await parseJsonSafe(res);
@@ -557,9 +609,9 @@
     async function promoteCustomerToSeller(id, name) {
       const shopName = prompt(`Enter Shop / Canteen Name for ${name}:`, `${name}'s Kitchen`);
       if (!shopName || !shopName.trim()) return;
-      const res = await fetch(`${API_URL}/auth/set-role/${id}`, {
+      const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
       });
       const { ok, data } = await parseJsonSafe(res);
@@ -585,7 +637,9 @@
     if (currentUser && currentUser.role === 'admin') {
       refreshAdminProfileButton();
       loadAdminData();
-      setInterval(loadAdminData, 12000);
+      setInterval(() => {
+        if (!document.hidden) loadAdminData();
+      }, 4000);
     }
   </script>
 </body>
