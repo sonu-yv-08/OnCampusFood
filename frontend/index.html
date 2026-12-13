@@ -251,6 +251,21 @@
       <h3>Your Profile</h3>
       <p class="muted" style="margin-bottom:8px;">View and edit your account details.</p>
       <form id="profile-edit-form" onsubmit="saveUserProfile(event)">
+        <div class="photo-upload-box" style="margin-bottom:10px;">
+          <label for="profile-photo-file" class="file-picker-label">
+            <span class="file-picker-icon">🖼️</span>
+            <div>
+              <strong id="profile-photo-label">Upload Profile Photo</strong>
+              <span class="muted" style="display:block; font-size:0.74rem;">Any photo from device or camera</span>
+            </div>
+          </label>
+          <input type="file" id="profile-photo-file" accept="image/*" class="hidden" onchange="handleCustomerProfilePhotoSelect(event)" />
+          <div id="profile-photo-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
+            <img id="profile-photo-preview" src="" alt="Profile Photo Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
+            <button type="button" class="remove-photo-btn" onclick="clearCustomerProfilePhoto()">✕ Remove</button>
+          </div>
+        </div>
+
         <label for="profile-name" class="field-label">Full Name</label>
         <input type="text" id="profile-name" required />
 
@@ -361,10 +376,25 @@
     <div class="modal-card">
       <button type="button" class="close-btn" onclick="closeModals()">✕</button>
       <h3>Become a Campus Seller</h3>
-      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details. Once Admin accepts, you can publish items and manage orders.</p>
+      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details and capture a live camera photo for verification. Once Admin accepts, you can publish items and manage orders.</p>
       <form onsubmit="submitBecomeSeller(event)">
         <input type="text" id="req-shop-name" placeholder="Canteen / Shop Name (e.g. Block B Night Mart)" required />
         <input type="tel" id="req-seller-phone" maxlength="10" placeholder="10-Digit Mobile Number" required />
+
+        <div class="photo-upload-box" style="margin-bottom:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <strong id="req-seller-cam-label">Seller Verification Photo (Live Camera Only)</strong>
+              <span class="muted" style="display:block; font-size:0.74rem;">Saved phone/laptop images are not allowed for seller verification</span>
+            </div>
+            <button type="button" class="btn-outline nav-btn" onclick="openSellerApplyLiveCamera()">📷 Live Camera</button>
+          </div>
+          <div id="req-seller-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
+            <img id="req-seller-preview-img" src="" alt="Seller Verification Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
+            <button type="button" class="remove-photo-btn" onclick="clearSellerApplyPhoto()">✕ Remove</button>
+          </div>
+        </div>
+
         <button type="submit" id="req-seller-submit" class="btn-primary full">Submit Seller Request</button>
       </form>
     </div>

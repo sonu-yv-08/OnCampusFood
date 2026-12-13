@@ -480,6 +480,11 @@ let verifyPollTimer = null;
 let lastBackPressAt = 0;
 let allowBrowserExit = false;
 
+let customerProfilePhotoDataUrl = currentUser?.profilePhoto || '';
+let sellerApplyPhotoDataUrl = '';
+let activeCameraStream = null;
+let onLiveCameraCapturedCallback = null;
+
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
 
@@ -513,6 +518,180 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function stopLiveCameraStream() {
+  if (activeCameraStream) {
+    activeCameraStream.getTracks().forEach(track => track.stop());
+    activeCameraStream = null;
+  }
+}
+
+function ensureLiveCameraModal() {
+  let modal = document.getElementById('live-camera-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'live-camera-modal';
+    modal.className = 'modal hidden';
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:420px;">
+        <button type="button" class="close-btn" onclick="closeLiveCameraModal()">✕</button>
+        <h3>Live Camera Verification</h3>
+        <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Capture a live photo directly from your camera (saved gallery/laptop photos are not allowed).</p>
+        <video id="live-cam-video" autoplay playsinline style="width:100%; border-radius:12px; background:#111; max-height:280px; object-fit:cover;"></video>
+        <div style="display:flex; gap:10px; margin-top:12px;">
+          <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Live Photo</button>
+          <button type="button" class="btn-outline" onclick="closeLiveCameraModal()">Cancel</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+  return modal;
+}
+
+async function openLiveCameraCapture(onCapture, facingMode = 'user') {
+  onLiveCameraCapturedCallback = onCapture;
+  stopLiveCameraStream();
+
+  const modal = ensureLiveCameraModal();
+  modal.classList.remove('hidden');
+
+  const videoEl = document.getElementById('live-cam-video');
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+    try {
+      activeCameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode },
+        audio: false
+      });
+      if (videoEl) {
+        videoEl.srcObject = activeCameraStream;
+      }
+      return;
+    } catch {
+      // Fallback to native live camera input
+    }
+  }
+
+  const fallbackInput = document.createElement('input');
+  fallbackInput.type = 'file';
+  fallbackInput.accept = 'image/*';
+  fallbackInput.setAttribute('capture', facingMode);
+  fallbackInput.onchange = (ev) => {
+    const file = ev.target.files?.[0];
+    closeLiveCameraModal();
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (rEv) => {
+      if (typeof onLiveCameraCapturedCallback === 'function') {
+        onLiveCameraCapturedCallback(rEv.target.result, file.name || 'live-camera.jpg');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  fallbackInput.click();
+}
+
+function captureLiveCameraFrame() {
+  const videoEl = document.getElementById('live-cam-video');
+  if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) {
+    return alert('Camera frame not ready yet. Please allow camera permission and try again.');
+  }
+  const maxDim = 360;
+  let { videoWidth: width, videoHeight: height } = videoEl;
+  if (width > maxDim || height > maxDim) {
+    if (width > height) {
+      height = Math.round((height * maxDim) / width);
+      width = maxDim;
+    } else {
+      width = Math.round((width * maxDim) / height);
+      height = maxDim;
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(videoEl, 0, 0, width, height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  const cb = onLiveCameraCapturedCallback;
+  closeLiveCameraModal();
+  if (typeof cb === 'function') {
+    cb(dataUrl, 'live-camera.jpg');
+  }
+}
+
+function closeLiveCameraModal() {
+  stopLiveCameraStream();
+  onLiveCameraCapturedCallback = null;
+  const modal = document.getElementById('live-camera-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function handleCustomerProfilePhotoSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  const labelEl = document.getElementById('profile-photo-label');
+  if (labelEl) labelEl.innerText = file.name;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const maxDim = 320;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+
+      customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      const previewImg = document.getElementById('profile-photo-preview');
+      const previewWrap = document.getElementById('profile-photo-preview-wrap');
+      if (previewImg) previewImg.src = customerProfilePhotoDataUrl;
+      if (previewWrap) previewWrap.classList.remove('hidden');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearCustomerProfilePhoto() {
+  customerProfilePhotoDataUrl = '';
+  const inputEl = document.getElementById('profile-photo-file');
+  if (inputEl) inputEl.value = '';
+  const labelEl = document.getElementById('profile-photo-label');
+  if (labelEl) labelEl.innerText = 'Upload Profile Photo';
+  const previewWrap = document.getElementById('profile-photo-preview-wrap');
+  if (previewWrap) previewWrap.classList.add('hidden');
+}
+
+function openSellerApplyLiveCamera() {
+  openLiveCameraCapture((dataUrl, label) => {
+    sellerApplyPhotoDataUrl = dataUrl;
+    const lbl = document.getElementById('req-seller-cam-label');
+    if (lbl) lbl.innerText = label || 'Live Camera Photo Captured';
+    const img = document.getElementById('req-seller-preview-img');
+    const wrap = document.getElementById('req-seller-preview-wrap');
+    if (img) img.src = sellerApplyPhotoDataUrl;
+    if (wrap) wrap.classList.remove('hidden');
+  }, 'user');
+}
+
+function clearSellerApplyPhoto() {
+  sellerApplyPhotoDataUrl = '';
+  const lbl = document.getElementById('req-seller-cam-label');
+  if (lbl) lbl.innerText = 'Seller Verification Photo (Live Camera Only)';
+  const wrap = document.getElementById('req-seller-preview-wrap');
+  if (wrap) wrap.classList.add('hidden');
+}
+
 function syncCollegeDropdownUI() {
   const sel = document.getElementById('college-selector');
   if (sel) {
@@ -537,6 +716,20 @@ function openProfileModal() {
   if (!currentUser) return openAuthModal('login');
   const modal = document.getElementById('profile-modal');
   if (!modal) return;
+
+  customerProfilePhotoDataUrl = currentUser.profilePhoto || '';
+  const previewImg = document.getElementById('profile-photo-preview');
+  const previewWrap = document.getElementById('profile-photo-preview-wrap');
+  const labelEl = document.getElementById('profile-photo-label');
+  if (labelEl) {
+    labelEl.innerText = customerProfilePhotoDataUrl ? 'Change Profile Photo' : 'Upload Profile Photo';
+  }
+  if (customerProfilePhotoDataUrl && previewImg && previewWrap) {
+    previewImg.src = customerProfilePhotoDataUrl;
+    previewWrap.classList.remove('hidden');
+  } else if (previewWrap) {
+    previewWrap.classList.add('hidden');
+  }
 
   const userCollege = getSelectedCollege(currentUser.college || activeCollege);
   const role = currentUser.role || 'customer';
@@ -588,7 +781,8 @@ async function saveUserProfile(e) {
     college,
     hostelTower,
     roomNumber,
-    shopName
+    shopName,
+    profilePhoto: customerProfilePhotoDataUrl || ''
   };
 
   try {
@@ -672,7 +866,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'live-camera-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -950,6 +1144,12 @@ document.addEventListener('keydown', (e) => {
 
 function renderProfileChipHtml() {
   const userTitle = escapeHtml(currentUser?.name || currentUser?.email || 'Account');
+  const avatarInner = currentUser?.profilePhoto
+    ? `<img src="${escapeHtml(currentUser.profilePhoto)}" alt="${userTitle}" style="width:22px; height:22px; border-radius:50%; object-fit:cover;" />`
+    : `<svg class="profile-svg-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21a8 8 0 0 0-16 0"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>`;
   return `
     <div class="profile-menu-wrap">
       <button
@@ -960,10 +1160,7 @@ function renderProfileChipHtml() {
         title="${userTitle}"
         onclick="toggleProfileMenu(event)"
       >
-        <svg class="profile-svg-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20 21a8 8 0 0 0-16 0"></path>
-          <circle cx="12" cy="7" r="4"></circle>
-        </svg>
+        ${avatarInner}
       </button>
       <div id="profile-dropdown-menu" class="profile-dropdown-menu hidden" role="menu">
         <button type="button" class="profile-menu-item" role="menuitem" onclick="closeAllProfileMenus(); openProfileModal();">
@@ -1032,6 +1229,7 @@ function updateUIByRole() {
 
 function openSellerRequestModal() {
   if (!currentUser) return openAuthModal('login');
+  clearSellerApplyPhoto();
   document.getElementById('req-shop-name').value = currentUser.shopName || '';
   document.getElementById('req-seller-phone').value = currentUser.phone || '';
   document.getElementById('seller-request-modal').classList.remove('hidden');
@@ -1047,6 +1245,9 @@ async function submitBecomeSeller(e) {
   if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
     return alert('Enter a valid 10-digit Indian mobile number!');
   }
+  if (!sellerApplyPhotoDataUrl) {
+    return alert('Please capture a live photo from your camera for seller verification (saved photos are not allowed).');
+  }
 
   const btn = document.getElementById('req-seller-submit');
   btn.disabled = true;
@@ -1057,7 +1258,13 @@ async function submitBecomeSeller(e) {
     const res = await fetch(`${API_URL}/auth/request-seller/${uid}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ shopName, phone, college: activeCollege })
+      body: JSON.stringify({
+        shopName,
+        phone,
+        college: activeCollege,
+        verificationPhoto: sellerApplyPhotoDataUrl,
+        isLiveCameraVerified: true
+      })
     });
     const { ok, data } = await parseJsonSafe(res);
     if (!ok) return alert(data.message || 'Could not submit request.');
@@ -1210,6 +1417,7 @@ function toggleRoleFields() {
 
 function closeModals() {
   stopVerifyPolling();
+  closeLiveCameraModal();
   closeAllProfileMenus();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
@@ -1479,6 +1687,7 @@ async function handleAuth(e) {
 
 function logout() {
   if (!confirm('Are you sure you want to log out?')) return;
+  stopLiveCameraStream();
   sessionStorage.removeItem('ocf_stay_storefront');
   localStorage.removeItem('hb_user');
   localStorage.removeItem('hb_token');
@@ -2106,5 +2315,12 @@ Object.assign(window, {
   closeProfileModal,
   saveUserProfile,
   toggleProfileMenu,
-  closeAllProfileMenus
+  closeAllProfileMenus,
+  handleCustomerProfilePhotoSelect,
+  clearCustomerProfilePhoto,
+  openSellerApplyLiveCamera,
+  clearSellerApplyPhoto,
+  openLiveCameraCapture,
+  captureLiveCameraFrame,
+  closeLiveCameraModal
 });

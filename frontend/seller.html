@@ -148,9 +148,29 @@
   <div id="seller-profile-modal" class="modal hidden">
     <div class="modal-card">
       <button type="button" class="close-btn" onclick="closeSellerProfileModal()">✕</button>
-      <h3>Seller Profile</h3>
-      <p class="muted" style="margin-bottom:8px;">View and edit your seller details.</p>
+      <h3>Seller Profile <span id="sprof-verified-badge" class="status-tag badge-confirmed hidden" style="margin-left:6px; font-size:0.75rem;">✓ Verified</span></h3>
+      <p id="sprof-verify-hint" class="muted" style="margin-bottom:8px; font-size:0.82rem;">Add human face to verify your shop</p>
       <form onsubmit="saveSellerProfile(event)">
+        <div class="photo-upload-box" style="margin-bottom:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <strong id="sprof-photo-label">Live Camera Photo (Human Face)</strong>
+              <span class="muted" style="display:block; font-size:0.74rem;">Only live camera allowed • Saved photos are not accepted</span>
+            </div>
+            <button type="button" class="btn-outline nav-btn" onclick="openSellerLiveCamera()">📷 Open Camera</button>
+          </div>
+
+          <div id="sprof-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
+            <img id="sprof-preview-img" src="" alt="Seller Profile Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
+            <button type="button" class="remove-photo-btn" onclick="clearSellerProfilePhoto()">✕ Remove</button>
+          </div>
+
+          <label class="availability-toggle" style="margin-top:8px; font-size:0.8rem;">
+            <input type="checkbox" id="sprof-face-confirm" onchange="syncSellerVerificationPreview()" />
+            <span>I confirm this live photo shows a clear human face</span>
+          </label>
+        </div>
+
         <label for="sprof-name" class="field-label">Full Name</label>
         <input type="text" id="sprof-name" required />
 
@@ -165,6 +185,20 @@
 
         <button type="submit" id="sprof-save-btn" class="btn-primary full">Save Profile</button>
       </form>
+    </div>
+  </div>
+
+  <!-- LIVE CAMERA MODAL FOR SELLER VERIFICATION -->
+  <div id="live-camera-modal" class="modal hidden">
+    <div class="modal-card" style="max-width:420px;">
+      <button type="button" class="close-btn" onclick="closeLiveCameraModal()">✕</button>
+      <h3>Live Camera Verification</h3>
+      <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Capture a live photo directly from your camera (saved gallery/laptop photos are not allowed).</p>
+      <video id="live-cam-video" autoplay playsinline style="width:100%; border-radius:12px; background:#111; max-height:280px; object-fit:cover;"></video>
+      <div style="display:flex; gap:10px; margin-top:12px;">
+        <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Live Photo</button>
+        <button type="button" class="btn-outline" onclick="closeLiveCameraModal()">Cancel</button>
+      </div>
     </div>
   </div>
 
@@ -252,6 +286,10 @@
     }
 
     let uploadedDishDataUrl = '';
+    let sellerProfilePhotoDataUrl = currentUser?.profilePhoto || '';
+    let sellerHumanFaceVerified = Boolean(currentUser?.profilePhoto && currentUser?.hasHumanFace);
+    let activeCameraStream = null;
+    let onLiveCameraCapturedCallback = null;
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 
     function getUserId(user) {
@@ -264,6 +302,161 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function stopLiveCameraStream() {
+      if (activeCameraStream) {
+        activeCameraStream.getTracks().forEach(track => track.stop());
+        activeCameraStream = null;
+      }
+    }
+
+    async function openLiveCameraCapture(onCapture, facingMode = 'user') {
+      onLiveCameraCapturedCallback = onCapture;
+      stopLiveCameraStream();
+
+      const modal = document.getElementById('live-camera-modal');
+      if (modal) modal.classList.remove('hidden');
+
+      const videoEl = document.getElementById('live-cam-video');
+      if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        try {
+          activeCameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode },
+            audio: false
+          });
+          if (videoEl) {
+            videoEl.srcObject = activeCameraStream;
+          }
+          return;
+        } catch {
+          // Fallback to native live camera input
+        }
+      }
+
+      const fallbackInput = document.createElement('input');
+      fallbackInput.type = 'file';
+      fallbackInput.accept = 'image/*';
+      fallbackInput.setAttribute('capture', facingMode);
+      fallbackInput.onchange = (ev) => {
+        const file = ev.target.files?.[0];
+        closeLiveCameraModal();
+        if (!file || !file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = (rEv) => {
+          if (typeof onLiveCameraCapturedCallback === 'function') {
+            onLiveCameraCapturedCallback(rEv.target.result, file.name || 'live-camera.jpg');
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      fallbackInput.click();
+    }
+
+    function captureLiveCameraFrame() {
+      const videoEl = document.getElementById('live-cam-video');
+      if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) {
+        return alert('Camera frame not ready yet. Please allow camera permission and try again.');
+      }
+      const maxDim = 360;
+      let { videoWidth: width, videoHeight: height } = videoEl;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(videoEl, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      const cb = onLiveCameraCapturedCallback;
+      closeLiveCameraModal();
+      if (typeof cb === 'function') {
+        cb(dataUrl, 'live-camera.jpg');
+      }
+    }
+
+    function closeLiveCameraModal() {
+      stopLiveCameraStream();
+      onLiveCameraCapturedCallback = null;
+      const modal = document.getElementById('live-camera-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function syncSellerVerificationUI() {
+      const isVerified = Boolean(sellerProfilePhotoDataUrl && sellerHumanFaceVerified);
+      const badge = document.getElementById('sprof-verified-badge');
+      const hint = document.getElementById('sprof-verify-hint');
+      const shopBadge = document.getElementById('seller-shop-badge');
+      const confirmCb = document.getElementById('sprof-face-confirm');
+
+      if (badge) badge.classList.toggle('hidden', !isVerified);
+      if (hint) {
+        hint.innerText = isVerified
+          ? 'Verified shop — human face photo added'
+          : 'Add human face to verify your shop';
+        hint.classList.toggle('hidden', isVerified);
+      }
+      if (confirmCb) confirmCb.checked = isVerified;
+
+      if (shopBadge && currentUser) {
+        const baseShop = escapeHtml(currentUser.shopName || 'Campus Kitchen');
+        const avatarHtml = sellerProfilePhotoDataUrl
+          ? `<img src="${escapeHtml(sellerProfilePhotoDataUrl)}" alt="Shop Avatar" style="width:20px; height:20px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:6px;" />`
+          : '';
+        const vTag = isVerified
+          ? ` <span class="status-tag badge-confirmed" style="margin-left:6px; font-size:0.72rem;">✓ Verified</span>`
+          : ` <small class="muted" style="display:block; font-size:0.72rem; margin-top:2px;">Add human face to verify your shop</small>`;
+        shopBadge.innerHTML = `${avatarHtml}<span>${baseShop}</span>${vTag}`;
+      }
+    }
+
+    function syncSellerVerificationPreview() {
+      const confirmCb = document.getElementById('sprof-face-confirm');
+      sellerHumanFaceVerified = Boolean(sellerProfilePhotoDataUrl && confirmCb?.checked);
+      const badge = document.getElementById('sprof-verified-badge');
+      const hint = document.getElementById('sprof-verify-hint');
+      const isVerified = Boolean(sellerProfilePhotoDataUrl && sellerHumanFaceVerified);
+      if (badge) badge.classList.toggle('hidden', !isVerified);
+      if (hint) {
+        hint.innerText = isVerified
+          ? 'Verified shop — human face photo added'
+          : 'Add human face to verify your shop';
+        hint.classList.toggle('hidden', isVerified);
+      }
+    }
+
+    function openSellerLiveCamera() {
+      openLiveCameraCapture((dataUrl, label) => {
+        sellerProfilePhotoDataUrl = dataUrl;
+        const labelEl = document.getElementById('sprof-photo-label');
+        if (labelEl) labelEl.innerText = label || 'Live Camera Photo Captured';
+        const imgEl = document.getElementById('sprof-preview-img');
+        const wrapEl = document.getElementById('sprof-preview-wrap');
+        if (imgEl) imgEl.src = sellerProfilePhotoDataUrl;
+        if (wrapEl) wrapEl.classList.remove('hidden');
+
+        const confirmCb = document.getElementById('sprof-face-confirm');
+        if (confirmCb) confirmCb.checked = true;
+        syncSellerVerificationPreview();
+      }, 'user');
+    }
+
+    function clearSellerProfilePhoto() {
+      sellerProfilePhotoDataUrl = '';
+      sellerHumanFaceVerified = false;
+      const labelEl = document.getElementById('sprof-photo-label');
+      if (labelEl) labelEl.innerText = 'Live Camera Photo (Human Face)';
+      const wrap = document.getElementById('sprof-preview-wrap');
+      if (wrap) wrap.classList.add('hidden');
+      const confirmCb = document.getElementById('sprof-face-confirm');
+      if (confirmCb) confirmCb.checked = false;
+      syncSellerVerificationPreview();
     }
 
     function syncSellerMailLink() {
@@ -309,12 +502,18 @@
     function refreshSellerProfileButton() {
       const btn = document.getElementById('seller-profile-btn');
       if (btn && currentUser?.name) {
-        btn.innerHTML = `Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
+        const avatarHtml = currentUser?.profilePhoto
+          ? `<img src="${escapeHtml(currentUser.profilePhoto)}" alt="Profile" style="width:18px; height:18px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:5px;" />`
+          : '';
+        btn.innerHTML = `${avatarHtml}Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
       }
     }
 
     function openSellerProfileModal() {
       if (!currentUser) return;
+      sellerProfilePhotoDataUrl = currentUser.profilePhoto || '';
+      sellerHumanFaceVerified = Boolean(sellerProfilePhotoDataUrl && currentUser.hasHumanFace);
+
       document.getElementById('sprof-name').value = currentUser.name || '';
       document.getElementById('sprof-shop').value = currentUser.shopName || '';
       document.getElementById('sprof-phone').value = currentUser.phone || '';
@@ -322,10 +521,22 @@
         document.getElementById('sprof-college'),
         getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
       );
+
+      const wrap = document.getElementById('sprof-preview-wrap');
+      const imgEl = document.getElementById('sprof-preview-img');
+      if (sellerProfilePhotoDataUrl && wrap && imgEl) {
+        imgEl.src = sellerProfilePhotoDataUrl;
+        wrap.classList.remove('hidden');
+      } else if (wrap) {
+        wrap.classList.add('hidden');
+      }
+
+      syncSellerVerificationPreview();
       document.getElementById('seller-profile-modal').classList.remove('hidden');
     }
 
     function closeSellerProfileModal() {
+      closeLiveCameraModal();
       document.getElementById('seller-profile-modal').classList.add('hidden');
     }
 
@@ -335,6 +546,7 @@
       const shopName = document.getElementById('sprof-shop').value.trim();
       const phone = document.getElementById('sprof-phone').value.trim();
       const college = setSelectedCollege(document.getElementById('sprof-college').value);
+      const hasFaceConfirmed = Boolean(sellerProfilePhotoDataUrl && document.getElementById('sprof-face-confirm')?.checked);
 
       if (!name || !shopName) return alert('Name and Shop Name are required.');
       if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
@@ -345,7 +557,14 @@
       btn.disabled = true;
       btn.innerText = 'Saving...';
 
-      const updated = { name, shopName, phone, college };
+      const updated = {
+        name,
+        shopName,
+        phone,
+        college,
+        profilePhoto: sellerProfilePhotoDataUrl || '',
+        hasHumanFace: hasFaceConfirmed
+      };
       try {
         const uid = getUserId(currentUser);
         if (uid) {
@@ -364,9 +583,9 @@
           currentUser = { ...currentUser, ...updated };
         }
         localStorage.setItem('hb_user', JSON.stringify(currentUser));
-        document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
         refreshSellerProfileButton();
+        syncSellerVerificationUI();
         syncSellerMailLink();
         closeSellerProfileModal();
         alert('Seller profile updated!');
@@ -374,6 +593,7 @@
         currentUser = { ...currentUser, ...updated };
         localStorage.setItem('hb_user', JSON.stringify(currentUser));
         refreshSellerProfileButton();
+        syncSellerVerificationUI();
         closeSellerProfileModal();
       } finally {
         btn.disabled = false;
@@ -383,6 +603,7 @@
 
     function sellerLogout() {
       if (!confirm('Are you sure you want to log out?')) return;
+      stopLiveCameraStream();
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
@@ -740,13 +961,13 @@
     }
 
     if (currentUser && currentUser.role === 'seller') {
-      document.getElementById('seller-shop-badge').innerText = currentUser.shopName || 'Campus Kitchen';
       renderCollegeSelectOptions(
         document.getElementById('seller-product-college'),
         getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
       );
       syncMarketplacePhotoRequirement();
       refreshSellerProfileButton();
+      syncSellerVerificationUI();
       syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders();
@@ -769,7 +990,13 @@
       loadSellerOrders,
       openSellerProfileModal,
       closeSellerProfileModal,
-      saveSellerProfile
+      saveSellerProfile,
+      openSellerLiveCamera,
+      clearSellerProfilePhoto,
+      syncSellerVerificationPreview,
+      openLiveCameraCapture,
+      captureLiveCameraFrame,
+      closeLiveCameraModal
     });
   </script>
 </body>
