@@ -1109,51 +1109,118 @@ input:focus, select:focus {
   font-size: 0.76rem;
 }
 
-/* Order Chat Box */
+/* Attractive Order Chat Box */
 .order-chat-box {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.chat-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chat-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.chat-live-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--forest-tint);
+  color: var(--forest);
 }
 
 .chat-messages {
-  max-height: 130px;
+  max-height: 165px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 8px;
-  padding: 8px;
-  background: var(--surface);
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 
-.chat-bubble {
-  font-size: 0.8rem;
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--surface-warm);
-  line-height: 1.35;
-  overflow-wrap: break-word;
+.chat-empty-note {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  text-align: center;
+  padding: 8px 4px;
 }
 
-.chat-bubble strong {
+.chat-bubble {
+  max-width: 88%;
+  font-size: 0.82rem;
+  padding: 8px 11px;
+  border-radius: 12px;
+  line-height: 1.38;
+  overflow-wrap: break-word;
+  box-shadow: 0 2px 6px rgba(28, 23, 20, 0.04);
+}
+
+.chat-bubble-self {
+  align-self: flex-end;
+  background: var(--brand-tint);
+  border: 1px solid #FDBA74;
+  border-bottom-right-radius: 4px;
+}
+
+.chat-bubble-other {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+
+.chat-sender {
+  display: block;
+  font-size: 0.69rem;
+  font-weight: 800;
   color: var(--brand);
+  margin-bottom: 2px;
+}
+
+.chat-text {
+  color: var(--ink);
 }
 
 .chat-input-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
 .chat-input-row input {
   margin-top: 0;
-  padding: 8px 11px;
+  padding: 9px 12px;
   font-size: 15px;
+  border-radius: 999px;
   flex: 1;
   min-width: 0;
+}
+
+.chat-send-btn {
+  margin-top: 0;
+  min-height: 38px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
 }
 
 .no-copy-utr {

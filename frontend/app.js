@@ -79,6 +79,8 @@ const API_URL = isLocalHost
 
 const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
+const DELIVERED_GRACE_MS = 2 * 60 * 1000;
+const MAX_OLD_ORDERS = 10;
 
 export const SELLER_CATEGORIES = [
   'Snacks',
@@ -487,10 +489,12 @@ let onLiveCameraCapturedCallback = null;
 
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
+let orderDeliveredTimes = JSON.parse(localStorage.getItem('hb_order_delivered_at')) || {};
 
 function saveLocalState() {
   localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
   localStorage.setItem('hb_order_starts', JSON.stringify(orderStartTimes));
+  localStorage.setItem('hb_order_delivered_at', JSON.stringify(orderDeliveredTimes));
 }
 
 function getUserId(user) {
@@ -755,6 +759,19 @@ function closeProfileModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function openOrdersStatusView() {
+  if (!currentUser) return openAuthModal('login');
+  const modal = document.getElementById('orders-status-modal');
+  if (modal) modal.classList.remove('hidden');
+  renderMyOrdersHistory(latestOrdersCache);
+  loadOrders();
+}
+
+function closeOrdersStatusView() {
+  const modal = document.getElementById('orders-status-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
 async function saveUserProfile(e) {
   e.preventDefault();
   if (!currentUser) return;
@@ -866,7 +883,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'live-camera-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'orders-status-modal', 'live-camera-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -1098,6 +1115,9 @@ function initApp() {
 
   setInterval(() => {
     updateLiveCancelCountdowns();
+    if (latestOrdersCache.length) {
+      renderCustomerOrders(latestOrdersCache);
+    }
   }, 1000);
 
   setInterval(() => {
@@ -1165,6 +1185,9 @@ function renderProfileChipHtml() {
       <div id="profile-dropdown-menu" class="profile-dropdown-menu hidden" role="menu">
         <button type="button" class="profile-menu-item" role="menuitem" onclick="closeAllProfileMenus(); openProfileModal();">
           My Profile
+        </button>
+        <button type="button" class="profile-menu-item" role="menuitem" onclick="closeAllProfileMenus(); openOrdersStatusView();">
+          My Orders
         </button>
         <button type="button" class="profile-menu-item danger" role="menuitem" onclick="closeAllProfileMenus(); logout();">
           Logout
@@ -1424,6 +1447,7 @@ function closeModals() {
   const sellerReqModal = document.getElementById('seller-request-modal');
   if (sellerReqModal) sellerReqModal.classList.add('hidden');
   closeProfileModal();
+  closeOrdersStatusView();
 }
 
 async function handleGoogleSignIn() {
@@ -2111,6 +2135,35 @@ function getOrderTimestampMs(order) {
   return now;
 }
 
+function getDeliveredTimestampMs(order) {
+  if (orderDeliveredTimes[order._id]) return Number(orderDeliveredTimes[order._id]);
+  const raw = order.deliveredAt || order.updatedAt;
+  if (raw) {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) {
+      orderDeliveredTimes[order._id] = parsed;
+      saveLocalState();
+      return parsed;
+    }
+  }
+  const now = Date.now();
+  orderDeliveredTimes[order._id] = now;
+  saveLocalState();
+  return now;
+}
+
+function isOrderCurrentlyLive(order) {
+  if (!order) return false;
+  if (['Rejected by Seller', 'Cancelled by Customer'].includes(order.orderStatus)) {
+    return false;
+  }
+  if (order.orderStatus === 'Delivered') {
+    const deliveredAt = getDeliveredTimestampMs(order);
+    return (Date.now() - deliveredAt) < DELIVERED_GRACE_MS;
+  }
+  return true;
+}
+
 function getRemainingCancelMs(order) {
   const elapsed = Date.now() - getOrderTimestampMs(order);
   return Math.max(0, TWO_MIN_MS - elapsed);
@@ -2167,13 +2220,27 @@ async function cancelCustomerOrder(orderId) {
   renderCustomerOrders(latestOrdersCache);
 }
 
+function formatChatMessagesHtml(orderId) {
+  const msgs = orderChats[orderId] || [];
+  if (!msgs.length) {
+    return `<div class="chat-empty-note">Start a conversation with your seller about this live order.</div>`;
+  }
+  return msgs.map(m => {
+    const senderText = String(m.sender || 'User');
+    const isSelf = senderText.toLowerCase().includes('(customer)');
+    return `
+      <div class="chat-bubble ${isSelf ? 'chat-bubble-self' : 'chat-bubble-other'}">
+        <span class="chat-sender">${escapeHtml(senderText)}</span>
+        <div class="chat-text">${escapeHtml(m.text)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
 function refreshOrderChatDom(orderId) {
   const listEl = document.getElementById(`chat-list-${orderId}`);
   if (!listEl) return;
-  const msgs = orderChats[orderId] || [];
-  listEl.innerHTML = msgs.length
-    ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
-    : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
+  listEl.innerHTML = formatChatMessagesHtml(orderId);
   listEl.scrollTop = listEl.scrollHeight;
 }
 
@@ -2192,19 +2259,17 @@ function renderChatBox(order, canSend) {
     }
   }
 
-  const msgs = orderChats[orderId] || [];
-  const listHtml = msgs.length
-    ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
-    : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
-
   return `
     <div class="order-chat-box">
-      <div class="muted" style="font-size:0.75rem; font-weight:700; margin-bottom:4px;">Order Chat</div>
-      <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
+      <div class="chat-header-row">
+        <span class="chat-title">💬 Order Chat</span>
+        <span class="chat-live-pill">Live Order</span>
+      </div>
+      <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId)}</div>
       ${canSend ? `
         <div class="chat-input-row">
-          <input type="text" id="chat-input-${orderId}" placeholder="Type message..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
-          <button type="button" class="btn-sm" onclick="sendOrderChat('${orderId}')">Send</button>
+          <input type="text" id="chat-input-${orderId}" placeholder="Message seller about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
+          <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
         </div>
       ` : ''}
     </div>
@@ -2239,9 +2304,57 @@ async function sendOrderChat(orderId) {
   }
 }
 
+async function pruneOldestOrdersBeyondLimit(allOrders) {
+  if (!Array.isArray(allOrders) || allOrders.length <= MAX_OLD_ORDERS) {
+    return Array.isArray(allOrders) ? allOrders : [];
+  }
+  const sorted = [...allOrders].sort((a, b) => getOrderTimestampMs(b) - getOrderTimestampMs(a));
+  const kept = sorted.slice(0, MAX_OLD_ORDERS);
+  const removed = sorted.slice(MAX_OLD_ORDERS);
+
+  for (const oldOrder of removed) {
+    if (!oldOrder?._id) continue;
+    delete orderChats[oldOrder._id];
+    delete orderStartTimes[oldOrder._id];
+    delete orderDeliveredTimes[oldOrder._id];
+    try {
+      await fetch(`${API_URL}/orders/${encodeURIComponent(oldOrder._id)}`, {
+        method: 'DELETE'
+      });
+    } catch {
+      // Ignore network error if endpoint is unavailable
+    }
+  }
+  saveLocalState();
+  return kept;
+}
+
+function renderMyOrdersHistory(orders) {
+  const modalList = document.getElementById('modal-customer-orders-list');
+  if (!modalList) return;
+  const historyList = (Array.isArray(orders) ? orders : []).slice(0, MAX_OLD_ORDERS);
+
+  modalList.innerHTML = historyList.map(o => `
+    <div class="order-card">
+      <div class="order-top">
+        <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+        <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+      </div>
+      <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+      <p style="margin-top:8px; font-size:0.84rem;">
+        Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
+        ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+        · <span class="paid-tag">${o.paymentStatus}</span>
+      </p>
+    </div>
+  `).join('') || '<p class="muted">No orders in your history yet.</p>';
+}
+
 function renderCustomerOrders(orders) {
+  const liveOrders = (Array.isArray(orders) ? orders : []).filter(isOrderCurrentlyLive);
   const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
-  document.getElementById('customer-orders-list').innerHTML = orders.map(o => {
+
+  document.getElementById('customer-orders-list').innerHTML = liveOrders.map(o => {
     const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
     const canCancel = remMs > 0;
     return `
@@ -2265,7 +2378,9 @@ function renderCustomerOrders(orders) {
         ${renderChatBox(o, true)}
       </div>
     `;
-  }).join('') || '<p class="muted">No orders placed yet.</p>';
+  }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
+
+  renderMyOrdersHistory(orders);
 }
 
 async function loadOrders() {
@@ -2276,8 +2391,9 @@ async function loadOrders() {
     const { ok, data: orders } = await parseJsonSafe(res);
     if (!ok || !Array.isArray(orders)) return;
 
-    latestOrdersCache = orders;
-    renderCustomerOrders(orders);
+    const trimmedOrders = await pruneOldestOrdersBeyondLimit(orders);
+    latestOrdersCache = trimmedOrders;
+    renderCustomerOrders(trimmedOrders);
   } catch (err) {
     console.error('Load orders error:', err);
   }
@@ -2306,6 +2422,8 @@ Object.assign(window, {
   cancelCustomerOrder,
   sendOrderChat,
   loadOrders,
+  openOrdersStatusView,
+  closeOrdersStatusView,
   syncSellerCategorySelect,
   syncSellerPhotoRequirement,
   onSellerPhotoInputChange,

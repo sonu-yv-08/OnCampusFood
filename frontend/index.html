@@ -229,14 +229,14 @@
     <span class="mobile-bar-cta">View Tray ↓</span>
   </div>
 
-  <!-- MY ORDERS STATUS MODAL -->
+  <!-- MY ORDERS HISTORY MODAL -->
   <div id="orders-status-modal" class="modal hidden">
-    <div class="modal-card" style="max-width:680px; max-height:86vh; overflow-y:auto;">
+    <div class="modal-card orders-modal-card">
       <button type="button" class="close-btn" onclick="closeOrdersStatusView()">✕</button>
       <div class="panel-header-row" style="margin-bottom:10px; padding-right:28px;">
         <div>
-          <h3>My Orders & Live Status</h3>
-          <p class="muted" style="font-size:0.82rem;">Track live order status, cancel within 2 minutes, chat with seller, or mail feedback.</p>
+          <h3>My Orders</h3>
+          <p class="muted" style="font-size:0.82rem;">Recent orders history (up to last 10 orders; oldest auto-removed)</p>
         </div>
         <button type="button" class="btn-outline" onclick="loadOrders()">Refresh</button>
       </div>
