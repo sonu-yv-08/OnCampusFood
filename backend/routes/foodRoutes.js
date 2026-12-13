@@ -5,6 +5,29 @@ const router = express.Router();
 const foodCol = db.collection('food_items');
 const usersCol = db.collection('users');
 
+const FOOD_CACHE_TTL_MS = 20000; // 20s cache for GET /api/food
+const SELLER_CACHE_TTL_MS = 60000; // 60s cache for seller phone lookup
+
+let foodCache = {
+  items: null,
+  expiresAt: 0
+};
+
+let sellersCache = {
+  docs: null,
+  expiresAt: 0
+};
+
+function invalidateFoodCache() {
+  foodCache = { items: null, expiresAt: 0 };
+}
+
+function isQuotaError(err) {
+  const code = String(err?.code ?? '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code === '8' || code === 'resource-exhausted' || msg.includes('resource_exhausted') || msg.includes('quota exceeded');
+}
+
 function sanitizeCollege(college) {
   const clean = String(college || '').trim();
   return clean || '';
@@ -12,6 +35,52 @@ function sanitizeCollege(college) {
 
 function extractPhoneDigits(val = '') {
   return String(val || '').replace(/\D/g, '').trim();
+}
+
+async function getAllFoodsCached(allowStaleOnQuota = false) {
+  const now = Date.now();
+  if (Array.isArray(foodCache.items) && now < foodCache.expiresAt) {
+    return foodCache.items;
+  }
+
+  try {
+    const snapshot = await foodCol.get();
+    const items = snapshot.docs
+      .map(doc => {
+        const d = doc.data();
+        return {
+          _id: doc.id,
+          ...d,
+          college: sanitizeCollege(d.college)
+        };
+      })
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    foodCache = {
+      items,
+      expiresAt: now + FOOD_CACHE_TTL_MS
+    };
+    return items;
+  } catch (err) {
+    if (allowStaleOnQuota && isQuotaError(err) && Array.isArray(foodCache.items)) {
+      return foodCache.items;
+    }
+    throw err;
+  }
+}
+
+async function getSellersCached() {
+  const now = Date.now();
+  if (Array.isArray(sellersCache.docs) && now < sellersCache.expiresAt) {
+    return sellersCache.docs;
+  }
+  const snap = await usersCol.where('role', '==', 'seller').get();
+  const docs = snap.docs.map(doc => doc.data() || {});
+  sellersCache = {
+    docs,
+    expiresAt: now + SELLER_CACHE_TTL_MS
+  };
+  return docs;
 }
 
 async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = '') {
@@ -35,9 +104,8 @@ async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = 
   const cleanShop = String(shopName || '').trim().toLowerCase();
   if (cleanShop) {
     try {
-      const snap = await usersCol.where('role', '==', 'seller').get();
-      for (const doc of snap.docs) {
-        const u = doc.data() || {};
+      const sellers = await getSellersCached();
+      for (const u of sellers) {
         const uShop = String(u.shopName || '').trim().toLowerCase();
         const uName = String(u.name || '').trim().toLowerCase();
         if (uShop === cleanShop || uName === cleanShop) {
@@ -56,24 +124,20 @@ async function resolveSellerPhone(sellerId = '', shopName = '', providedPhone = 
 router.get('/', async (req, res) => {
   try {
     const requestedCollege = String(req.query.college || '').trim().toLowerCase();
-    const snapshot = await foodCol.get();
-    let items = snapshot.docs
-      .map(doc => {
-        const d = doc.data();
-        return {
-          _id: doc.id,
-          ...d,
-          college: sanitizeCollege(d.college)
-        };
-      })
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    let items = await getAllFoodsCached(true);
 
     if (requestedCollege) {
       items = items.filter(item => sanitizeCollege(item.college).toLowerCase() === requestedCollege);
     }
 
+    res.set('Cache-Control', 'public, max-age=10');
     res.json(items);
   } catch (err) {
+    if (isQuotaError(err)) {
+      return res.status(503).json({
+        message: '8 RESOURCE_EXHAUSTED: Firestore read quota exceeded. Please retry after quota resets.'
+      });
+    }
     res.status(500).json({ message: err.message });
   }
 });
@@ -115,9 +179,10 @@ router.post('/add', async (req, res) => {
       createdAt: Date.now()
     };
     const docRef = await foodCol.add(newItem);
+    invalidateFoodCache();
     res.status(201).json({ _id: docRef.id, ...newItem });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
 });
 
@@ -128,9 +193,10 @@ router.put('/toggle/:id', async (req, res) => {
     if (!doc.exists) return res.status(404).json({ message: 'Item not found' });
     const updatedStock = !doc.data().inStock;
     await docRef.update({ inStock: updatedStock });
+    invalidateFoodCache();
     res.json({ _id: doc.id, inStock: updatedStock });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
 });
 
@@ -155,22 +221,24 @@ router.delete('/marketplace/:id', async (req, res) => {
     }
 
     await docRef.delete();
+    invalidateFoodCache();
     res.json({
       message: 'Inappropriate Marketplace product deleted.',
       deletedId: id,
       reason: String(req.body?.reason || 'Inappropriate Product').trim()
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
 });
 
 router.delete('/:id', async (req, res) => {
   try {
     await foodCol.doc(req.params.id).delete();
+    invalidateFoodCache();
     res.json({ message: 'Item deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
   }
 });
 
