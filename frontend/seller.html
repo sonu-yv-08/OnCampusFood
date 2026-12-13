@@ -15,14 +15,13 @@
 <body>
   <header class="navbar">
     <div class="nav-inner">
-      <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); goBackToMainPage();">
+      <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); switchToCustomerStorefront();">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
 
       <nav id="seller-nav-actions" class="nav-links">
         <button type="button" id="seller-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openSellerProfileModal()">Profile</button>
         <button type="button" class="btn-outline nav-btn" onclick="switchToCustomerStorefront()">Be Customer</button>
-        <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
         <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
       </nav>
     </div>
@@ -250,11 +249,6 @@
     function switchToCustomerStorefront() {
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.href = './index.html?stay=1';
-    }
-
-    function goBackToMainPage() {
-      sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.replace('./index.html?stay=1');
     }
 
     let uploadedDishDataUrl = '';
@@ -761,7 +755,6 @@
 
     Object.assign(window, {
       switchToCustomerStorefront,
-      goBackToMainPage,
       sellerLogout,
       handlePresetSelect,
       syncMarketplacePhotoRequirement,

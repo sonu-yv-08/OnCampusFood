@@ -15,13 +15,13 @@
 <body>
   <header class="navbar">
     <div class="nav-inner">
-      <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); goBackToMainPage();">
+      <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); switchToCustomerStorefront();">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
 
       <nav id="admin-nav-actions" class="nav-links">
         <button type="button" id="admin-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openAdminProfileModal()">Profile</button>
-        <button type="button" class="btn-outline nav-btn" onclick="goBackToMainPage()">← Back</button>
+        <button type="button" class="btn-outline nav-btn" onclick="switchToCustomerStorefront()">Be Customer</button>
         <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
       </nav>
     </div>
@@ -94,9 +94,9 @@
   </footer>
 
   <script>
-    window.goBackToMainPage = window.goBackToMainPage || function () {
+    window.switchToCustomerStorefront = window.switchToCustomerStorefront || function () {
       try { sessionStorage.setItem('ocf_stay_storefront', '1'); } catch (e) {}
-      window.location.replace('./index.html?stay=1');
+      window.location.href = './index.html?stay=1';
     };
     window.adminLogout = window.adminLogout || function () {
       if (!confirm('Are you sure you want to log out?')) return;
@@ -175,9 +175,9 @@
       window.location.replace('./index.html?stay=1');
     }
 
-    function goBackToMainPage() {
+    function switchToCustomerStorefront() {
       sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.replace('./index.html?stay=1');
+      window.location.href = './index.html?stay=1';
     }
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
@@ -569,7 +569,7 @@
     }
 
     Object.assign(window, {
-      goBackToMainPage,
+      switchToCustomerStorefront,
       adminLogout,
       markPayoutSettled,
       acceptSellerRequest,
