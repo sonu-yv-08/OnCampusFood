@@ -292,16 +292,6 @@
       selectEl.value = current && list.includes(current) ? current : '';
     };
 
-    try {
-      const mod = await import('./colleges.js');
-      if (typeof mod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
-      if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
-      if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
-      if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
-    } catch {
-      // Fallback helpers active
-    }
-
     const isLocalHost =
       window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1';
@@ -349,7 +339,7 @@
     }
 
     function getUserId(user) {
-      return user?.id || user?._id || '';
+      return String(user?.id || user?._id || user?.userId || '').trim();
     }
 
     function escapeHtml(str = '') {
@@ -592,7 +582,7 @@
       try {
         return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
       } catch {
-        return { ok: false, status: res.status, data: {} };
+        return { ok: false, status: res.status, data: { message: `Server returned non-JSON (HTTP ${res.status})` } };
       }
     }
 
@@ -987,14 +977,14 @@
             image
           })
         });
-        const { ok, data } = await parseJsonSafe(res);
-        if (!ok) return alert(data.message || 'Could not publish product.');
+        const { ok, status, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data?.message || `Could not publish product (HTTP ${status}).`);
         e.target.reset();
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), targetCollege);
         syncCategoryDropdownForPreset(false, 'Snacks');
         document.getElementById('food-available').checked = true;
         clearDishPhoto();
-        loadSellerMenu();
+        await loadSellerMenu();
       } catch (err) {
         alert('Publish error: ' + err.message);
       } finally {
@@ -1004,13 +994,26 @@
     }
 
     async function loadSellerMenu() {
+      const listEl = document.getElementById('seller-menu-list');
+      if (!listEl) return;
       try {
         const res = await fetch(`${API_URL}/food`, { headers: getAuthHeaders(false) });
-        const { ok, data } = await parseJsonSafe(res);
-        if (!ok || !Array.isArray(data)) return;
-        const uid = getUserId(currentUser);
-        const myItems = data.filter(f => f.sellerId === uid);
-        document.getElementById('seller-menu-list').innerHTML = myItems.map(item => `
+        const { ok, status, data } = await parseJsonSafe(res);
+        if (!ok || !Array.isArray(data)) {
+          listEl.innerHTML = `<p class="muted">${escapeHtml(data?.message || `Could not load products (HTTP ${status}).`)}</p>`;
+          return;
+        }
+        const uid = getUserId(currentUser).toLowerCase();
+        const myShop = String(currentUser?.shopName || '').trim().toLowerCase();
+        const myItems = data.filter(f => {
+          if (!f) return false;
+          const sid = String(f.sellerId || '').trim().toLowerCase();
+          const sname = String(f.shopName || '').trim().toLowerCase();
+          if (uid && sid && uid === sid) return true;
+          if (myShop && sname && myShop === sname) return true;
+          return false;
+        });
+        listEl.innerHTML = myItems.map(item => `
           <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
             <div>
               <strong>${escapeHtml(item.name)}</strong>
@@ -1024,6 +1027,7 @@
         `).join('') || '<p class="muted">No products added yet.</p>';
       } catch (err) {
         console.error('Seller menu error:', err);
+        listEl.innerHTML = `<p class="muted">Error loading products: ${escapeHtml(err?.message || 'Network error')}</p>`;
       }
     }
 
@@ -1434,7 +1438,7 @@
               <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
             </div>
             <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
-            <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+            <p style="margin-top:6px;">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
             <p style="margin-top:6px; font-size:0.85rem;">
               Mode: <strong>${o.paymentMethod}</strong> ·
               ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
@@ -1519,13 +1523,19 @@
     }
 
     async function loadSellerOrders(forceRender = false) {
+      const listEl = document.getElementById('seller-orders-list');
       try {
         const uid = getUserId(currentUser);
         const res = await fetch(`${API_URL}/orders?role=seller&userId=${encodeURIComponent(uid)}`, {
           headers: getAuthHeaders(false)
         });
-        const { ok, data: orders } = await parseJsonSafe(res);
-        if (!ok || !Array.isArray(orders)) return;
+        const { ok, status, data: orders } = await parseJsonSafe(res);
+        if (!ok || !Array.isArray(orders)) {
+          if (listEl && !sellerOrdersCache.length) {
+            listEl.innerHTML = `<p class="muted">${escapeHtml(orders?.message || `Could not load orders (HTTP ${status}).`)}</p>`;
+          }
+          return;
+        }
 
         sellerOrdersCache = orders;
         renderSellerEarningsSummary(orders);
@@ -1536,17 +1546,21 @@
         }
 
         const nextSig = computeOrdersSignature(orders);
-        if (!forceRender && nextSig === lastRenderedOrdersSignature && document.getElementById('seller-orders-list')?.children.length) {
+        if (!forceRender && nextSig === lastRenderedOrdersSignature && listEl?.children.length) {
           return;
         }
         lastRenderedOrdersSignature = nextSig;
         renderSellerOrders(orders);
       } catch (err) {
         console.error('Seller orders error:', err);
+        if (listEl && !sellerOrdersCache.length) {
+          listEl.innerHTML = `<p class="muted">Error loading orders: ${escapeHtml(err?.message || 'Network error')}</p>`;
+        }
       }
     }
 
-    if (currentUser && currentUser.role === 'seller') {
+    function bootstrapSellerDashboard() {
+      if (!currentUser || currentUser.role !== 'seller') return;
       renderCollegeSelectOptions(
         document.getElementById('seller-product-college'),
         getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
@@ -1557,6 +1571,23 @@
       loadSellerMenu();
       loadSellerOrders(true);
       syncSellerAdminChat(false);
+    }
+
+    import('./colleges.js')
+      .then(mod => {
+        if (typeof mod.DEFAULT_COLLEGE === 'string') DEFAULT_COLLEGE = mod.DEFAULT_COLLEGE;
+        if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
+        if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
+        if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
+        renderCollegeSelectOptions(
+          document.getElementById('seller-product-college'),
+          getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE)
+        );
+      })
+      .catch(() => {});
+
+    if (currentUser && currentUser.role === 'seller') {
+      bootstrapSellerDashboard();
       setInterval(() => {
         updateSellerLiveTimers();
       }, 1000);
