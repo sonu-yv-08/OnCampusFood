@@ -10,6 +10,10 @@
   flex-wrap: wrap;
 }
 
+#seller-profile-menu-slot .profile-dropdown-menu {
+  min-width: 176px;
+}
+
 #seller-shop-badge {
   display: inline-flex;
   align-items: center;

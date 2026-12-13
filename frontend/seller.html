@@ -43,8 +43,6 @@
           <h2>Seller Kitchen Dashboard</h2>
         </div>
         <div class="seller-topbar-actions">
-          <button type="button" class="btn-outline nav-btn" onclick="openSellerAdminChatModal()">Chat Admin</button>
-          <a id="seller-mail-admin-btn" href="mailto:oncampusfood14@gmail.com?subject=Seller%20Support%20-%20OnCampusFood" class="btn-outline nav-btn" style="text-decoration:none;">Mail Admin</a>
           <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders(true)">Refresh Orders</button>
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
         </div>
@@ -139,9 +137,8 @@
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
             <div>
               <h3>Incoming Student Orders</h3>
-              <p class="muted">Accept or reject orders and chat directly with students.</p>
+              <p class="muted">Live orders appear here. Completed/rejected orders stay for 3 min before moving to Order Delivered.</p>
             </div>
-            <a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>
           </div>
           <div id="seller-earnings-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin:12px 0;">
             <div class="stat-pill">Completed Orders: <strong>0</strong></div>
@@ -158,7 +155,7 @@
     <div class="modal-card orders-modal-card">
       <button type="button" class="close-btn" onclick="closeSellerDeliveredOrdersModal()">✕</button>
       <h3>Order Delivered</h3>
-      <p class="muted" style="font-size:0.84rem; margin-bottom:10px;">Orders completed and marked Delivered for your kitchen.</p>
+      <p class="muted" style="font-size:0.84rem; margin-bottom:10px;">Orders completed or finished after the 3-minute live window.</p>
       <div id="seller-delivered-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;"></div>
       <div id="seller-delivered-orders-list" class="order-list"></div>
     </div>
@@ -266,6 +263,7 @@
     ];
     const FALLBACK_DEFAULT = '';
     const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
+    const THREE_MIN_MS = 3 * 60 * 1000;
 
     let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
     let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
@@ -337,6 +335,7 @@
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
     let sellerRejectTimestamps = JSON.parse(localStorage.getItem('hb_seller_reject_at')) || {};
+    let sellerDeliveredTimestamps = JSON.parse(localStorage.getItem('hb_seller_delivered_at')) || {};
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
     let lastRenderedOrdersSignature = '';
@@ -587,13 +586,6 @@
       syncSellerVerificationPreview();
     }
 
-    function syncSellerMailLink() {
-      const topBtn = document.getElementById('seller-mail-admin-btn');
-      if (!topBtn) return;
-      const shop = encodeURIComponent(currentUser?.shopName || currentUser?.name || 'Seller');
-      topBtn.href = `mailto:${ADMIN_SUPPORT_EMAIL}?subject=${encodeURIComponent('Seller Query - OnCampusFood')}&body=${encodeURIComponent(`Shop: ${decodeURIComponent(shop)}\nEmail: ${currentUser?.email || ''}\n\nQuery:\n`)}`;
-    }
-
     async function parseJsonSafe(res) {
       const rawText = await res.text();
       if (!rawText) return { ok: res.ok, status: res.status, data: {} };
@@ -637,6 +629,49 @@
       }
     }
 
+    function getSellerFinishedTimestampMs(order) {
+      const id = String(order?._id || '');
+      if (order.orderStatus === 'Delivered') {
+        if (sellerDeliveredTimestamps[id]) return Number(sellerDeliveredTimestamps[id]);
+        const ts = Number(order.deliveredAt || order.updatedAt || Date.now());
+        sellerDeliveredTimestamps[id] = ts;
+        localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
+        return ts;
+      }
+      if (order.orderStatus === 'Rejected by Seller') {
+        if (sellerRejectTimestamps[id]) return Number(sellerRejectTimestamps[id]);
+        const ts = Number(order.rejectedAt || order.updatedAt || Date.now());
+        sellerRejectTimestamps[id] = ts;
+        localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
+        return ts;
+      }
+      return 0;
+    }
+
+    function isSellerOrderInLiveWindow(order) {
+      if (!order) return false;
+      if (order.orderStatus === 'Cancelled by Customer') return false;
+      if (order.orderStatus === 'Delivered' || order.orderStatus === 'Rejected by Seller') {
+        const finishedAt = getSellerFinishedTimestampMs(order);
+        return (Date.now() - finishedAt) < THREE_MIN_MS;
+      }
+      return true;
+    }
+
+    function getRemainingSellerWindowMs(order) {
+      if (!order) return 0;
+      if (order.orderStatus !== 'Delivered' && order.orderStatus !== 'Rejected by Seller') return 0;
+      const finishedAt = getSellerFinishedTimestampMs(order);
+      return Math.max(0, THREE_MIN_MS - (Date.now() - finishedAt));
+    }
+
+    function formatCountdown(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
     function openSellerDeliveredOrdersModal() {
       const modal = document.getElementById('seller-delivered-modal');
       if (!modal) return;
@@ -656,28 +691,38 @@
       if (!summaryEl || !listEl) return;
 
       const uid = getUserId(currentUser);
-      const deliveredOrders = (Array.isArray(orders) ? orders : []).filter(o => o.orderStatus === 'Delivered');
-      const totalEarned = deliveredOrders.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
+      const completedOrders = (Array.isArray(orders) ? orders : []).filter(
+        o => o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller'
+      );
+      const deliveredOnly = completedOrders.filter(o => o.orderStatus === 'Delivered');
+      const totalEarned = deliveredOnly.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
 
       summaryEl.innerHTML = `
-        <div class="stat-pill">Delivered Orders: <strong>${deliveredOrders.length}</strong></div>
+        <div class="stat-pill">Delivered Orders: <strong>${deliveredOnly.length}</strong></div>
         <div class="stat-pill">Total Earned: <strong>₹${totalEarned}</strong></div>
       `;
 
-      listEl.innerHTML = deliveredOrders.map(o => `
-        <div class="order-card">
-          <div class="order-top">
-            <span>Order #${escapeHtml(String(o._id || '').slice(-5).toUpperCase())} · ${escapeHtml(o.customerName)}</span>
-            <span class="status-tag badge-confirmed">${escapeHtml(o.orderStatus)}</span>
+      listEl.innerHTML = completedOrders.map(o => {
+        const isDelivered = o.orderStatus === 'Delivered';
+        const shortReason = String(o.rejectionReason || '').trim().slice(0, 80);
+        return `
+          <div class="order-card">
+            <div class="order-top">
+              <span>Order #${escapeHtml(String(o._id || '').slice(-5).toUpperCase())} · ${escapeHtml(o.customerName)}</span>
+              <span class="status-tag ${isDelivered ? 'badge-confirmed' : 'badge-rejected'}">${escapeHtml(o.orderStatus)}</span>
+            </div>
+            <p class="muted" style="font-size:0.82rem;">Address: <strong>${escapeHtml(o.deliveryAddress || 'Not provided')}</strong> · Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong></p>
+            <p style="margin-top:6px;">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+            ${!isDelivered && shortReason ? `
+              <p class="muted" style="margin-top:6px; font-size:0.8rem;">Reason: <strong>${escapeHtml(shortReason)}</strong></p>
+            ` : ''}
+            <p style="margin-top:6px; font-size:0.84rem;">
+              Mode: <strong>${escapeHtml(o.paymentMethod || '')}</strong> ·
+              <span class="paid-tag">${escapeHtml(o.paymentStatus || '')}</span>
+            </p>
           </div>
-          <p class="muted" style="font-size:0.82rem;">Address: <strong>${escapeHtml(o.deliveryAddress || 'Not provided')}</strong> · Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong></p>
-          <p style="margin-top:6px;">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
-          <p style="margin-top:6px; font-size:0.84rem;">
-            Mode: <strong>${escapeHtml(o.paymentMethod || '')}</strong> ·
-            <span class="paid-tag">${escapeHtml(o.paymentStatus || '')}</span>
-          </p>
-        </div>
-      `).join('') || '<p class="muted">No delivered orders yet.</p>';
+        `;
+      }).join('') || '<p class="muted">No delivered orders yet.</p>';
     }
 
     function openSellerProfileModal() {
@@ -757,7 +802,6 @@
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
         refreshSellerProfileButton();
         syncSellerVerificationUI();
-        syncSellerMailLink();
         closeSellerProfileModal();
         alert('Seller profile updated!');
       } catch {
@@ -1298,6 +1342,7 @@
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
       if (paymentStatus) body.paymentStatus = paymentStatus;
+      const nowMs = Date.now();
 
       if (orderStatus === 'Rejected by Seller') {
         const reason = getSelectedRejectReason(orderId);
@@ -1306,10 +1351,16 @@
         }
         body.rejectionReason = reason;
         if (!sellerRejectTimestamps[orderId]) {
-          sellerRejectTimestamps[orderId] = Date.now();
+          sellerRejectTimestamps[orderId] = nowMs;
           localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
         }
         body.rejectedAt = sellerRejectTimestamps[orderId];
+      } else if (orderStatus === 'Delivered') {
+        if (!sellerDeliveredTimestamps[orderId]) {
+          sellerDeliveredTimestamps[orderId] = nowMs;
+          localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
+        }
+        body.deliveredAt = sellerDeliveredTimestamps[orderId];
       }
 
       await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
@@ -1325,8 +1376,25 @@
         const chatArr = Array.isArray(o.chat)
           ? o.chat
           : (Array.isArray(o.messages) ? o.messages : (Array.isArray(o.chatMessages) ? o.chatMessages : []));
-        return `${o._id}|${o.orderStatus}|${o.paymentStatus}|${o.rejectionReason || ''}|${chatArr.length}`;
+        const isLive = isSellerOrderInLiveWindow(o) ? '1' : '0';
+        return `${o._id}|${o.orderStatus}|${o.paymentStatus}|${o.rejectionReason || ''}|${chatArr.length}|${isLive}`;
       }).join('||');
+    }
+
+    function updateSellerLiveTimers() {
+      document.querySelectorAll('[data-seller-live-order-id]').forEach(el => {
+        const oid = el.getAttribute('data-seller-live-order-id');
+        const order = sellerOrdersCache.find(o => String(o._id) === String(oid));
+        if (!order || !isSellerOrderInLiveWindow(order)) {
+          loadSellerOrders(true);
+          return;
+        }
+        const remMs = getRemainingSellerWindowMs(order);
+        const timerEl = el.querySelector('[data-seller-live-timer]');
+        if (timerEl && remMs > 0) {
+          timerEl.innerText = formatCountdown(remMs);
+        }
+      });
     }
 
     function renderSellerOrders(orders) {
@@ -1358,53 +1426,62 @@
         };
       });
 
-      document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
-        <div class="order-card">
-          <div class="order-top">
-            <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
-            <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
-          </div>
-          <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
-          <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
-          <p style="margin-top:6px; font-size:0.85rem;">
-            Mode: <strong>${o.paymentMethod}</strong> ·
-            ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
-            <span class="paid-tag">${o.paymentStatus}</span>
-          </p>
-          ${o.orderStatus === 'Rejected by Seller' && o.rejectionReason ? `
-            <p class="muted" style="margin-top:6px; font-size:0.8rem;">Reason: <strong>${escapeHtml(String(o.rejectionReason).slice(0, 80))}</strong></p>
-          ` : ''}
-          ${o.orderStatus === 'Pending Seller Approval' ? `
-            <div class="seller-order-actions" style="flex-direction:column; align-items:stretch; gap:8px;">
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
-                  Accept Order
-                </button>
-                <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
-                  Reject Order
-                </button>
+      const liveOrders = (Array.isArray(orders) ? orders : []).filter(isSellerOrderInLiveWindow);
+
+      document.getElementById('seller-orders-list').innerHTML = liveOrders.map(o => {
+        const isFinishedInGrace = o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller';
+        const remMs = isFinishedInGrace ? getRemainingSellerWindowMs(o) : 0;
+        return `
+          <div class="order-card" ${isFinishedInGrace ? `data-seller-live-order-id="${o._id}"` : ''}>
+            <div class="order-top">
+              <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
+              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+            </div>
+            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
+            <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+            <p style="margin-top:6px; font-size:0.85rem;">
+              Mode: <strong>${o.paymentMethod}</strong> ·
+              ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
+              <span class="paid-tag">${o.paymentStatus}</span>
+            </p>
+            ${o.orderStatus === 'Rejected by Seller' && o.rejectionReason ? `
+              <p class="muted" style="margin-top:6px; font-size:0.8rem;">Reason: <strong>${escapeHtml(String(o.rejectionReason).slice(0, 80))}</strong></p>
+            ` : ''}
+            ${isFinishedInGrace && remMs > 0 ? `
+              <p class="muted" style="margin-top:6px; font-size:0.78rem;">Moves to Order Delivered in <strong data-seller-live-timer>${formatCountdown(remMs)}</strong></p>
+            ` : ''}
+            ${o.orderStatus === 'Pending Seller Approval' ? `
+              <div class="seller-order-actions" style="flex-direction:column; align-items:stretch; gap:8px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
+                    Accept Order
+                  </button>
+                  <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
+                    Reject Order
+                  </button>
+                </div>
+                <select id="reject-reason-select-${o._id}" onchange="handleRejectReasonSelectChange('${o._id}')" style="margin-top:0; padding:8px 10px; font-size:0.82rem;">
+                  <option value="">-- Select Rejection Reason (Required to Reject) --</option>
+                  <option value="Out of Stock">Out of Stock</option>
+                  <option value="Kitchen Busy / High Rush">Kitchen Busy / High Rush</option>
+                  <option value="Item Unavailable">Item Unavailable</option>
+                  <option value="Hostel / Block Unreachable">Hostel / Block Unreachable</option>
+                  <option value="OTHER">Other (Type Short Reason)</option>
+                </select>
+                <input type="text" id="reject-reason-custom-${o._id}" class="hidden" maxlength="80" placeholder="Short reason (e.g. Store closing soon)" style="margin-top:0; padding:8px 10px; font-size:0.82rem;" />
               </div>
-              <select id="reject-reason-select-${o._id}" onchange="handleRejectReasonSelectChange('${o._id}')" style="margin-top:0; padding:8px 10px; font-size:0.82rem;">
-                <option value="">-- Select Rejection Reason (Required to Reject) --</option>
-                <option value="Out of Stock">Out of Stock</option>
-                <option value="Kitchen Busy / High Rush">Kitchen Busy / High Rush</option>
-                <option value="Item Unavailable">Item Unavailable</option>
-                <option value="Hostel / Block Unreachable">Hostel / Block Unreachable</option>
-                <option value="OTHER">Other (Type Short Reason)</option>
-              </select>
-              <input type="text" id="reject-reason-custom-${o._id}" class="hidden" maxlength="80" placeholder="Short reason (e.g. Store closing soon)" style="margin-top:0; padding:8px 10px; font-size:0.82rem;" />
-            </div>
-          ` : ''}
-          ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
-            <div class="seller-order-actions">
-              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
-              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
-              <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
-            </div>
-          ` : ''}
-          ${renderChatBox(o)}
-        </div>
-      `).join('') || '<p class="muted">No incoming orders yet.</p>';
+            ` : ''}
+            ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
+              <div class="seller-order-actions">
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
+                <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
+              </div>
+            ` : ''}
+            ${renderChatBox(o)}
+          </div>
+        `;
+      }).join('') || '<p class="muted">No live incoming orders right now.</p>';
 
       document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
         const oid = listEl.id.replace('chat-list-', '');
@@ -1481,10 +1558,12 @@
       syncMarketplacePhotoRequirement();
       refreshSellerProfileButton();
       syncSellerVerificationUI();
-      syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders(true);
       syncSellerAdminChat(false);
+      setInterval(() => {
+        updateSellerLiveTimers();
+      }, 1000);
       setInterval(() => {
         if (!document.hidden) {
           loadSellerOrders(false);
