@@ -284,7 +284,7 @@ router.post('/admin-seller-chat/:sellerId', async (req, res) => {
 
 router.put('/status/:id', async (req, res) => {
   try {
-    const { orderStatus, paymentStatus } = req.body;
+    const { orderStatus, paymentStatus, rejectionReason, rejectedAt } = req.body;
     const docRef = ordersCol.doc(req.params.id);
     const doc = await docRef.get();
     if (!doc.exists) return res.status(404).json({ message: 'Order not found' });
@@ -296,6 +296,12 @@ router.put('/status/:id', async (req, res) => {
     if (paymentStatus === 'Verified & Paid' && current.orderStatus === 'Pending Seller Approval') updates.orderStatus = 'Order Confirmed';
     if (paymentStatus === 'Rejected (Invalid UTR)') updates.orderStatus = 'Rejected by Seller';
     if (orderStatus === 'Delivered' && current.paymentMethod === 'COD') updates.paymentStatus = 'COD Collected';
+
+    if (orderStatus === 'Rejected by Seller' || paymentStatus === 'Rejected (Invalid UTR)') {
+      const cleanReason = String(rejectionReason || '').trim().slice(0, 80) || 'Item Unavailable';
+      updates.rejectionReason = cleanReason;
+      updates.rejectedAt = Number(rejectedAt) || current.rejectedAt || Date.now();
+    }
 
     await docRef.update(updates);
     res.json({ _id: doc.id, ...current, ...updates });

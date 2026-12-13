@@ -317,6 +317,7 @@
     let onLiveCameraCapturedCallback = null;
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
+    let sellerRejectTimestamps = JSON.parse(localStorage.getItem('hb_seller_reject_at')) || {};
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
 
@@ -1174,10 +1175,43 @@
       }
     }
 
+    function handleRejectReasonSelectChange(orderId) {
+      const sel = document.getElementById(`reject-reason-select-${orderId}`);
+      const customInp = document.getElementById(`reject-reason-custom-${orderId}`);
+      if (!sel || !customInp) return;
+      customInp.classList.toggle('hidden', sel.value !== 'OTHER');
+      if (sel.value === 'OTHER') customInp.focus();
+    }
+
+    function getSelectedRejectReason(orderId) {
+      const sel = document.getElementById(`reject-reason-select-${orderId}`);
+      const customInp = document.getElementById(`reject-reason-custom-${orderId}`);
+      const chosen = String(sel?.value || '').trim();
+      if (!chosen) return '';
+      if (chosen === 'OTHER') {
+        return String(customInp?.value || '').trim().slice(0, 80);
+      }
+      return chosen.slice(0, 80);
+    }
+
     async function updateOrder(orderId, orderStatus, paymentStatus) {
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
       if (paymentStatus) body.paymentStatus = paymentStatus;
+
+      if (orderStatus === 'Rejected by Seller') {
+        const reason = getSelectedRejectReason(orderId);
+        if (!reason) {
+          return alert('Please choose a short rejection reason before rejecting the order.');
+        }
+        body.rejectionReason = reason;
+        if (!sellerRejectTimestamps[orderId]) {
+          sellerRejectTimestamps[orderId] = Date.now();
+          localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
+        }
+        body.rejectedAt = sellerRejectTimestamps[orderId];
+      }
+
       await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
         method: 'PUT',
         headers: getAuthHeaders(true),
@@ -1217,14 +1251,28 @@
             ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
             <span class="paid-tag">${o.paymentStatus}</span>
           </p>
+          ${o.orderStatus === 'Rejected by Seller' && o.rejectionReason ? `
+            <p class="muted" style="margin-top:6px; font-size:0.8rem;">Reason: <strong>${escapeHtml(String(o.rejectionReason).slice(0, 80))}</strong></p>
+          ` : ''}
           ${o.orderStatus === 'Pending Seller Approval' ? `
-            <div class="seller-order-actions">
-              <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
-                Accept Order
-              </button>
-              <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
-                Reject Order
-              </button>
+            <div class="seller-order-actions" style="flex-direction:column; align-items:stretch; gap:8px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
+                  Accept Order
+                </button>
+                <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
+                  Reject Order
+                </button>
+              </div>
+              <select id="reject-reason-select-${o._id}" onchange="handleRejectReasonSelectChange('${o._id}')" style="margin-top:0; padding:8px 10px; font-size:0.82rem;">
+                <option value="">-- Select Rejection Reason (Required to Reject) --</option>
+                <option value="Out of Stock">Out of Stock</option>
+                <option value="Kitchen Busy / High Rush">Kitchen Busy / High Rush</option>
+                <option value="Item Unavailable">Item Unavailable</option>
+                <option value="Hostel / Block Unreachable">Hostel / Block Unreachable</option>
+                <option value="OTHER">Other (Type Short Reason)</option>
+              </select>
+              <input type="text" id="reject-reason-custom-${o._id}" class="hidden" maxlength="80" placeholder="Short reason (e.g. Store closing soon)" style="margin-top:0; padding:8px 10px; font-size:0.82rem;" />
             </div>
           ` : ''}
           ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
@@ -1313,6 +1361,7 @@
       deleteFood,
       sendOrderChat,
       openWhatsappForOrder,
+      handleRejectReasonSelectChange,
       updateOrder,
       loadSellerOrders,
       openSellerProfileModal,
