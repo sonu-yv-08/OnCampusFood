@@ -20,9 +20,17 @@
       </a>
 
       <nav id="seller-nav-actions" class="nav-links">
-        <button type="button" id="seller-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openSellerProfileModal()">Profile</button>
         <button type="button" class="btn-outline nav-btn" onclick="switchToCustomerStorefront()">Be Customer</button>
-        <button type="button" class="btn-primary nav-btn" onclick="sellerLogout()">Logout</button>
+        <div id="seller-profile-menu-slot" class="profile-menu-wrap">
+          <button type="button" id="seller-profile-btn" class="btn-outline nav-btn profile-chip-btn" aria-expanded="false" onclick="toggleSellerProfileMenu(event)">Profile</button>
+          <div id="seller-profile-dropdown-menu" class="profile-dropdown-menu hidden" role="menu">
+            <button type="button" class="profile-menu-item" role="menuitem" onclick="closeSellerProfileMenu(); openSellerProfileModal();">My Profile</button>
+            <button type="button" class="profile-menu-item" role="menuitem" onclick="closeSellerProfileMenu(); openSellerDeliveredOrdersModal();">Order Delivered</button>
+            <button type="button" class="profile-menu-item" role="menuitem" onclick="closeSellerProfileMenu(); openSellerAdminChatModal();">Chat Admin</button>
+            <button type="button" class="profile-menu-item" role="menuitem" onclick="closeSellerProfileMenu(); triggerSellerMailAdmin();">Mail Admin</button>
+            <button type="button" class="profile-menu-item danger" role="menuitem" onclick="closeSellerProfileMenu(); sellerLogout();">Logout</button>
+          </div>
+        </div>
       </nav>
     </div>
   </header>
@@ -37,7 +45,7 @@
         <div class="seller-topbar-actions">
           <button type="button" class="btn-outline nav-btn" onclick="openSellerAdminChatModal()">Chat Admin</button>
           <a id="seller-mail-admin-btn" href="mailto:oncampusfood14@gmail.com?subject=Seller%20Support%20-%20OnCampusFood" class="btn-outline nav-btn" style="text-decoration:none;">Mail Admin</a>
-          <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders()">Refresh Orders</button>
+          <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders(true)">Refresh Orders</button>
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
         </div>
       </div>
@@ -144,6 +152,17 @@
       </div>
     </section>
   </main>
+
+  <!-- SELLER DELIVERED ORDERS MODAL -->
+  <div id="seller-delivered-modal" class="modal hidden">
+    <div class="modal-card orders-modal-card">
+      <button type="button" class="close-btn" onclick="closeSellerDeliveredOrdersModal()">✕</button>
+      <h3>Order Delivered</h3>
+      <p class="muted" style="font-size:0.84rem; margin-bottom:10px;">Orders completed and marked Delivered for your kitchen.</p>
+      <div id="seller-delivered-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;"></div>
+      <div id="seller-delivered-orders-list" class="order-list"></div>
+    </div>
+  </div>
 
   <!-- SELLER PROFILE MODAL -->
   <div id="seller-profile-modal" class="modal hidden">
@@ -320,6 +339,7 @@
     let sellerRejectTimestamps = JSON.parse(localStorage.getItem('hb_seller_reject_at')) || {};
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
+    let lastRenderedOrdersSignature = '';
 
     function getAuthHeaders(includeJson = true) {
       const headers = {};
@@ -340,6 +360,43 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
     }
+
+    function closeSellerProfileMenu() {
+      const menu = document.getElementById('seller-profile-dropdown-menu');
+      const btn = document.getElementById('seller-profile-btn');
+      if (menu) menu.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleSellerProfileMenu(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById('seller-profile-dropdown-menu');
+      const btn = document.getElementById('seller-profile-btn');
+      if (!menu) return;
+      const isHidden = menu.classList.contains('hidden');
+      closeSellerProfileMenu();
+      if (isHidden) {
+        menu.classList.remove('hidden');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+      }
+    }
+
+    function triggerSellerMailAdmin() {
+      const shop = encodeURIComponent(currentUser?.shopName || currentUser?.name || 'Seller');
+      window.location.href = `mailto:${ADMIN_SUPPORT_EMAIL}?subject=${encodeURIComponent('Seller Query - OnCampusFood')}&body=${encodeURIComponent(`Shop: ${decodeURIComponent(shop)}\nEmail: ${currentUser?.email || ''}\n\nQuery:\n`)}`;
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#seller-profile-menu-slot')) {
+        closeSellerProfileMenu();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeSellerProfileMenu();
+      }
+    });
 
     function normalizeWhatsappNumber(rawPhone = '') {
       const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -578,6 +635,49 @@
           : '';
         btn.innerHTML = `${avatarHtml}Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
       }
+    }
+
+    function openSellerDeliveredOrdersModal() {
+      const modal = document.getElementById('seller-delivered-modal');
+      if (!modal) return;
+      renderSellerDeliveredOrdersModal(sellerOrdersCache);
+      modal.classList.remove('hidden');
+      loadSellerOrders(true);
+    }
+
+    function closeSellerDeliveredOrdersModal() {
+      const modal = document.getElementById('seller-delivered-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function renderSellerDeliveredOrdersModal(orders) {
+      const summaryEl = document.getElementById('seller-delivered-summary');
+      const listEl = document.getElementById('seller-delivered-orders-list');
+      if (!summaryEl || !listEl) return;
+
+      const uid = getUserId(currentUser);
+      const deliveredOrders = (Array.isArray(orders) ? orders : []).filter(o => o.orderStatus === 'Delivered');
+      const totalEarned = deliveredOrders.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
+
+      summaryEl.innerHTML = `
+        <div class="stat-pill">Delivered Orders: <strong>${deliveredOrders.length}</strong></div>
+        <div class="stat-pill">Total Earned: <strong>₹${totalEarned}</strong></div>
+      `;
+
+      listEl.innerHTML = deliveredOrders.map(o => `
+        <div class="order-card">
+          <div class="order-top">
+            <span>Order #${escapeHtml(String(o._id || '').slice(-5).toUpperCase())} · ${escapeHtml(o.customerName)}</span>
+            <span class="status-tag badge-confirmed">${escapeHtml(o.orderStatus)}</span>
+          </div>
+          <p class="muted" style="font-size:0.82rem;">Address: <strong>${escapeHtml(o.deliveryAddress || 'Not provided')}</strong> · Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong></p>
+          <p style="margin-top:6px;">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+          <p style="margin-top:6px; font-size:0.84rem;">
+            Mode: <strong>${escapeHtml(o.paymentMethod || '')}</strong> ·
+            <span class="paid-tag">${escapeHtml(o.paymentStatus || '')}</span>
+          </p>
+        </div>
+      `).join('') || '<p class="muted">No delivered orders yet.</p>';
     }
 
     function openSellerProfileModal() {
@@ -1050,7 +1150,7 @@
             })
           });
           if (res.ok) {
-            await loadSellerOrders();
+            await loadSellerOrders(true);
             break;
           }
         } catch {
@@ -1217,15 +1317,35 @@
         headers: getAuthHeaders(true),
         body: JSON.stringify(body)
       });
-      loadSellerOrders();
+      loadSellerOrders(true);
+    }
+
+    function computeOrdersSignature(orders) {
+      return (Array.isArray(orders) ? orders : []).map(o => {
+        const chatArr = Array.isArray(o.chat)
+          ? o.chat
+          : (Array.isArray(o.messages) ? o.messages : (Array.isArray(o.chatMessages) ? o.chatMessages : []));
+        return `${o._id}|${o.orderStatus}|${o.paymentStatus}|${o.rejectionReason || ''}|${chatArr.length}`;
+      }).join('||');
     }
 
     function renderSellerOrders(orders) {
+      const prevWinScrollY = window.scrollY;
+      const prevWinScrollX = window.scrollX;
+
       const activeEl = document.activeElement;
       const activeChatId = activeEl && activeEl.id && activeEl.id.startsWith('chat-input-') ? activeEl.id : null;
       const draftTexts = {};
       document.querySelectorAll('[id^="chat-input-"]').forEach(inp => {
         if (inp.value) draftTexts[inp.id] = inp.value;
+      });
+
+      const rejectReasonDrafts = {};
+      document.querySelectorAll('[id^="reject-reason-select-"]').forEach(sel => {
+        if (sel.value) rejectReasonDrafts[sel.id] = sel.value;
+      });
+      document.querySelectorAll('[id^="reject-reason-custom-"]').forEach(inp => {
+        if (inp.value) rejectReasonDrafts[inp.id] = inp.value;
       });
 
       const chatScrollStates = {};
@@ -1301,17 +1421,31 @@
         }
       });
 
+      Object.entries(rejectReasonDrafts).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = val;
+        if (id.startsWith('reject-reason-select-')) {
+          const oid = id.replace('reject-reason-select-', '');
+          handleRejectReasonSelectChange(oid);
+        }
+      });
+
       Object.entries(draftTexts).forEach(([id, val]) => {
         const inp = document.getElementById(id);
         if (inp) inp.value = val;
       });
       if (activeChatId) {
         const inp = document.getElementById(activeChatId);
-        if (inp) inp.focus();
+        if (inp) inp.focus({ preventScroll: true });
       }
+
+      requestAnimationFrame(() => {
+        window.scrollTo(prevWinScrollX, prevWinScrollY);
+      });
     }
 
-    async function loadSellerOrders() {
+    async function loadSellerOrders(forceRender = false) {
       try {
         const uid = getUserId(currentUser);
         const res = await fetch(`${API_URL}/orders?role=seller&userId=${encodeURIComponent(uid)}`, {
@@ -1322,6 +1456,17 @@
 
         sellerOrdersCache = orders;
         renderSellerEarningsSummary(orders);
+
+        const deliveredModal = document.getElementById('seller-delivered-modal');
+        if (deliveredModal && !deliveredModal.classList.contains('hidden')) {
+          renderSellerDeliveredOrdersModal(orders);
+        }
+
+        const nextSig = computeOrdersSignature(orders);
+        if (!forceRender && nextSig === lastRenderedOrdersSignature && document.getElementById('seller-orders-list')?.children.length) {
+          return;
+        }
+        lastRenderedOrdersSignature = nextSig;
         renderSellerOrders(orders);
       } catch (err) {
         console.error('Seller orders error:', err);
@@ -1338,11 +1483,11 @@
       syncSellerVerificationUI();
       syncSellerMailLink();
       loadSellerMenu();
-      loadSellerOrders();
+      loadSellerOrders(true);
       syncSellerAdminChat(false);
       setInterval(() => {
         if (!document.hidden) {
-          loadSellerOrders();
+          loadSellerOrders(false);
           syncSellerAdminChat(false);
         }
       }, 4000);
@@ -1351,6 +1496,11 @@
     Object.assign(window, {
       switchToCustomerStorefront,
       sellerLogout,
+      toggleSellerProfileMenu,
+      closeSellerProfileMenu,
+      triggerSellerMailAdmin,
+      openSellerDeliveredOrdersModal,
+      closeSellerDeliveredOrdersModal,
       handlePresetSelect,
       syncMarketplacePhotoRequirement,
       handleDishPhotoSelect,
