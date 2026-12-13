@@ -633,13 +633,17 @@
       const id = String(order?._id || '');
       if (order.orderStatus === 'Delivered') {
         if (sellerDeliveredTimestamps[id]) return Number(sellerDeliveredTimestamps[id]);
-        if (Number(order.deliveredAt) > 0) return Number(order.deliveredAt);
-        return 0;
+        const ts = Number(order.deliveredAt || order.updatedAt || Date.now());
+        sellerDeliveredTimestamps[id] = ts;
+        localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
+        return ts;
       }
       if (order.orderStatus === 'Rejected by Seller') {
         if (sellerRejectTimestamps[id]) return Number(sellerRejectTimestamps[id]);
-        if (Number(order.rejectedAt) > 0) return Number(order.rejectedAt);
-        return 0;
+        const ts = Number(order.rejectedAt || order.updatedAt || Date.now());
+        sellerRejectTimestamps[id] = ts;
+        localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
+        return ts;
       }
       return 0;
     }
@@ -649,7 +653,6 @@
       if (order.orderStatus === 'Cancelled by Customer') return false;
       if (order.orderStatus === 'Delivered' || order.orderStatus === 'Rejected by Seller') {
         const finishedAt = getSellerFinishedTimestampMs(order);
-        if (!finishedAt) return false;
         return (Date.now() - finishedAt) < THREE_MIN_MS;
       }
       return true;
@@ -659,7 +662,6 @@
       if (!order) return 0;
       if (order.orderStatus !== 'Delivered' && order.orderStatus !== 'Rejected by Seller') return 0;
       const finishedAt = getSellerFinishedTimestampMs(order);
-      if (!finishedAt) return 0;
       return Math.max(0, THREE_MIN_MS - (Date.now() - finishedAt));
     }
 
@@ -690,7 +692,7 @@
 
       const uid = getUserId(currentUser);
       const completedOrders = (Array.isArray(orders) ? orders : []).filter(
-        o => (o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller') && !isSellerOrderInLiveWindow(o)
+        o => o.orderStatus === 'Delivered' || o.orderStatus === 'Rejected by Seller'
       );
       const deliveredOnly = completedOrders.filter(o => o.orderStatus === 'Delivered');
       const totalEarned = deliveredOnly.reduce((sum, o) => sum + getOrderSellerAmount(o, uid), 0);
@@ -1348,13 +1350,17 @@
           return alert('Please choose a short rejection reason before rejecting the order.');
         }
         body.rejectionReason = reason;
-        sellerRejectTimestamps[orderId] = nowMs;
-        localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
-        body.rejectedAt = nowMs;
+        if (!sellerRejectTimestamps[orderId]) {
+          sellerRejectTimestamps[orderId] = nowMs;
+          localStorage.setItem('hb_seller_reject_at', JSON.stringify(sellerRejectTimestamps));
+        }
+        body.rejectedAt = sellerRejectTimestamps[orderId];
       } else if (orderStatus === 'Delivered') {
-        sellerDeliveredTimestamps[orderId] = nowMs;
-        localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
-        body.deliveredAt = nowMs;
+        if (!sellerDeliveredTimestamps[orderId]) {
+          sellerDeliveredTimestamps[orderId] = nowMs;
+          localStorage.setItem('hb_seller_delivered_at', JSON.stringify(sellerDeliveredTimestamps));
+        }
+        body.deliveredAt = sellerDeliveredTimestamps[orderId];
       }
 
       await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
