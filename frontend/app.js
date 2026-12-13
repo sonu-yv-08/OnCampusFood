@@ -127,6 +127,14 @@ const IMG_POOL = {
   marketplace: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80'
 };
 
+function getAuthHeaders(includeJson = true) {
+  const headers = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  const token = localStorage.getItem('hb_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
 function isKurkureItem(name = '') {
   const n = String(name || '').toLowerCase();
   return (
@@ -408,7 +416,7 @@ function syncSellerPhotoRequirement() {
 
 function onSellerPhotoInputChange(e) {
   const file = e?.target?.files?.[0];
-  if (!file) return;
+  if (!file || !file.type.startsWith('image/')) return;
   const reader = new FileReader();
   reader.onload = () => {
     uploadedDishPhotoDataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -546,35 +554,81 @@ function normalizeWhatsappNumber(rawPhone = '') {
   return digits;
 }
 
-function resolveSellerWhatsappUrl(order) {
+function extractSellerPhoneFromOrder(order) {
   const firstItem = Array.isArray(order?.items) ? order.items[0] : null;
   const matchedFood = firstItem?.foodId
     ? allFood.find(f => String(f?._id) === String(firstItem.foodId))
     : null;
 
-  const rawNum =
-    order?.sellerWhatsapp ||
-    order?.sellerPhone ||
-    order?.shopPhone ||
-    firstItem?.sellerWhatsapp ||
-    firstItem?.sellerPhone ||
-    matchedFood?.sellerWhatsapp ||
-    matchedFood?.sellerPhone ||
-    matchedFood?.phone ||
-    (currentUser?.role === 'seller' ? currentUser?.phone : '') ||
-    '';
+  const matchedBySellerId = firstItem?.sellerId
+    ? allFood.find(f =>
+        String(f?.sellerId || '').trim().toLowerCase() ===
+        String(firstItem.sellerId).trim().toLowerCase()
+      )
+    : null;
 
+  const candidates = [
+    order?.sellerWhatsapp,
+    order?.sellerPhone,
+    order?.sellerMobile,
+    order?.whatsappNumber,
+    order?.shopPhone,
+    order?.phone,
+    firstItem?.sellerWhatsapp,
+    firstItem?.sellerPhone,
+    firstItem?.sellerMobile,
+    firstItem?.whatsappNumber,
+    firstItem?.phone,
+    matchedFood?.sellerWhatsapp,
+    matchedFood?.sellerPhone,
+    matchedFood?.sellerMobile,
+    matchedFood?.whatsappNumber,
+    matchedFood?.phone,
+    matchedBySellerId?.sellerWhatsapp,
+    matchedBySellerId?.sellerPhone,
+    matchedBySellerId?.sellerMobile,
+    matchedBySellerId?.whatsappNumber,
+    matchedBySellerId?.phone,
+    currentUser?.role === 'seller' ? currentUser?.phone : ''
+  ];
+
+  return candidates.find(val => Boolean(normalizeWhatsappNumber(val))) || '';
+}
+
+function resolveSellerWhatsappUrl(order) {
+  const rawNum = extractSellerPhoneFromOrder(order);
   const waNum = normalizeWhatsappNumber(rawNum);
   const shortId = String(order?._id || '').slice(-5).toUpperCase();
-  const shopLabel = String(firstItem?.shopName || matchedFood?.shopName || 'Seller').trim();
+  const firstItem = Array.isArray(order?.items) ? order.items[0] : null;
+  const matchedFood = firstItem?.foodId
+    ? allFood.find(f => String(f?._id) === String(firstItem.foodId))
+    : null;
+
+  const shopLabel = String(
+    order?.shopName ||
+    firstItem?.shopName ||
+    matchedFood?.shopName ||
+    'Seller'
+  ).trim();
+
   const text = encodeURIComponent(
     `Hello ${shopLabel}, regarding OnCampusFood Order #${shortId}.`
   );
 
-  if (!waNum) {
-    return `https://wa.me/?text=${text}`;
+  return waNum
+    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`
+    : `https://api.whatsapp.com/send?text=${text}`;
+}
+
+function openWhatsappForOrder(orderId) {
+  const order =
+    latestOrdersCache.find(o => String(o?._id) === String(orderId)) || { _id: orderId };
+  const url = resolveSellerWhatsappUrl(order);
+
+  const popup = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+    window.location.href = url;
   }
-  return `https://wa.me/${waNum}?text=${text}`;
 }
 
 function stopLiveCameraStream() {
@@ -1011,7 +1065,7 @@ async function saveUserProfile(e) {
     if (uid) {
       const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(updatedFields)
       });
       const { ok, data } = await parseJsonSafe(res);
@@ -1325,10 +1379,11 @@ function initApp() {
   }, 1000);
 
   setInterval(() => {
+    if (document.hidden) return;
     if (currentUser && (currentUser.role === 'customer' || currentUser.role === 'seller')) {
       loadOrders();
     }
-  }, 2500);
+  }, 4000);
 }
 
 if (document.readyState === 'loading') {
@@ -1482,9 +1537,9 @@ async function submitBecomeSeller(e) {
 
   try {
     const uid = getUserId(currentUser);
-    const res = await fetch(`${API_URL}/auth/request-seller/${uid}`, {
+    const res = await fetch(`${API_URL}/auth/request-seller/${encodeURIComponent(uid)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({
         shopName,
         phone,
@@ -1694,7 +1749,7 @@ async function handleGoogleSignIn() {
 
     sessionStorage.removeItem('ocf_stay_storefront');
     localStorage.setItem('hb_user', JSON.stringify(data.user));
-    localStorage.setItem('hb_token', data.token);
+    if (data.token) localStorage.setItem('hb_token', data.token);
     currentUser = data.user;
     closeModals();
     updateUIByRole();
@@ -1839,7 +1894,7 @@ async function handleAuth(e) {
 
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.setItem('hb_user', JSON.stringify(data.user));
-      localStorage.setItem('hb_token', data.token);
+      if (data.token) localStorage.setItem('hb_token', data.token);
       currentUser = data.user;
       if (typeof currentUser?.college === 'string') {
         activeCollege = setSelectedCollege(currentUser.college);
@@ -2140,6 +2195,11 @@ function addToCart(id) {
     return alert('You cannot buy products from your own shop as a customer. Please choose items from another seller.');
   }
   const cleanSellerId = item.sellerId || item.shopName || 'campus_store';
+  const existingSellers = new Set(cart.map(c => c.sellerId).filter(Boolean));
+  if (existingSellers.size > 0 && !existingSellers.has(cleanSellerId)) {
+    return alert('You can order from one shop at a time. Clear or checkout your current tray first.');
+  }
+
   const existing = cart.find(c => c.foodId === id);
   if (existing) {
     existing.quantity += 1;
@@ -2213,6 +2273,10 @@ async function initiateCheckout() {
   if (hasOwnShopItems) {
     return alert('Please remove items from your own shop before placing a customer order.');
   }
+  const uniqueSellers = new Set(cart.map(c => c.sellerId).filter(Boolean));
+  if (uniqueSellers.size > 1) {
+    return alert('Please keep items from a single shop per order.');
+  }
   const currentCol = getSelectedCollege(activeCollege);
   if (!currentCol) return alert('Please select your college from the top bar first!');
   const address = document.getElementById('delivery-address').value.trim();
@@ -2228,7 +2292,7 @@ async function initiateCheckout() {
   try {
     const res = await fetch(`${API_URL}/orders/generate-upi`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({ amount: pendingTotal })
     });
     const { ok, data } = await parseJsonSafe(res);
@@ -2270,7 +2334,7 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
   try {
     const res = await fetch(`${API_URL}/orders/place`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({
         customerId: getUserId(currentUser) || 'guest_customer',
         customerName: currentUser.name || 'Student',
@@ -2468,9 +2532,9 @@ async function cancelCustomerOrder(orderId) {
   }
 
   try {
-    const res = await fetch(`${API_URL}/orders/status/${orderId}`, {
+    const res = await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({ orderStatus: 'Cancelled by Customer' })
     });
     await parseJsonSafe(res);
@@ -2515,7 +2579,7 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
 
   if (serverMsgs.length > 0) {
     const existingLocal = orderChats[orderId] || [];
-    if (serverMsgs.length >= existingLocal.length) {
+    if (serverMsgs.length > existingLocal.length) {
       orderChats[orderId] = serverMsgs.map(m => ({
         sender: m.sender || m.senderName || m.role || 'User',
         text: m.text || m.message || '',
@@ -2524,8 +2588,6 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
       saveLocalState();
     }
   }
-
-  const waUrl = resolveSellerWhatsappUrl(order);
 
   return `
     <div class="order-chat-box">
@@ -2541,10 +2603,14 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
         </div>
       ` : ''}
       <div class="chat-whatsapp-footer">
-        <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="chat-whatsapp-link">
+        <button
+          type="button"
+          class="chat-whatsapp-link"
+          onclick="openWhatsappForOrder('${escapeHtml(String(orderId))}')"
+        >
           <span>Chat on WhatsApp</span>
           <span aria-hidden="true">↗</span>
-        </a>
+        </button>
       </div>
     </div>
   `;
@@ -2579,7 +2645,7 @@ async function sendOrderChat(orderId, viewerRole = 'customer') {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           orderId,
           sender: senderLabel,
@@ -2598,29 +2664,10 @@ async function sendOrderChat(orderId, viewerRole = 'customer') {
   }
 }
 
-async function pruneOldestOrdersBeyondLimit(allOrders) {
-  if (!Array.isArray(allOrders) || allOrders.length <= MAX_OLD_ORDERS) {
-    return Array.isArray(allOrders) ? allOrders : [];
-  }
+function pruneOldestOrdersBeyondLimit(allOrders) {
+  if (!Array.isArray(allOrders)) return [];
   const sorted = [...allOrders].sort((a, b) => getOrderTimestampMs(b) - getOrderTimestampMs(a));
-  const kept = sorted.slice(0, MAX_OLD_ORDERS);
-  const removed = sorted.slice(MAX_OLD_ORDERS);
-
-  for (const oldOrder of removed) {
-    if (!oldOrder?._id) continue;
-    delete orderChats[oldOrder._id];
-    delete orderStartTimes[oldOrder._id];
-    delete orderDeliveredTimes[oldOrder._id];
-    try {
-      await fetch(`${API_URL}/orders/${encodeURIComponent(oldOrder._id)}`, {
-        method: 'DELETE'
-      });
-    } catch {
-      // Ignore network error if endpoint is unavailable
-    }
-  }
-  saveLocalState();
-  return kept;
+  return sorted.slice(0, MAX_OLD_ORDERS);
 }
 
 function renderMyOrdersHistory(orders) {
@@ -2645,6 +2692,13 @@ function renderMyOrdersHistory(orders) {
 }
 
 function renderCustomerOrders(orders) {
+  const activeEl = document.activeElement;
+  const activeChatId = activeEl && activeEl.id && activeEl.id.startsWith('chat-input-') ? activeEl.id : null;
+  const draftTexts = {};
+  document.querySelectorAll('[id^="chat-input-"]').forEach(inp => {
+    if (inp.value) draftTexts[inp.id] = inp.value;
+  });
+
   const liveOrders = (Array.isArray(orders) ? orders : []).filter(isOrderCurrentlyLive);
   const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
 
@@ -2675,6 +2729,15 @@ function renderCustomerOrders(orders) {
     `;
   }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
 
+  Object.entries(draftTexts).forEach(([id, val]) => {
+    const inp = document.getElementById(id);
+    if (inp) inp.value = val;
+  });
+  if (activeChatId) {
+    const inp = document.getElementById(activeChatId);
+    if (inp) inp.focus();
+  }
+
   renderMyOrdersHistory(orders);
 }
 
@@ -2682,11 +2745,13 @@ async function loadOrders() {
   if (!currentUser) return;
   try {
     const uid = getUserId(currentUser);
-    const res = await fetch(`${API_URL}/orders?role=customer&userId=${uid}`);
+    const res = await fetch(`${API_URL}/orders?role=customer&userId=${encodeURIComponent(uid)}`, {
+      headers: getAuthHeaders(false)
+    });
     const { ok, data: orders } = await parseJsonSafe(res);
     if (!ok || !Array.isArray(orders)) return;
 
-    const trimmedOrders = await pruneOldestOrdersBeyondLimit(orders);
+    const trimmedOrders = pruneOldestOrdersBeyondLimit(orders);
     latestOrdersCache = trimmedOrders;
     renderCustomerOrders(trimmedOrders);
   } catch (err) {
@@ -2717,6 +2782,7 @@ Object.assign(window, {
   cancelCustomerOrder,
   sendOrderChat,
   renderChatBox,
+  openWhatsappForOrder,
   renderOrderStatusStepper,
   loadOrders,
   openOrdersStatusView,
