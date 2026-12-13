@@ -48,6 +48,13 @@
 }
 
 /* Admin Profile Modal & Navbar Chip Alignment */
+#admin-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 #admin-profile-modal .modal-card {
   max-width: 440px;
 }

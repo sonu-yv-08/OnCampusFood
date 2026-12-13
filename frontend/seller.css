@@ -10,6 +10,19 @@
   flex-wrap: wrap;
 }
 
+#seller-shop-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#sprof-verified-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
 .seller-publish-panel,
 .seller-orders-panel {
   min-width: 0;

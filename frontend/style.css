@@ -154,6 +154,13 @@ svg {
   justify-content: center;
 }
 
+.profile-icon-btn img,
+.profile-chip-btn img {
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
 .profile-svg-icon {
   width: 18px;
   height: 18px;
@@ -401,6 +408,41 @@ input:focus, select:focus {
   height: 150px;
   object-fit: cover;
   display: block;
+}
+
+#profile-photo-preview-wrap,
+#sprof-preview-wrap,
+#req-seller-preview-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow: visible;
+  border: none;
+  border-radius: 0;
+}
+
+#profile-photo-preview-wrap.hidden,
+#sprof-preview-wrap.hidden,
+#req-seller-preview-wrap.hidden {
+  display: none;
+}
+
+#profile-photo-preview-wrap img,
+#sprof-preview-wrap img,
+#req-seller-preview-wrap img {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--border);
+  flex-shrink: 0;
+}
+
+#profile-photo-preview-wrap .remove-photo-btn,
+#sprof-preview-wrap .remove-photo-btn,
+#req-seller-preview-wrap .remove-photo-btn {
+  position: static;
 }
 
 .remove-photo-btn {
@@ -1269,6 +1311,10 @@ input:focus, select:focus {
   justify-content: center;
   z-index: 100;
   padding: 16px;
+}
+
+#live-camera-modal {
+  z-index: 160;
 }
 
 .modal-card {
