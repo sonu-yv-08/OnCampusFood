@@ -196,6 +196,9 @@
     }
 
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+    let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
+    let openAdminSellerChatId = '';
+    let openAdminSellerChatLabel = 'Seller';
     let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
 
     function getAuthHeaders(includeJson = true) {
@@ -226,6 +229,11 @@
       } catch {
         return { ok: false, status: res.status, data: {} };
       }
+    }
+
+    function isUserNearChatBottom(listEl, threshold = 70) {
+      if (!listEl) return true;
+      return (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) <= threshold;
     }
 
     function getOrderSellerAmount(order, sellerId) {
@@ -412,6 +420,123 @@
       loadAdminData();
     }
 
+    function formatAdminSellerChatHtml(sellerId) {
+      const msgs = adminSellerChats[sellerId] || [];
+      if (!msgs.length) {
+        return `<div class="chat-empty-note">Start a real-time chat with this seller.</div>`;
+      }
+      return msgs.map(m => {
+        const senderText = String(m.sender || 'User');
+        const isSelf = senderText.toLowerCase().includes('(admin)');
+        return `
+          <div class="chat-bubble ${isSelf ? 'chat-bubble-self' : 'chat-bubble-other'}">
+            <span class="chat-sender">${escapeHtml(senderText)}</span>
+            <div class="chat-text">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAdminSellerChatBoxHtml(sellerId, sellerLabel) {
+      return `
+        <div class="order-chat-box">
+          <div class="chat-header-row">
+            <span class="chat-title">💬 Chat · ${escapeHtml(sellerLabel)}</span>
+            <span class="chat-live-pill">Realtime</span>
+          </div>
+          <div class="chat-messages" id="admin-seller-chat-list-${escapeHtml(sellerId)}">${formatAdminSellerChatHtml(sellerId)}</div>
+          <div class="chat-input-row">
+            <input type="text" id="admin-seller-chat-input-${escapeHtml(sellerId)}" placeholder="Message seller..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendAdminSellerChat('${escapeHtml(sellerId)}');}" />
+            <button type="button" class="btn-primary chat-send-btn" onclick="sendAdminSellerChat('${escapeHtml(sellerId)}')">Send</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function refreshAdminSellerChatDom(sellerId, forceBottom = true) {
+      const listEl = document.getElementById(`admin-seller-chat-list-${sellerId}`);
+      if (!listEl) return;
+      const wasNearBottom = isUserNearChatBottom(listEl);
+      const prevScrollTop = listEl.scrollTop;
+
+      listEl.innerHTML = formatAdminSellerChatHtml(sellerId);
+
+      requestAnimationFrame(() => {
+        if (forceBottom || wasNearBottom) {
+          listEl.scrollTop = listEl.scrollHeight;
+        } else {
+          listEl.scrollTop = prevScrollTop;
+        }
+      });
+    }
+
+    async function syncAdminSellerChat(sellerId, forceBottom = false) {
+      if (!sellerId) return;
+      try {
+        const res = await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(sellerId)}`, {
+          headers: getAuthHeaders(false)
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (ok && Array.isArray(data?.messages)) {
+          const existing = adminSellerChats[sellerId] || [];
+          const hasNew = data.messages.length > existing.length;
+          if (data.messages.length >= existing.length) {
+            adminSellerChats[sellerId] = data.messages;
+            localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
+          }
+          refreshAdminSellerChatDom(sellerId, forceBottom || hasNew);
+        }
+      } catch {
+        // Keep cached chat
+      }
+    }
+
+    function toggleAdminSellerChat(sellerId, sellerLabel = 'Seller') {
+      const boxEl = document.getElementById(`admin-seller-chat-box-${sellerId}`);
+      if (!boxEl) return;
+
+      if (openAdminSellerChatId === sellerId && !boxEl.classList.contains('hidden')) {
+        boxEl.classList.add('hidden');
+        openAdminSellerChatId = '';
+        openAdminSellerChatLabel = 'Seller';
+        return;
+      }
+
+      openAdminSellerChatId = sellerId;
+      openAdminSellerChatLabel = sellerLabel;
+      boxEl.innerHTML = renderAdminSellerChatBoxHtml(sellerId, sellerLabel);
+      boxEl.classList.remove('hidden');
+      refreshAdminSellerChatDom(sellerId, true);
+      syncAdminSellerChat(sellerId, true);
+    }
+
+    async function sendAdminSellerChat(sellerId) {
+      const input = document.getElementById(`admin-seller-chat-input-${sellerId}`);
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+
+      const adminName = currentUser?.name ? currentUser.name.split(' ')[0] : 'Admin';
+      const senderLabel = `${adminName} (admin)`;
+
+      if (!Array.isArray(adminSellerChats[sellerId])) adminSellerChats[sellerId] = [];
+      adminSellerChats[sellerId].push({ sender: senderLabel, role: 'admin', text, time: Date.now() });
+      localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
+      input.value = '';
+      refreshAdminSellerChatDom(sellerId, true);
+
+      try {
+        await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(sellerId)}`, {
+          method: 'POST',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ sender: senderLabel, role: 'admin', text })
+        });
+        await syncAdminSellerChat(sellerId, true);
+      } catch {
+        // Local message kept
+      }
+    }
+
     function renderChatBox(order) {
       const orderId = order._id;
       const serverMsgs = Array.isArray(order.chat)
@@ -457,6 +582,24 @@
 
     async function loadAdminData() {
       try {
+        const activeEl = document.activeElement;
+        const activeChatInputId = activeEl && activeEl.id && activeEl.id.startsWith('admin-seller-chat-input-')
+          ? activeEl.id
+          : null;
+        const draftTexts = {};
+        document.querySelectorAll('[id^="admin-seller-chat-input-"]').forEach(inp => {
+          if (inp.value) draftTexts[inp.id] = inp.value;
+        });
+
+        const chatScrollStates = {};
+        document.querySelectorAll('[id^="chat-list-"], [id^="admin-seller-chat-list-"]').forEach(listEl => {
+          chatScrollStates[listEl.id] = {
+            scrollTop: listEl.scrollTop,
+            scrollHeight: listEl.scrollHeight,
+            nearBottom: isUserNearChatBottom(listEl)
+          };
+        });
+
         const [usersRes, ordersRes] = await Promise.all([
           fetch(`${API_URL}/auth/users`, { headers: getAuthHeaders(false) }),
           fetch(`${API_URL}/orders?role=admin`, { headers: getAuthHeaders(false) })
@@ -495,23 +638,34 @@
           </div>
         `).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
 
-        const activeSellersHtml = approvedSellers.map(u => `
-          <div class="admin-user-card">
-            <div class="admin-user-meta">
-              <strong>${escapeHtml(u.shopName || u.name)}</strong>
-              <span class="role-chip active-seller">Active Seller</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+        const activeSellersHtml = approvedSellers.map(u => {
+          const sid = String(u._id || u.id || '').trim();
+          const sLabel = escapeHtml(u.shopName || u.name || 'Seller');
+          const isOpen = openAdminSellerChatId === sid;
+          return `
+            <div class="admin-user-card" style="flex-wrap:wrap;">
+              <div class="admin-user-meta">
+                <strong>${escapeHtml(u.shopName || u.name)}</strong>
+                <span class="role-chip active-seller">Active Seller</span><br>
+                <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+              </div>
+              <div class="admin-action-group">
+                <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeHtml(sid)}', '${sLabel}')">
+                  ${isOpen ? 'Close Chat' : 'Open Chat'}
+                </button>
+                <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${escapeHtml(sid)}', true)" title="Temporarily pause seller & mark menu unavailable">
+                  Suspend
+                </button>
+                <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${escapeHtml(sid)}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
+                  Make Customer
+                </button>
+              </div>
+              <div id="admin-seller-chat-box-${escapeHtml(sid)}" class="${isOpen ? '' : 'hidden'}" style="flex-basis:100%;">
+                ${isOpen ? renderAdminSellerChatBoxHtml(sid, openAdminSellerChatLabel || u.shopName || u.name || 'Seller') : ''}
+              </div>
             </div>
-            <div class="admin-action-group">
-              <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${u._id}', true)" title="Temporarily pause seller & mark menu unavailable">
-                Suspend
-              </button>
-              <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${u._id}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
-                Make Customer
-              </button>
-            </div>
-          </div>
-        `).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
+          `;
+        }).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
 
         const customersHtml = customers.map(u => `
           <div class="admin-user-card">
@@ -560,6 +714,33 @@
             </div>
           `;
         }).join('') || '<p class="muted">No online payments recorded yet.</p>';
+
+        if (openAdminSellerChatId) {
+          await syncAdminSellerChat(openAdminSellerChatId, false);
+        }
+
+        document.querySelectorAll('[id^="chat-list-"], [id^="admin-seller-chat-list-"]').forEach(listEl => {
+          const st = chatScrollStates[listEl.id];
+          if (!st) {
+            listEl.scrollTop = listEl.scrollHeight;
+            return;
+          }
+          const hasNewMessages = listEl.scrollHeight > st.scrollHeight;
+          if (st.nearBottom || hasNewMessages) {
+            listEl.scrollTop = listEl.scrollHeight;
+          } else {
+            listEl.scrollTop = st.scrollTop;
+          }
+        });
+
+        Object.entries(draftTexts).forEach(([id, val]) => {
+          const inp = document.getElementById(id);
+          if (inp) inp.value = val;
+        });
+        if (activeChatInputId) {
+          const inp = document.getElementById(activeChatInputId);
+          if (inp) inp.focus();
+        }
       } catch (err) {
         console.error('Admin load error:', err);
       }
@@ -631,7 +812,9 @@
       promoteCustomerToSeller,
       openAdminProfileModal,
       closeAdminProfileModal,
-      saveAdminProfile
+      saveAdminProfile,
+      toggleAdminSellerChat,
+      sendAdminSellerChat
     });
 
     if (currentUser && currentUser.role === 'admin') {

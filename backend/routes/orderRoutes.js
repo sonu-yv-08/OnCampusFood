@@ -5,6 +5,7 @@ const { db } = require('../firebase');
 const router = express.Router();
 const ordersCol = db.collection('orders');
 const usersCol = db.collection('users');
+const adminSellerChatsCol = db.collection('admin_seller_chats');
 
 function extractPhoneDigits(val = '') {
   return String(val || '').replace(/\D/g, '').trim();
@@ -218,6 +219,68 @@ async function appendOrderChatMessage(req, res) {
 
 router.post('/:id/chat', appendOrderChatMessage);
 router.post('/:id/messages', appendOrderChatMessage);
+
+router.get('/admin-seller-chat/:sellerId', async (req, res) => {
+  try {
+    const sellerId = String(req.params.sellerId || '').trim();
+    if (!sellerId) return res.status(400).json({ message: 'Seller ID is required.' });
+
+    const doc = await adminSellerChatsCol.doc(sellerId).get();
+    const messages = doc.exists && Array.isArray(doc.data()?.messages)
+      ? doc.data().messages
+      : [];
+    res.json({ sellerId, messages });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/admin-seller-chat/:sellerId', async (req, res) => {
+  try {
+    const sellerId = String(req.params.sellerId || '').trim();
+    const sender = String(req.body?.sender || 'User').trim();
+    const role = String(req.body?.role || 'seller').trim();
+    const text = String(req.body?.text || req.body?.message || '').trim();
+
+    if (!sellerId) return res.status(400).json({ message: 'Seller ID is required.' });
+    if (!text) return res.status(400).json({ message: 'Message text is required.' });
+
+    const msgItem = {
+      sender,
+      role,
+      text,
+      time: Date.now()
+    };
+
+    const docRef = adminSellerChatsCol.doc(sellerId);
+    const arrayUnion = admin?.firestore?.FieldValue?.arrayUnion;
+    if (typeof arrayUnion === 'function') {
+      await docRef.set({
+        sellerId,
+        updatedAt: Date.now(),
+        messages: arrayUnion(msgItem)
+      }, { merge: true });
+    } else {
+      const snap = await docRef.get();
+      const existing = snap.exists && Array.isArray(snap.data()?.messages) ? snap.data().messages : [];
+      existing.push(msgItem);
+      await docRef.set({
+        sellerId,
+        updatedAt: Date.now(),
+        messages: existing
+      }, { merge: true });
+    }
+
+    const updatedSnap = await docRef.get();
+    const messages = updatedSnap.exists && Array.isArray(updatedSnap.data()?.messages)
+      ? updatedSnap.data().messages
+      : [msgItem];
+
+    res.status(201).json({ message: 'Sent', msg: msgItem, messages });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
 
 router.put('/status/:id', async (req, res) => {
   try {

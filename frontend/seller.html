@@ -35,6 +35,7 @@
           <h2>Seller Kitchen Dashboard</h2>
         </div>
         <div class="seller-topbar-actions">
+          <button type="button" class="btn-outline nav-btn" onclick="openSellerAdminChatModal()">Chat Admin</button>
           <a id="seller-mail-admin-btn" href="mailto:oncampusfood14@gmail.com?subject=Seller%20Support%20-%20OnCampusFood" class="btn-outline nav-btn" style="text-decoration:none;">Mail Admin</a>
           <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders()">Refresh Orders</button>
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
@@ -202,6 +203,16 @@
     </div>
   </div>
 
+  <!-- SELLER ADMIN DIRECT CHAT MODAL -->
+  <div id="seller-admin-chat-modal" class="modal hidden">
+    <div class="modal-card" style="max-width:460px;">
+      <button type="button" class="close-btn" onclick="closeSellerAdminChatModal()">✕</button>
+      <h3>Chat with Admin</h3>
+      <p class="muted" style="font-size:0.82rem; margin-bottom:8px;">Direct realtime chat with OnCampusFood Admin.</p>
+      <div id="seller-admin-chat-container"></div>
+    </div>
+  </div>
+
   <!-- LIVE CAMERA MODAL FOR SELLER VERIFICATION -->
   <div id="live-camera-modal" class="modal hidden">
     <div class="modal-card" style="max-width:420px;">
@@ -305,6 +316,8 @@
     let activeCameraStream = null;
     let onLiveCameraCapturedCallback = null;
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+    let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
+    let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
 
     function getAuthHeaders(includeJson = true) {
@@ -627,7 +640,7 @@
         if (uid) {
           const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders(true),
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
@@ -1045,6 +1058,122 @@
       }
     }
 
+    function formatAdminDirectMessagesHtml(sellerId) {
+      const msgs = adminSellerChats[sellerId] || [];
+      if (!msgs.length) {
+        return `<div class="chat-empty-note">Start a real-time conversation with Admin.</div>`;
+      }
+      return msgs.map(m => {
+        const senderText = String(m.sender || 'User');
+        const isSelf = senderText.toLowerCase().includes('(seller)');
+        return `
+          <div class="chat-bubble ${isSelf ? 'chat-bubble-self' : 'chat-bubble-other'}">
+            <span class="chat-sender">${escapeHtml(senderText)}</span>
+            <div class="chat-text">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshSellerAdminChatDom(sellerId, forceBottom = true) {
+      const listEl = document.getElementById('seller-admin-chat-list');
+      if (!listEl) return;
+      const wasNearBottom = isUserNearChatBottom(listEl);
+      const prevScrollTop = listEl.scrollTop;
+
+      listEl.innerHTML = formatAdminDirectMessagesHtml(sellerId);
+
+      requestAnimationFrame(() => {
+        if (forceBottom || wasNearBottom) {
+          listEl.scrollTop = listEl.scrollHeight;
+        } else {
+          listEl.scrollTop = prevScrollTop;
+        }
+      });
+    }
+
+    async function syncSellerAdminChat(forceBottom = false) {
+      const uid = getUserId(currentUser);
+      if (!uid) return;
+      try {
+        const res = await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(uid)}`, {
+          headers: getAuthHeaders(false)
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (ok && Array.isArray(data?.messages)) {
+          const existing = adminSellerChats[uid] || [];
+          const hasNew = data.messages.length > existing.length;
+          if (data.messages.length >= existing.length) {
+            adminSellerChats[uid] = data.messages;
+            localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
+          }
+          if (sellerAdminChatOpen) {
+            refreshSellerAdminChatDom(uid, forceBottom || hasNew);
+          }
+        }
+      } catch {
+        // Keep cached messages
+      }
+    }
+
+    function openSellerAdminChatModal() {
+      const uid = getUserId(currentUser);
+      if (!uid) return;
+      sellerAdminChatOpen = true;
+      const wrap = document.getElementById('seller-admin-chat-container');
+      if (wrap) {
+        wrap.innerHTML = `
+          <div class="order-chat-box">
+            <div class="chat-header-row">
+              <span class="chat-title">💬 Admin Chat</span>
+              <span class="chat-live-pill">Realtime</span>
+            </div>
+            <div class="chat-messages" id="seller-admin-chat-list">${formatAdminDirectMessagesHtml(uid)}</div>
+            <div class="chat-input-row">
+              <input type="text" id="seller-admin-chat-input" placeholder="Message admin..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendSellerAdminChat();}" />
+              <button type="button" class="btn-primary chat-send-btn" onclick="sendSellerAdminChat()">Send</button>
+            </div>
+          </div>
+        `;
+      }
+      document.getElementById('seller-admin-chat-modal')?.classList.remove('hidden');
+      refreshSellerAdminChatDom(uid, true);
+      syncSellerAdminChat(true);
+    }
+
+    function closeSellerAdminChatModal() {
+      sellerAdminChatOpen = false;
+      document.getElementById('seller-admin-chat-modal')?.classList.add('hidden');
+    }
+
+    async function sendSellerAdminChat() {
+      const uid = getUserId(currentUser);
+      const input = document.getElementById('seller-admin-chat-input');
+      if (!uid || !input) return;
+      const text = input.value.trim();
+      if (!text) return;
+
+      const senderName = currentUser?.shopName || (currentUser?.name ? currentUser.name.split(' ')[0] : 'Seller');
+      const senderLabel = `${senderName} (seller)`;
+
+      if (!Array.isArray(adminSellerChats[uid])) adminSellerChats[uid] = [];
+      adminSellerChats[uid].push({ sender: senderLabel, role: 'seller', text, time: Date.now() });
+      localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
+      input.value = '';
+      refreshSellerAdminChatDom(uid, true);
+
+      try {
+        await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(uid)}`, {
+          method: 'POST',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ sender: senderLabel, role: 'seller', text })
+        });
+        await syncSellerAdminChat(true);
+      } catch {
+        // Local message kept
+      }
+    }
+
     async function updateOrder(orderId, orderStatus, paymentStatus) {
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
@@ -1162,8 +1291,12 @@
       syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders();
+      syncSellerAdminChat(false);
       setInterval(() => {
-        if (!document.hidden) loadSellerOrders();
+        if (!document.hidden) {
+          loadSellerOrders();
+          syncSellerAdminChat(false);
+        }
       }, 4000);
     }
 
@@ -1190,7 +1323,10 @@
       syncSellerVerificationPreview,
       openLiveCameraCapture,
       captureLiveCameraFrame,
-      closeLiveCameraModal
+      closeLiveCameraModal,
+      openSellerAdminChatModal,
+      closeSellerAdminChatModal,
+      sendSellerAdminChat
     });
   </script>
 </body>
