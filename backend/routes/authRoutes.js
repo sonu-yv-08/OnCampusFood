@@ -8,6 +8,36 @@ const router = express.Router();
 const usersCol = db.collection('users');
 const foodCol = db.collection('food_items');
 
+const USERS_CACHE_TTL_MS = 20000;
+let usersCache = {
+  list: null,
+  expiresAt: 0
+};
+
+function invalidateUsersCache() {
+  usersCache = { list: null, expiresAt: 0 };
+}
+
+function isQuotaError(err) {
+  const code = String(err?.code ?? '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '8' ||
+    code === 'resource-exhausted' ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('quota exceeded')
+  );
+}
+
+function sendRouteError(res, err, fallbackMessage = 'Request failed.') {
+  if (isQuotaError(err)) {
+    return res.status(503).json({
+      message: '8 RESOURCE_EXHAUSTED: Firestore quota exceeded. Please try again shortly.'
+    });
+  }
+  return res.status(500).json({ message: err?.message || fallbackMessage });
+}
+
 function normalizeIndianPhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
@@ -177,6 +207,7 @@ router.post('/register', async (req, res) => {
     };
 
     await usersCol.add(newUser);
+    invalidateUsersCache();
 
     res.status(201).json({
       message: finalRole === 'seller'
@@ -185,7 +216,7 @@ router.post('/register', async (req, res) => {
     });
   } catch (err) {
     console.error('❌ Register Error:', err.message);
-    res.status(500).json({ message: err.message || 'Registration failed!' });
+    return sendRouteError(res, err, 'Registration failed!');
   }
 });
 
@@ -218,6 +249,7 @@ router.post('/google', async (req, res) => {
       if (!existing.whatsappNumber && existing.phone) updates.whatsappNumber = existing.phone;
 
       await doc.ref.update(updates);
+      invalidateUsersCache();
       userData = { ...existing, ...updates };
     } else {
       const userRole = role === 'seller' ? 'seller' : 'customer';
@@ -250,6 +282,7 @@ router.post('/google', async (req, res) => {
       };
 
       const createdRef = await usersCol.add(newGoogleUser);
+      invalidateUsersCache();
       docId = createdRef.id;
       userData = newGoogleUser;
     }
@@ -280,7 +313,7 @@ router.post('/google', async (req, res) => {
     });
   } catch (err) {
     console.error('❌ Google Auth Error:', err.message);
-    res.status(500).json({ message: err.message || 'Google sign-in failed!' });
+    return sendRouteError(res, err, 'Google sign-in failed!');
   }
 });
 
@@ -349,6 +382,7 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     }
 
     await docRef.update(updates);
+    invalidateUsersCache();
     const merged = { ...existing, ...updates };
     delete merged.password;
 
@@ -371,7 +405,7 @@ router.put('/profile/:id', authenticate, async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Could not update profile.' });
+    return sendRouteError(res, err, 'Could not update profile.');
   }
 });
 
@@ -415,12 +449,13 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     }
 
     await docRef.update(updatePayload);
+    invalidateUsersCache();
 
     res.json({
       message: 'Seller request submitted! Once Admin approves your shop, login again to open Seller Dashboard.'
     });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Could not submit seller request.' });
+    return sendRouteError(res, err, 'Could not submit seller request.');
   }
 });
 
@@ -441,9 +476,10 @@ router.post('/sync-email-verified', authenticate, async (req, res) => {
     }
 
     await snapshot.docs[0].ref.update({ isEmailVerified: true });
+    invalidateUsersCache();
     res.json({ message: 'Email verification status updated!', isEmailVerified: true });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    return sendRouteError(res, err);
   }
 });
 
@@ -472,6 +508,7 @@ router.post('/login', async (req, res) => {
     if (!isMatch && firebasePasswordVerified && String(password || '').length >= 6) {
       const updatedHash = await bcrypt.hash(String(password), 10);
       await doc.ref.update({ password: updatedHash, isEmailVerified: true });
+      invalidateUsersCache();
       isMatch = true;
     }
 
@@ -503,24 +540,37 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    return sendRouteError(res, err);
   }
 });
 
-// Admin: Get all users
+// Admin: Get all users (cached for 20s to avoid repeated full-collection reads)
 router.get('/users', authenticate, authorizeRoles('admin'), async (req, res) => {
   try {
+    const now = Date.now();
+    if (Array.isArray(usersCache.list) && now < usersCache.expiresAt) {
+      return res.json(usersCache.list);
+    }
+
     const snapshot = await usersCol.get();
     const users = snapshot.docs
       .map(doc => {
-        const d = doc.data();
+        const d = { ...doc.data() };
         delete d.password;
         return { _id: doc.id, college: sanitizeCollege(d.college), ...d };
       })
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    usersCache = {
+      list: users,
+      expiresAt: now + USERS_CACHE_TTL_MS
+    };
     res.json(users);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    if (isQuotaError(err) && Array.isArray(usersCache.list)) {
+      return res.json(usersCache.list);
+    }
+    return sendRouteError(res, err);
   }
 });
 
@@ -540,6 +590,7 @@ router.put('/approve-seller/:id', authenticate, authorizeRoles('admin'), async (
       isApproved: nextStatus,
       sellerRequestPending: false
     });
+    invalidateUsersCache();
 
     if (!nextStatus) {
       await setSellerMenuStock(req.params.id, false);
@@ -550,7 +601,7 @@ router.put('/approve-seller/:id', authenticate, authorizeRoles('admin'), async (
       isApproved: nextStatus
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    return sendRouteError(res, err);
   }
 });
 
@@ -576,6 +627,7 @@ router.put('/set-role/:id', authenticate, authorizeRoles('admin'), async (req, r
         isApproved: true,
         sellerRequestPending: false
       });
+      invalidateUsersCache();
       return res.json({ message: 'User promoted to approved Seller!', role: 'seller', isApproved: true });
     }
 
@@ -584,6 +636,7 @@ router.put('/set-role/:id', authenticate, authorizeRoles('admin'), async (req, r
       isApproved: true,
       sellerRequestPending: false
     });
+    invalidateUsersCache();
     await setSellerMenuStock(req.params.id, false);
 
     res.json({
@@ -593,7 +646,7 @@ router.put('/set-role/:id', authenticate, authorizeRoles('admin'), async (req, r
       role: 'customer'
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    return sendRouteError(res, err);
   }
 });
 
