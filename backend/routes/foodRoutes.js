@@ -134,6 +134,37 @@ router.put('/toggle/:id', async (req, res) => {
   }
 });
 
+router.delete('/marketplace/:id', async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ message: 'Product ID is required.' });
+
+    const docRef = foodCol.doc(id);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ message: 'Marketplace product not found.' });
+    }
+
+    const item = doc.data() || {};
+    const isMarketItem =
+      String(item.category || '').trim().toLowerCase() === 'marketplace' ||
+      Boolean(item.isCustom);
+
+    if (!isMarketItem) {
+      return res.status(400).json({ message: 'Only Marketplace products can be removed via moderation.' });
+    }
+
+    await docRef.delete();
+    res.json({
+      message: 'Inappropriate Marketplace product deleted.',
+      deletedId: id,
+      reason: String(req.body?.reason || 'Inappropriate Product').trim()
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 router.delete('/:id', async (req, res) => {
   try {
     await foodCol.doc(req.params.id).delete();

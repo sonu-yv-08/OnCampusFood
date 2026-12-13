@@ -46,6 +46,12 @@
         <div id="admin-seller-performance-list" style="margin-top:12px;"></div>
       </div>
 
+      <div class="panel admin-panel" style="margin-bottom:20px;">
+        <h3>Marketplace Products Moderation</h3>
+        <p class="muted">Review custom "+ Other" Marketplace items added by sellers and delete inappropriate products from the market.</p>
+        <div id="admin-marketplace-list" style="margin-top:12px;"></div>
+      </div>
+
       <div class="dash-split">
         <div class="panel admin-panel">
           <h3>Seller Requests, Suspend Switch & Role Controls</h3>
@@ -248,44 +254,47 @@
 
     function buildSellerAdminBreakdown(orders, sellersList = []) {
       const map = new Map();
+      const idToKey = new Map();
 
       for (const s of sellersList) {
-        const id = String(s?._id || s?.id || s?.email || s?.shopName || '').trim();
-        if (!id) continue;
-        map.set(id, {
-          sellerId: id,
-          shopName: String(s?.shopName || s?.name || 'Campus Kitchen').trim(),
-          college: String(s?.college || '').trim(),
-          amountEarned: 0,
-          completedCount: 0,
-          rejectedCount: 0,
-          cancelledCount: 0,
-          activeCount: 0,
-          totalOrders: 0
-        });
+        const id = String(s?._id || s?.id || '').trim();
+        const rawShop = String(s?.shopName || s?.name || '').trim();
+        const cleanShop = rawShop && rawShop.toLowerCase() !== 'campus kitchen' ? rawShop : '';
+        if (!id && !cleanShop) continue;
+
+        const key = cleanShop ? cleanShop.toLowerCase() : id.toLowerCase();
+        if (id) idToKey.set(id.toLowerCase(), key);
+
+        if (!map.has(key)) {
+          map.set(key, {
+            sellerId: id || key,
+            shopName: cleanShop || rawShop || 'Seller',
+            college: String(s?.college || '').trim(),
+            amountEarned: 0,
+            completedCount: 0,
+            rejectedCount: 0,
+            cancelledCount: 0,
+            activeCount: 0,
+            totalOrders: 0
+          });
+        }
       }
 
       for (const o of orders) {
-        const ids = Array.isArray(o.sellerIds) && o.sellerIds.length
+        const rawIds = Array.isArray(o.sellerIds) && o.sellerIds.length
           ? o.sellerIds
           : [...new Set((o.items || []).map(i => i.sellerId).filter(Boolean))];
-        const targetIds = ids.length ? ids : ['campus_store'];
 
-        for (const sid of targetIds) {
-          if (!map.has(sid)) {
-            map.set(sid, {
-              sellerId: sid,
-              shopName: o.shopName || 'Campus Kitchen',
-              college: o.college || '',
-              amountEarned: 0,
-              completedCount: 0,
-              rejectedCount: 0,
-              cancelledCount: 0,
-              activeCount: 0,
-              totalOrders: 0
-            });
-          }
-          const entry = map.get(sid);
+        for (const sid of rawIds) {
+          const cleanSid = String(sid || '').trim().toLowerCase();
+          if (!cleanSid || cleanSid === 'campus_store') continue;
+
+          const mappedKey = idToKey.get(cleanSid);
+          const orderShop = String(o.shopName || '').trim();
+          const targetKey = mappedKey || (orderShop && orderShop.toLowerCase() !== 'campus kitchen' ? orderShop.toLowerCase() : '');
+          if (!targetKey || !map.has(targetKey)) continue;
+
+          const entry = map.get(targetKey);
           entry.totalOrders += 1;
           if (o.college && !entry.college) entry.college = o.college;
 
@@ -334,6 +343,95 @@
           </div>
         </div>
       `).join('');
+    }
+
+    async function loadAdminMarketplaceProducts() {
+      const wrap = document.getElementById('admin-marketplace-list');
+      if (!wrap) return;
+
+      try {
+        const res = await fetch(`${API_URL}/food`, { headers: getAuthHeaders(false) });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok || !Array.isArray(data)) return;
+
+        const marketItems = data.filter(item =>
+          item &&
+          (String(item.category || '').trim().toLowerCase() === 'marketplace' || Boolean(item.isCustom))
+        );
+
+        if (!marketItems.length) {
+          wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">No Marketplace products listed right now.</p>`;
+          return;
+        }
+
+        wrap.innerHTML = marketItems.map(item => {
+          const id = String(item._id || '').trim();
+          const name = escapeHtml(item.name || item.title || 'Marketplace Item');
+          const shop = escapeHtml(item.shopName || 'Seller');
+          const college = escapeHtml(item.college || '');
+          const price = Number(item.price) || 0;
+          const thumbHtml = item.image
+            ? `<img src="${escapeHtml(item.image)}" alt="${name}" style="width:48px; height:48px; border-radius:8px; object-fit:cover; flex-shrink:0;" onerror="this.style.display='none';" />`
+            : '';
+
+          return `
+            <div class="admin-user-card" style="flex-wrap:wrap; gap:10px;">
+              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 220px;">
+                ${thumbHtml}
+                <div class="admin-user-meta">
+                  <strong>${name}</strong>
+                  <span class="role-chip pending">Marketplace</span><br>
+                  <small class="muted">₹${price} · Shop: <strong>${shop}</strong>${college ? ` · ${college}` : ''}</small>
+                </div>
+              </div>
+              <div class="admin-action-group">
+                <button
+                  type="button"
+                  class="btn-action reject"
+                  onclick="deleteInappropriateMarketplaceProduct('${escapeHtml(id)}', '${name}')"
+                >
+                  Delete (Inappropriate Product)
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Marketplace moderation load error:', err);
+      }
+    }
+
+    async function deleteInappropriateMarketplaceProduct(productId, productName) {
+      if (!productId) return;
+      if (!confirm(`Mark "${productName}" as Inappropriate Product and delete it from the market?`)) {
+        return;
+      }
+
+      try {
+        let res = await fetch(`${API_URL}/food/marketplace/${encodeURIComponent(productId)}`, {
+          method: 'DELETE',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ reason: 'Inappropriate Product' })
+        });
+
+        if (res.status === 404) {
+          res = await fetch(`${API_URL}/food/${encodeURIComponent(productId)}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders(false)
+          });
+        }
+
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data.message || 'Could not delete product.');
+        }
+
+        alert(`"${productName}" deleted from market (Inappropriate Product).`);
+        await loadAdminMarketplaceProducts();
+        await loadAdminData();
+      } catch (err) {
+        alert('Delete error: ' + err.message);
+      }
     }
 
     function refreshAdminProfileButton() {
@@ -623,6 +721,7 @@
         document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
 
         renderSellerPerformanceSection(orders, allSellers);
+        await loadAdminMarketplaceProducts();
 
         const pendingHtml = pendingSellers.map(u => `
           <div class="admin-user-card">
@@ -814,7 +913,8 @@
       closeAdminProfileModal,
       saveAdminProfile,
       toggleAdminSellerChat,
-      sendAdminSellerChat
+      sendAdminSellerChat,
+      deleteInappropriateMarketplaceProduct
     });
 
     if (currentUser && currentUser.role === 'admin') {
