@@ -487,6 +487,14 @@ let sellerApplyPhotoDataUrl = '';
 let activeCameraStream = null;
 let onLiveCameraCapturedCallback = null;
 
+let pendingCropSourceDataUrl = '';
+let cropZoom = 1;
+let cropOffsetX = 0;
+let cropOffsetY = 0;
+let isDraggingCrop = false;
+let dragStartX = 0;
+let dragStartY = 0;
+
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
 let orderDeliveredTimes = JSON.parse(localStorage.getItem('hb_order_delivered_at')) || {};
@@ -629,6 +637,141 @@ function closeLiveCameraModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function ensureProfileCropperModal() {
+  let modal = document.getElementById('profile-crop-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'profile-crop-modal';
+    modal.className = 'modal hidden';
+    modal.style.zIndex = '170';
+    modal.innerHTML = `
+      <div class="modal-card profile-crop-card">
+        <button type="button" class="close-btn" onclick="closeProfileCropperModal()">✕</button>
+        <h3>Crop & Resize Photo</h3>
+        <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Drag photo to position and use slider to zoom/resize.</p>
+
+        <div id="profile-crop-stage" class="profile-crop-stage">
+          <img id="profile-crop-source-img" src="" alt="Crop Preview" draggable="false" />
+          <div class="profile-crop-circle-guide"></div>
+        </div>
+
+        <label for="profile-crop-zoom" class="field-label" style="margin-top:12px;">Zoom / Resize</label>
+        <div class="profile-crop-zoom-row">
+          <span class="muted">1x</span>
+          <input type="range" id="profile-crop-zoom" min="1" max="3" step="0.02" value="1" oninput="handleCropZoomChange(this.value)" />
+          <span class="muted">3x</span>
+        </div>
+
+        <div class="profile-crop-actions">
+          <button type="button" class="btn-outline" onclick="closeProfileCropperModal()">Cancel</button>
+          <button type="button" class="btn-primary" onclick="applyProfilePhotoCrop()">Apply Crop</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    bindProfileCropInteractions();
+  }
+  return modal;
+}
+
+function updateCropTransformDom() {
+  const img = document.getElementById('profile-crop-source-img');
+  if (!img) return;
+  img.style.transform = `translate(calc(-50% + ${cropOffsetX}px), calc(-50% + ${cropOffsetY}px)) scale(${cropZoom})`;
+}
+
+function bindProfileCropInteractions() {
+  const stage = document.getElementById('profile-crop-stage');
+  if (!stage) return;
+
+  stage.addEventListener('pointerdown', (e) => {
+    isDraggingCrop = true;
+    dragStartX = e.clientX - cropOffsetX;
+    dragStartY = e.clientY - cropOffsetY;
+    stage.setPointerCapture?.(e.pointerId);
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!isDraggingCrop) return;
+    const maxPan = 90 * cropZoom;
+    const nextX = e.clientX - dragStartX;
+    const nextY = e.clientY - dragStartY;
+    cropOffsetX = Math.max(-maxPan, Math.min(maxPan, nextX));
+    cropOffsetY = Math.max(-maxPan, Math.min(maxPan, nextY));
+    updateCropTransformDom();
+  });
+
+  const stopDrag = () => {
+    isDraggingCrop = false;
+  };
+  stage.addEventListener('pointerup', stopDrag);
+  stage.addEventListener('pointercancel', stopDrag);
+}
+
+function handleCropZoomChange(val) {
+  cropZoom = Math.max(1, Math.min(3, Number(val) || 1));
+  const maxPan = 90 * cropZoom;
+  cropOffsetX = Math.max(-maxPan, Math.min(maxPan, cropOffsetX));
+  cropOffsetY = Math.max(-maxPan, Math.min(maxPan, cropOffsetY));
+  updateCropTransformDom();
+}
+
+function openProfileCropperModal(dataUrl) {
+  pendingCropSourceDataUrl = dataUrl;
+  cropZoom = 1;
+  cropOffsetX = 0;
+  cropOffsetY = 0;
+
+  const modal = ensureProfileCropperModal();
+  const img = document.getElementById('profile-crop-source-img');
+  const zoomSlider = document.getElementById('profile-crop-zoom');
+  if (img) img.src = dataUrl;
+  if (zoomSlider) zoomSlider.value = '1';
+  updateCropTransformDom();
+  modal.classList.remove('hidden');
+}
+
+function closeProfileCropperModal() {
+  isDraggingCrop = false;
+  pendingCropSourceDataUrl = '';
+  const inputEl = document.getElementById('profile-photo-file');
+  if (inputEl) inputEl.value = '';
+  const modal = document.getElementById('profile-crop-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function applyProfilePhotoCrop() {
+  const img = document.getElementById('profile-crop-source-img');
+  const stage = document.getElementById('profile-crop-stage');
+  if (!img || !img.naturalWidth || !img.naturalHeight || !stage) {
+    closeProfileCropperModal();
+    return;
+  }
+
+  const outSize = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = outSize;
+  canvas.height = outSize;
+  const ctx = canvas.getContext('2d');
+
+  const stageSize = stage.clientWidth || 240;
+  const scaleToOut = outSize / stageSize;
+
+  const baseScale = Math.max(stageSize / img.naturalWidth, stageSize / img.naturalHeight);
+  const drawW = img.naturalWidth * baseScale * cropZoom * scaleToOut;
+  const drawH = img.naturalHeight * baseScale * cropZoom * scaleToOut;
+  const centerX = (outSize / 2) + (cropOffsetX * scaleToOut);
+  const centerY = (outSize / 2) + (cropOffsetY * scaleToOut);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, outSize, outSize);
+  ctx.drawImage(img, centerX - (drawW / 2), centerY - (drawH / 2), drawW, drawH);
+
+  customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+  syncProfileModalAvatarAndRole(currentUser?.role || 'customer');
+  closeProfileCropperModal();
+}
+
 function syncProfileModalAvatarAndRole(role = 'customer') {
   const previewImg = document.getElementById('profile-photo-preview');
   const placeholderEl = document.getElementById('profile-avatar-placeholder');
@@ -669,28 +812,28 @@ function handleCustomerProfilePhotoSelect(event) {
 
   const reader = new FileReader();
   reader.onload = (e) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const maxDim = 320;
-      let { width, height } = img;
-      if (width > maxDim || height > maxDim) {
+    const srcUrl = typeof e.target?.result === 'string' ? e.target.result : '';
+    if (!srcUrl) return;
+    const probeImg = new Image();
+    probeImg.onload = () => {
+      const maxSourceDim = 1100;
+      let { width, height } = probeImg;
+      if (width > maxSourceDim || height > maxSourceDim) {
         if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
+          height = Math.round((height * maxSourceDim) / width);
+          width = maxSourceDim;
         } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
+          width = Math.round((width * maxSourceDim) / height);
+          height = maxSourceDim;
         }
       }
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-
-      customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.78);
-      syncProfileModalAvatarAndRole(currentUser?.role || 'customer');
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      c.getContext('2d').drawImage(probeImg, 0, 0, width, height);
+      openProfileCropperModal(c.toDataURL('image/jpeg', 0.88));
     };
-    img.src = e.target.result;
+    probeImg.src = srcUrl;
   };
   reader.readAsDataURL(file);
 }
@@ -897,7 +1040,7 @@ function showExitToast(message) {
 }
 
 function isAnyModalOpen() {
-  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'orders-status-modal', 'live-camera-modal'].some(id => {
+  return ['auth-modal', 'upi-modal', 'seller-request-modal', 'profile-modal', 'orders-status-modal', 'profile-crop-modal', 'live-camera-modal'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -1455,6 +1598,7 @@ function toggleRoleFields() {
 function closeModals() {
   stopVerifyPolling();
   closeLiveCameraModal();
+  closeProfileCropperModal();
   closeAllProfileMenus();
   document.getElementById('auth-modal').classList.add('hidden');
   document.getElementById('upi-modal').classList.add('hidden');
@@ -2450,6 +2594,9 @@ Object.assign(window, {
   closeAllProfileMenus,
   handleCustomerProfilePhotoSelect,
   clearCustomerProfilePhoto,
+  handleCropZoomChange,
+  closeProfileCropperModal,
+  applyProfilePhotoCrop,
   openSellerApplyLiveCamera,
   clearSellerApplyPhoto,
   openLiveCameraCapture,

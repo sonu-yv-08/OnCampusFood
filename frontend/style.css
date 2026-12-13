@@ -523,15 +523,15 @@ input:focus, select:focus {
 
 .profile-avatar-ring {
   position: relative;
-  width: 112px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
+  padding: 0;
   border-radius: 50%;
-  padding: 4px;
   background: var(--surface-warm);
   border: 2px solid var(--border);
   box-shadow: var(--shadow-sm);
-  display: grid;
-  place-items: center;
+  overflow: visible;
+  flex-shrink: 0;
 }
 
 .profile-avatar-img,
@@ -540,6 +540,8 @@ input:focus, select:focus {
   height: 100%;
   border-radius: 50%;
   object-fit: cover;
+  object-position: center top;
+  display: block;
 }
 
 .profile-avatar-placeholder {
@@ -551,10 +553,12 @@ input:focus, select:focus {
 
 .profile-avatar-edit-badge {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 34px;
-  height: 34px;
+  right: -2px;
+  bottom: -2px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
   border-radius: 50%;
   background: var(--surface);
   color: var(--ink);
@@ -563,6 +567,7 @@ input:focus, select:focus {
   display: grid;
   place-items: center;
   cursor: pointer;
+  z-index: 2;
 }
 
 .profile-avatar-edit-badge:hover {
@@ -613,8 +618,8 @@ input:focus, select:focus {
   align-items: center;
   gap: 10px;
   margin-top: 8px;
-  padding: 0 14px;
-  min-height: 48px;
+  padding: 2px 14px;
+  min-height: 50px;
   border-radius: 12px;
   background: var(--surface);
   border: 1.5px solid var(--border);
@@ -634,6 +639,8 @@ input:focus, select:focus {
 .profile-input-field select {
   margin-top: 0 !important;
   padding: 11px 0 !important;
+  min-height: 44px;
+  line-height: 1.35;
   border: none !important;
   background: transparent !important;
   box-shadow: none !important;
@@ -675,6 +682,73 @@ input:focus, select:focus {
   margin-top: 18px;
   min-height: 46px;
   border-radius: 12px;
+}
+
+/* Profile Photo Crop & Resize Modal */
+.profile-crop-card {
+  max-width: 360px;
+}
+
+.profile-crop-stage {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  margin: 12px auto 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #181412;
+  border: 2px solid var(--border);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.profile-crop-stage:active {
+  cursor: grabbing;
+}
+
+#profile-crop-source-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  min-width: 100%;
+  min-height: 100%;
+  width: auto;
+  height: auto;
+  max-width: none;
+  transform: translate(-50%, -50%) scale(1);
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+.profile-crop-circle-guide {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(20, 15, 12, 0.48);
+  border: 2px dashed #FFFFFF;
+  pointer-events: none;
+}
+
+.profile-crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.profile-crop-zoom-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--brand);
+  cursor: pointer;
+  margin-top: 0;
+}
+
+.profile-crop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 /* Container & Rich Espresso Snacks Hero */
