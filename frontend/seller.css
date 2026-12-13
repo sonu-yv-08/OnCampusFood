@@ -127,6 +127,13 @@
   justify-content: flex-end;
 }
 
+.seller-orders-panel .chat-whatsapp-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 @media (max-width: 600px) {
   .seller-topbar-actions {
     width: 100%;

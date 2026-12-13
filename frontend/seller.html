@@ -305,6 +305,15 @@
     let activeCameraStream = null;
     let onLiveCameraCapturedCallback = null;
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+    let sellerOrdersCache = [];
+
+    function getAuthHeaders(includeJson = true) {
+      const headers = {};
+      if (includeJson) headers['Content-Type'] = 'application/json';
+      const token = localStorage.getItem('hb_token');
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return headers;
+    }
 
     function getUserId(user) {
       return user?.id || user?._id || '';
@@ -336,9 +345,20 @@
         `Hello ${custName}, regarding OnCampusFood Order #${shortId}.`
       );
       if (!waNum) {
-        return `https://wa.me/?text=${text}`;
+        return `https://api.whatsapp.com/send?text=${text}`;
       }
-      return `https://wa.me/${waNum}?text=${text}`;
+      return `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`;
+    }
+
+    function openWhatsappForOrder(orderId) {
+      const order =
+        sellerOrdersCache.find(o => String(o?._id) === String(orderId)) || { _id: orderId };
+      const url = resolveCustomerWhatsappUrl(order);
+
+      const popup = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+        window.location.href = url;
+      }
     }
 
     function stopLiveCameraStream() {
@@ -607,7 +627,7 @@
         if (uid) {
           const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders(true),
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
@@ -795,10 +815,11 @@
         const image = uploadedDishDataUrl || manualImageUrl || await fetchFoodImageFallback(dishName, dishCategory);
         const res = await fetch(`${API_URL}/food/add`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(true),
           body: JSON.stringify({
             sellerId: getUserId(currentUser),
             shopName: currentUser.shopName || currentUser.name || 'Campus Kitchen',
+            sellerPhone: currentUser.phone || '',
             college: targetCollege,
             name: dishName,
             price: dishPrice,
@@ -826,7 +847,7 @@
 
     async function loadSellerMenu() {
       try {
-        const res = await fetch(`${API_URL}/food`);
+        const res = await fetch(`${API_URL}/food`, { headers: getAuthHeaders(false) });
         const { ok, data } = await parseJsonSafe(res);
         if (!ok || !Array.isArray(data)) return;
         const uid = getUserId(currentUser);
@@ -849,12 +870,18 @@
     }
 
     async function toggleStock(id) {
-      await fetch(`${API_URL}/food/toggle/${id}`, { method: 'PUT' });
+      await fetch(`${API_URL}/food/toggle/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(false)
+      });
       loadSellerMenu();
     }
 
     async function deleteFood(id) {
-      await fetch(`${API_URL}/food/${id}`, { method: 'DELETE' });
+      await fetch(`${API_URL}/food/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(false)
+      });
       loadSellerMenu();
     }
 
@@ -935,8 +962,6 @@
         }
       }
 
-      const waUrl = resolveCustomerWhatsappUrl(order);
-
       return `
         <div class="order-chat-box">
           <div class="chat-header-row">
@@ -949,10 +974,14 @@
             <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
           </div>
           <div class="chat-whatsapp-footer">
-            <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="chat-whatsapp-link">
+            <button
+              type="button"
+              class="chat-whatsapp-link"
+              onclick="openWhatsappForOrder('${escapeHtml(String(orderId))}')"
+            >
               <span>Chat on WhatsApp</span>
               <span aria-hidden="true">↗</span>
-            </a>
+            </button>
           </div>
         </div>
       `;
@@ -982,7 +1011,7 @@
         try {
           const res = await fetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders(true),
             body: JSON.stringify({
               orderId,
               sender: senderLabel,
@@ -1005,56 +1034,78 @@
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
       if (paymentStatus) body.paymentStatus = paymentStatus;
-      await fetch(`${API_URL}/orders/status/${orderId}`, {
+      await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(body)
       });
       loadSellerOrders();
     }
 
+    function renderSellerOrders(orders) {
+      const activeEl = document.activeElement;
+      const activeChatId = activeEl && activeEl.id && activeEl.id.startsWith('chat-input-') ? activeEl.id : null;
+      const draftTexts = {};
+      document.querySelectorAll('[id^="chat-input-"]').forEach(inp => {
+        if (inp.value) draftTexts[inp.id] = inp.value;
+      });
+
+      document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
+        <div class="order-card">
+          <div class="order-top">
+            <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
+            <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+          </div>
+          <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
+          <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+          <p style="margin-top:6px; font-size:0.85rem;">
+            Mode: <strong>${o.paymentMethod}</strong> ·
+            ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
+            <span class="paid-tag">${o.paymentStatus}</span>
+          </p>
+          ${o.orderStatus === 'Pending Seller Approval' ? `
+            <div class="seller-order-actions">
+              <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
+                Accept Order
+              </button>
+              <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
+                Reject Order
+              </button>
+            </div>
+          ` : ''}
+          ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
+            <div class="seller-order-actions">
+              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
+              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
+              <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
+            </div>
+          ` : ''}
+          ${renderChatBox(o)}
+        </div>
+      `).join('') || '<p class="muted">No incoming orders yet.</p>';
+
+      Object.entries(draftTexts).forEach(([id, val]) => {
+        const inp = document.getElementById(id);
+        if (inp) inp.value = val;
+      });
+      if (activeChatId) {
+        const inp = document.getElementById(activeChatId);
+        if (inp) inp.focus();
+      }
+    }
+
     async function loadSellerOrders() {
       try {
         const uid = getUserId(currentUser);
-        const res = await fetch(`${API_URL}/orders?role=seller&userId=${uid}`);
+        const res = await fetch(`${API_URL}/orders?role=seller&userId=${encodeURIComponent(uid)}`, {
+          headers: getAuthHeaders(false)
+        });
         const { ok, data: orders } = await parseJsonSafe(res);
         if (!ok || !Array.isArray(orders)) return;
 
+        sellerOrdersCache = orders;
         renderSellerEarningsSummary(orders);
-
-        document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
-          <div class="order-card">
-            <div class="order-top">
-              <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
-              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
-            </div>
-            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
-            <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
-            <p style="margin-top:6px; font-size:0.85rem;">
-              Mode: <strong>${o.paymentMethod}</strong> ·
-              ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
-              <span class="paid-tag">${o.paymentStatus}</span>
-            </p>
-            ${o.orderStatus === 'Pending Seller Approval' ? `
-              <div class="seller-order-actions">
-                <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
-                  Accept Order
-                </button>
-                <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
-                  Reject Order
-                </button>
-              </div>
-            ` : ''}
-            ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
-              <div class="seller-order-actions">
-                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
-                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
-                <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
-              </div>
-            ` : ''}
-            ${renderChatBox(o)}
-          </div>
-        `).join('') || '<p class="muted">No incoming orders yet.</p>';
+        renderSellerOrders(orders);
       } catch (err) {
         console.error('Seller orders error:', err);
       }
@@ -1071,7 +1122,9 @@
       syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders();
-      setInterval(loadSellerOrders, 2500);
+      setInterval(() => {
+        if (!document.hidden) loadSellerOrders();
+      }, 4000);
     }
 
     Object.assign(window, {
@@ -1086,6 +1139,7 @@
       toggleStock,
       deleteFood,
       sendOrderChat,
+      openWhatsappForOrder,
       updateOrder,
       loadSellerOrders,
       openSellerProfileModal,
