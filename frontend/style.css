@@ -1538,19 +1538,6 @@ input:focus, select:focus {
   font-size: 0.76rem;
 }
 
-.reject-reason-box {
-  margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--crimson-tint);
-  border: 1px solid #FCA5A5;
-  color: var(--crimson);
-  font-size: 0.8rem;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 /* Attractive Order Chat Box */
 .order-chat-box {
   margin-top: 14px;

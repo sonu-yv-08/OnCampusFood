@@ -10,10 +10,6 @@
   flex-wrap: wrap;
 }
 
-#seller-profile-menu-slot .profile-dropdown-menu {
-  min-width: 176px;
-}
-
 #seller-shop-badge {
   display: inline-flex;
   align-items: center;
@@ -87,18 +83,6 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.seller-order-actions select[id^="reject-reason-select-"],
-.seller-order-actions input[id^="reject-reason-custom-"] {
-  width: 100%;
-  margin-top: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 0.82rem;
 }
 
 .btn-accept-order {

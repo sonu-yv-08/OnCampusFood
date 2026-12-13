@@ -79,7 +79,6 @@ const API_URL = isLocalHost
 
 const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
-const THREE_MIN_MS = 3 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
 const MAX_OLD_ORDERS = 10;
 
@@ -514,13 +513,11 @@ let dragStartY = 0;
 let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
 let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
 let orderDeliveredTimes = JSON.parse(localStorage.getItem('hb_order_delivered_at')) || {};
-let orderRejectedTimes = JSON.parse(localStorage.getItem('hb_order_rejected_at')) || {};
 
 function saveLocalState() {
   localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
   localStorage.setItem('hb_order_starts', JSON.stringify(orderStartTimes));
   localStorage.setItem('hb_order_delivered_at', JSON.stringify(orderDeliveredTimes));
-  localStorage.setItem('hb_order_rejected_at', JSON.stringify(orderRejectedTimes));
 }
 
 function getUserId(user) {
@@ -2451,61 +2448,51 @@ function getOrderTimestampMs(order) {
     return Number(order.placedAt);
   }
   if (order.createdAt) {
-    const parsed = typeof order.createdAt === 'number' ? order.createdAt : Date.parse(order.createdAt);
-    if (!Number.isNaN(parsed) && parsed > 0) {
+    const parsed = Date.parse(order.createdAt);
+    if (!Number.isNaN(parsed)) {
       orderStartTimes[order._id] = parsed;
       saveLocalState();
       return parsed;
     }
   }
-  return 0;
+  const now = Date.now();
+  orderStartTimes[order._id] = now;
+  saveLocalState();
+  return now;
 }
 
 function getDeliveredTimestampMs(order) {
   if (orderDeliveredTimes[order._id]) return Number(orderDeliveredTimes[order._id]);
-  if (Number(order.deliveredAt) > 0) return Number(order.deliveredAt);
-  return 0;
-}
-
-function getRejectedTimestampMs(order) {
-  if (orderRejectedTimes[order._id]) return Number(orderRejectedTimes[order._id]);
-  if (order.rejectedAt) {
-    const ts = Number(order.rejectedAt);
-    if (Number.isFinite(ts) && ts > 0) {
-      orderRejectedTimes[order._id] = ts;
+  const raw = order.deliveredAt || order.updatedAt;
+  if (raw) {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) {
+      orderDeliveredTimes[order._id] = parsed;
       saveLocalState();
-      return ts;
+      return parsed;
     }
   }
-  return 0;
-}
-
-function getRemainingRejectedLiveMs(order) {
-  const rejectedAt = getRejectedTimestampMs(order);
-  if (!rejectedAt) return 0;
-  return Math.max(0, THREE_MIN_MS - (Date.now() - rejectedAt));
+  const now = Date.now();
+  orderDeliveredTimes[order._id] = now;
+  saveLocalState();
+  return now;
 }
 
 function isOrderCurrentlyLive(order) {
   if (!order) return false;
-  if (order.orderStatus === 'Cancelled by Customer') {
+  if (['Rejected by Seller', 'Cancelled by Customer'].includes(order.orderStatus)) {
     return false;
-  }
-  if (order.orderStatus === 'Rejected by Seller') {
-    return getRemainingRejectedLiveMs(order) > 0;
   }
   if (order.orderStatus === 'Delivered') {
     const deliveredAt = getDeliveredTimestampMs(order);
-    if (!deliveredAt) return false;
     return (Date.now() - deliveredAt) < DELIVERED_GRACE_MS;
   }
   return true;
 }
 
 function getRemainingCancelMs(order) {
-  const startMs = getOrderTimestampMs(order);
-  if (!startMs) return 0;
-  return Math.max(0, TWO_MIN_MS - (Date.now() - startMs));
+  const elapsed = Date.now() - getOrderTimestampMs(order);
+  return Math.max(0, TWO_MIN_MS - elapsed);
 }
 
 function formatCountdown(ms) {
@@ -2532,20 +2519,6 @@ function updateLiveCancelCountdowns() {
     const timerSpan = box.querySelector('[data-cancel-timer]');
     if (timerSpan) {
       timerSpan.innerText = formatCountdown(remMs);
-    }
-  });
-
-  document.querySelectorAll('[data-reject-live-order-id]').forEach(box => {
-    const orderId = box.getAttribute('data-reject-live-order-id');
-    const order = latestOrdersCache.find(o => o._id === orderId);
-    if (!order || order.orderStatus !== 'Rejected by Seller') return;
-    const remMs = getRemainingRejectedLiveMs(order);
-    const timerEl = box.querySelector('[data-reject-timer]');
-    if (timerEl) {
-      timerEl.innerText = formatCountdown(remMs);
-    }
-    if (remMs <= 0) {
-      renderCustomerOrders(latestOrdersCache);
     }
   });
 }
@@ -2717,26 +2690,20 @@ function renderMyOrdersHistory(orders) {
   if (!modalList) return;
   const historyList = (Array.isArray(orders) ? orders : []).slice(0, MAX_OLD_ORDERS);
 
-  modalList.innerHTML = historyList.map(o => {
-    const shortReason = String(o.rejectionReason || '').trim().slice(0, 80);
-    return `
-      <div class="order-card">
-        <div class="order-top">
-          <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
-          <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
-        </div>
-        <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
-        ${o.orderStatus === 'Rejected by Seller' && shortReason ? `
-          <p class="muted" style="margin-top:6px; font-size:0.8rem;">Reason: <strong>${escapeHtml(shortReason)}</strong></p>
-        ` : ''}
-        <p style="margin-top:8px; font-size:0.84rem;">
-          Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
-          ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
-          · <span class="paid-tag">${o.paymentStatus}</span>
-        </p>
+  modalList.innerHTML = historyList.map(o => `
+    <div class="order-card">
+      <div class="order-top">
+        <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+        <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
       </div>
-    `;
-  }).join('') || '<p class="muted">No orders in your history yet.</p>';
+      <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+      <p style="margin-top:8px; font-size:0.84rem;">
+        Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
+        ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+        · <span class="paid-tag">${o.paymentStatus}</span>
+      </p>
+    </div>
+  `).join('') || '<p class="muted">No orders in your history yet.</p>';
 }
 
 function renderCustomerOrders(orders) {
@@ -2763,10 +2730,6 @@ function renderCustomerOrders(orders) {
   document.getElementById('customer-orders-list').innerHTML = liveOrders.map(o => {
     const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
     const canCancel = remMs > 0;
-    const isRejected = o.orderStatus === 'Rejected by Seller';
-    const shortReason = String(o.rejectionReason || '').trim().slice(0, 80) || 'Item Unavailable';
-    const remRejectedMs = isRejected ? getRemainingRejectedLiveMs(o) : 0;
-
     return `
       <div class="order-card">
         <div class="order-top">
@@ -2775,12 +2738,6 @@ function renderCustomerOrders(orders) {
         </div>
         <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
         ${renderOrderStatusStepper(o)}
-        ${isRejected ? `
-          <div class="reject-reason-box" data-reject-live-order-id="${o._id}">
-            <div><strong>Reason:</strong> ${escapeHtml(shortReason)}</div>
-            ${remRejectedMs > 0 ? `<small class="muted">Stays in Live for <strong data-reject-timer>${formatCountdown(remRejectedMs)}</strong> before moving to My Orders</small>` : ''}
-          </div>
-        ` : ''}
         <p style="margin-top:8px; font-size:0.84rem;">
           Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
           ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
@@ -2818,7 +2775,7 @@ function renderCustomerOrders(orders) {
   });
   if (activeChatId) {
     const inp = document.getElementById(activeChatId);
-    if (inp) inp.focus({ preventScroll: true });
+    if (inp) inp.focus();
   }
 
   renderMyOrdersHistory(orders);

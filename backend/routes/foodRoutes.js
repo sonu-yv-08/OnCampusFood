@@ -69,10 +69,7 @@ router.get('/', async (req, res) => {
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     if (requestedCollege) {
-      items = items.filter(item => {
-        const itemCol = sanitizeCollege(item.college).toLowerCase();
-        return !itemCol || itemCol === requestedCollege;
-      });
+      items = items.filter(item => sanitizeCollege(item.college).toLowerCase() === requestedCollege);
     }
 
     res.json(items);
@@ -103,7 +100,6 @@ router.post('/add', async (req, res) => {
       req.body.sellerPhone || req.body.sellerWhatsapp || req.body.phone || ''
     );
 
-    const nowMs = Date.now();
     const newItem = {
       sellerId: cleanSellerId,
       shopName: cleanShopName,
@@ -116,8 +112,7 @@ router.post('/add', async (req, res) => {
       isCustom,
       image: req.body.image || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500',
       inStock: req.body.inStock !== false,
-      createdAt: nowMs,
-      updatedAt: nowMs
+      createdAt: Date.now()
     };
     const docRef = await foodCol.add(newItem);
     res.status(201).json({ _id: docRef.id, ...newItem });
@@ -132,7 +127,7 @@ router.put('/toggle/:id', async (req, res) => {
     const doc = await docRef.get();
     if (!doc.exists) return res.status(404).json({ message: 'Item not found' });
     const updatedStock = !doc.data().inStock;
-    await docRef.update({ inStock: updatedStock, updatedAt: Date.now() });
+    await docRef.update({ inStock: updatedStock });
     res.json({ _id: doc.id, inStock: updatedStock });
   } catch (err) {
     res.status(500).json({ message: err.message });
