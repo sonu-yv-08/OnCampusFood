@@ -115,6 +115,18 @@
   background: #FCA5A5;
 }
 
+.seller-orders-panel .order-chat-box {
+  margin-top: 14px;
+}
+
+.seller-orders-panel .chat-whatsapp-footer {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  justify-content: flex-end;
+}
+
 @media (max-width: 600px) {
   .seller-topbar-actions {
     width: 100%;

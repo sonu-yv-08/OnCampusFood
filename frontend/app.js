@@ -82,6 +82,13 @@ const TWO_MIN_MS = 2 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
 const MAX_OLD_ORDERS = 10;
 
+const ORDER_TRACK_STEPS = [
+  { key: 'confirmed', label: 'Order Confirmed' },
+  { key: 'prepare', label: 'Prepare' },
+  { key: 'on_the_way', label: 'On the Way' },
+  { key: 'delivered', label: 'Delivered' }
+];
+
 export const SELLER_CATEGORIES = [
   'Snacks',
   'Biscuits',
@@ -528,6 +535,46 @@ function escapeHtml(str = '') {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizeWhatsappNumber(rawPhone = '') {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length > 10 && digits.startsWith('0')) return `91${digits.slice(-10)}`;
+  return digits;
+}
+
+function resolveSellerWhatsappUrl(order) {
+  const firstItem = Array.isArray(order?.items) ? order.items[0] : null;
+  const matchedFood = firstItem?.foodId
+    ? allFood.find(f => String(f?._id) === String(firstItem.foodId))
+    : null;
+
+  const rawNum =
+    order?.sellerWhatsapp ||
+    order?.sellerPhone ||
+    order?.shopPhone ||
+    firstItem?.sellerWhatsapp ||
+    firstItem?.sellerPhone ||
+    matchedFood?.sellerWhatsapp ||
+    matchedFood?.sellerPhone ||
+    matchedFood?.phone ||
+    (currentUser?.role === 'seller' ? currentUser?.phone : '') ||
+    '';
+
+  const waNum = normalizeWhatsappNumber(rawNum);
+  const shortId = String(order?._id || '').slice(-5).toUpperCase();
+  const shopLabel = String(firstItem?.shopName || matchedFood?.shopName || 'Seller').trim();
+  const text = encodeURIComponent(
+    `Hello ${shopLabel}, regarding OnCampusFood Order #${shortId}.`
+  );
+
+  if (!waNum) {
+    return `https://wa.me/?text=${text}`;
+  }
+  return `https://wa.me/${waNum}?text=${text}`;
 }
 
 function stopLiveCameraStream() {
@@ -1281,7 +1328,7 @@ function initApp() {
     if (currentUser && (currentUser.role === 'customer' || currentUser.role === 'seller')) {
       loadOrders();
     }
-  }, 12000);
+  }, 2500);
 }
 
 if (document.readyState === 'loading') {
@@ -2267,6 +2314,63 @@ function getStatusBadgeClass(status) {
   return '';
 }
 
+function getOrderTrackStepIndex(orderStatus = '') {
+  const s = String(orderStatus || '').trim();
+  if (s === 'Delivered') return 3;
+  if (s === 'On the Way') return 2;
+  if (s === 'Preparing') return 1;
+  if (s === 'Order Confirmed') return 0;
+  return -1;
+}
+
+function renderOrderStatusStepper(order) {
+  const status = String(order?.orderStatus || 'Pending Seller Approval');
+  const activeIdx = getOrderTrackStepIndex(status);
+  const isRejectedOrCancelled = ['Rejected by Seller', 'Cancelled by Customer'].includes(status);
+
+  const stepsHtml = ORDER_TRACK_STEPS.map((step, idx) => {
+    const isCompleted = !isRejectedOrCancelled && activeIdx >= idx;
+    const isCurrent = !isRejectedOrCancelled && activeIdx === idx && status !== 'Delivered';
+    const stateClass = isRejectedOrCancelled
+      ? 'is-cancelled'
+      : isCompleted
+        ? 'is-done'
+        : isCurrent
+          ? 'is-current'
+          : 'is-upcoming';
+
+    const iconInner = isCompleted
+      ? '✓'
+      : idx === 0
+        ? '📋'
+        : idx === 1
+          ? '🍳'
+          : idx === 2
+            ? '🛵'
+            : '🏠';
+
+    return `
+      <div class="track-step ${stateClass}">
+        <div class="track-node-wrap">
+          ${idx > 0 ? `<span class="track-line ${!isRejectedOrCancelled && activeIdx >= idx ? 'is-filled' : ''}"></span>` : ''}
+          <span class="track-circle">${iconInner}</span>
+        </div>
+        <span class="track-label">${escapeHtml(step.label)}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="order-tracker-card">
+      <div class="order-tracker-meta">
+        <span class="tracker-order-id">Order #${escapeHtml(String(order?._id || '').slice(-5).toUpperCase())}</span>
+        <span class="tracker-status-pill ${getStatusBadgeClass(status)}">${escapeHtml(status)}</span>
+      </div>
+      <div class="order-tracker-steps">${stepsHtml}</div>
+    </div>
+  `;
+}
+
 function maskUtr(utr) {
   if (!utr) return '';
   return `XXXX-XXXX-${utr.slice(-4)}`;
@@ -2378,14 +2482,15 @@ async function cancelCustomerOrder(orderId) {
   renderCustomerOrders(latestOrdersCache);
 }
 
-function formatChatMessagesHtml(orderId) {
+function formatChatMessagesHtml(orderId, viewerRole = 'customer') {
   const msgs = orderChats[orderId] || [];
   if (!msgs.length) {
-    return `<div class="chat-empty-note">Start a conversation with your seller about this live order.</div>`;
+    return `<div class="chat-empty-note">Start a real-time conversation about this live order.</div>`;
   }
+  const roleTag = `(${String(viewerRole || 'customer').toLowerCase()})`;
   return msgs.map(m => {
     const senderText = String(m.sender || 'User');
-    const isSelf = senderText.toLowerCase().includes('(customer)');
+    const isSelf = senderText.toLowerCase().includes(roleTag);
     return `
       <div class="chat-bubble ${isSelf ? 'chat-bubble-self' : 'chat-bubble-other'}">
         <span class="chat-sender">${escapeHtml(senderText)}</span>
@@ -2395,53 +2500,67 @@ function formatChatMessagesHtml(orderId) {
   }).join('');
 }
 
-function refreshOrderChatDom(orderId) {
+function refreshOrderChatDom(orderId, viewerRole = 'customer') {
   const listEl = document.getElementById(`chat-list-${orderId}`);
   if (!listEl) return;
-  listEl.innerHTML = formatChatMessagesHtml(orderId);
+  listEl.innerHTML = formatChatMessagesHtml(orderId, viewerRole);
   listEl.scrollTop = listEl.scrollHeight;
 }
 
-function renderChatBox(order, canSend) {
+function renderChatBox(order, canSend, viewerRole = 'customer') {
   const orderId = order._id;
-  const serverMsgs = Array.isArray(order.chat) ? order.chat : (Array.isArray(order.messages) ? order.messages : []);
+  const serverMsgs = Array.isArray(order.chat)
+    ? order.chat
+    : (Array.isArray(order.messages) ? order.messages : (Array.isArray(order.chatMessages) ? order.chatMessages : []));
+
   if (serverMsgs.length > 0) {
     const existingLocal = orderChats[orderId] || [];
     if (serverMsgs.length >= existingLocal.length) {
       orderChats[orderId] = serverMsgs.map(m => ({
-        sender: m.sender || m.role || 'User',
+        sender: m.sender || m.senderName || m.role || 'User',
         text: m.text || m.message || '',
-        time: m.time || Date.now()
+        time: m.time || m.createdAt || Date.now()
       }));
       saveLocalState();
     }
   }
 
+  const waUrl = resolveSellerWhatsappUrl(order);
+
   return `
     <div class="order-chat-box">
       <div class="chat-header-row">
         <span class="chat-title">💬 Order Chat</span>
-        <span class="chat-live-pill">Live Order</span>
+        <span class="chat-live-pill">Realtime</span>
       </div>
-      <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId)}</div>
+      <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId, viewerRole)}</div>
       ${canSend ? `
         <div class="chat-input-row">
-          <input type="text" id="chat-input-${orderId}" placeholder="Message seller about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
-          <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
+          <input type="text" id="chat-input-${orderId}" placeholder="Message seller about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}','${viewerRole}');}" />
+          <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}','${viewerRole}')">Send</button>
         </div>
       ` : ''}
+      <div class="chat-whatsapp-footer">
+        <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="chat-whatsapp-link">
+          <span>Chat on WhatsApp</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
     </div>
   `;
 }
 
-async function sendOrderChat(orderId) {
+async function sendOrderChat(orderId, viewerRole = 'customer') {
   const input = document.getElementById(`chat-input-${orderId}`);
   if (!input) return;
   const text = input.value.trim();
   if (!text) return;
 
-  const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
-  const senderLabel = `${firstName} (customer)`;
+  const cleanRole = String(viewerRole || currentUser?.role || 'customer').toLowerCase();
+  const baseName = cleanRole === 'seller'
+    ? (currentUser?.shopName || currentUser?.name || 'Seller')
+    : (currentUser?.name ? currentUser.name.split(' ')[0] : 'Customer');
+  const senderLabel = `${baseName} (${cleanRole})`;
 
   if (!Array.isArray(orderChats[orderId])) {
     orderChats[orderId] = [];
@@ -2449,16 +2568,33 @@ async function sendOrderChat(orderId) {
   orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
   saveLocalState();
   input.value = '';
-  refreshOrderChatDom(orderId);
+  refreshOrderChatDom(orderId, cleanRole);
 
-  try {
-    await fetch(`${API_URL}/orders/${orderId}/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sender: senderLabel, text })
-    });
-  } catch {
-    // Local chat persistence already saved
+  const chatEndpoints = [
+    `${API_URL}/orders/${encodeURIComponent(orderId)}/chat`,
+    `${API_URL}/orders/${encodeURIComponent(orderId)}/messages`
+  ];
+
+  for (const endpoint of chatEndpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          sender: senderLabel,
+          role: cleanRole,
+          text,
+          message: text
+        })
+      });
+      if (res.ok) {
+        await loadOrders();
+        break;
+      }
+    } catch {
+      // Try next endpoint if available
+    }
   }
 }
 
@@ -2522,6 +2658,7 @@ function renderCustomerOrders(orders) {
           <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
         </div>
         <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+        ${renderOrderStatusStepper(o)}
         <p style="margin-top:8px; font-size:0.84rem;">
           Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
           ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
@@ -2533,7 +2670,7 @@ function renderCustomerOrders(orders) {
             <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${o._id}')">Cancel Order</button>
           </div>
         ` : ''}
-        ${renderChatBox(o, true)}
+        ${renderChatBox(o, true, 'customer')}
       </div>
     `;
   }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
@@ -2579,6 +2716,8 @@ Object.assign(window, {
   confirmUtrOrder,
   cancelCustomerOrder,
   sendOrderChat,
+  renderChatBox,
+  renderOrderStatusStepper,
   loadOrders,
   openOrdersStatusView,
   closeOrdersStatusView,

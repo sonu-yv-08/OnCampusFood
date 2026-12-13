@@ -117,7 +117,7 @@
               </div>
             </div>
 
-            <input type="url" id="food-image" placeholder="Or paste Photo URL (Required for Marketplace if no file chosen)" oninput="handleDishUrlInput()" />
+            <input type="url" id="food-image" placeholder="Or paste Photo URL (Required for Marketplace if no photo chosen)" oninput="handleDishUrlInput()" />
             <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
           </form>
 
@@ -146,10 +146,16 @@
 
   <!-- SELLER PROFILE MODAL -->
   <div id="seller-profile-modal" class="modal hidden">
-    <div class="modal-card">
-      <button type="button" class="close-btn" onclick="closeSellerProfileModal()">✕</button>
-      <h3>Seller Profile <span id="sprof-verified-badge" class="status-tag badge-confirmed hidden" style="margin-left:6px; font-size:0.75rem;">✓ Verified</span></h3>
-      <p id="sprof-verify-hint" class="muted" style="margin-bottom:8px; font-size:0.82rem;">Add human face to verify your shop</p>
+    <div class="modal-card profile-ui-card">
+      <div class="profile-sheet-top">
+        <button type="button" class="profile-sheet-back" aria-label="Back" onclick="closeSellerProfileModal()">←</button>
+        <span class="profile-sheet-title">Edit Profile</span>
+        <button type="button" class="profile-sheet-close" aria-label="Close" onclick="closeSellerProfileModal()">✕</button>
+      </div>
+
+      <h3 class="profile-main-heading">Seller Profile <span id="sprof-verified-badge" class="profile-verified-pill hidden">✓ Verified</span></h3>
+      <p id="sprof-verify-hint" class="muted profile-sub-heading">Add human face to verify your shop</p>
+
       <form onsubmit="saveSellerProfile(event)">
         <div class="photo-upload-box" style="margin-bottom:10px;">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
@@ -172,18 +178,26 @@
         </div>
 
         <label for="sprof-name" class="field-label">Full Name</label>
-        <input type="text" id="sprof-name" required />
+        <div class="profile-input-field">
+          <input type="text" id="sprof-name" required />
+        </div>
 
         <label for="sprof-shop" class="field-label">Canteen / Shop Name</label>
-        <input type="text" id="sprof-shop" required />
+        <div class="profile-input-field">
+          <input type="text" id="sprof-shop" required />
+        </div>
 
         <label for="sprof-phone" class="field-label">Mobile Number</label>
-        <input type="tel" id="sprof-phone" maxlength="10" />
+        <div class="profile-input-field">
+          <input type="tel" id="sprof-phone" maxlength="10" />
+        </div>
 
         <label for="sprof-college" class="field-label">Default College</label>
-        <select id="sprof-college"></select>
+        <div class="profile-input-field">
+          <select id="sprof-college"></select>
+        </div>
 
-        <button type="submit" id="sprof-save-btn" class="btn-primary full">Save Profile</button>
+        <button type="submit" id="sprof-save-btn" class="btn-primary full profile-save-btn">Save Profile</button>
       </form>
     </div>
   </div>
@@ -302,6 +316,29 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function normalizeWhatsappNumber(rawPhone = '') {
+      const digits = String(rawPhone || '').replace(/\D/g, '');
+      if (!digits) return '';
+      if (digits.length === 10) return `91${digits}`;
+      if (digits.length === 12 && digits.startsWith('91')) return digits;
+      if (digits.length > 10 && digits.startsWith('0')) return `91${digits.slice(-10)}`;
+      return digits;
+    }
+
+    function resolveCustomerWhatsappUrl(order) {
+      const rawNum = order?.customerPhone || order?.phone || order?.whatsappNumber || '';
+      const waNum = normalizeWhatsappNumber(rawNum);
+      const shortId = String(order?._id || '').slice(-5).toUpperCase();
+      const custName = String(order?.customerName || 'Customer').trim();
+      const text = encodeURIComponent(
+        `Hello ${custName}, regarding OnCampusFood Order #${shortId}.`
+      );
+      if (!waNum) {
+        return `https://wa.me/?text=${text}`;
+      }
+      return `https://wa.me/${waNum}?text=${text}`;
     }
 
     function stopLiveCameraStream() {
@@ -856,20 +893,66 @@
       `;
     }
 
+    function formatSellerChatMessagesHtml(orderId) {
+      const msgs = orderChats[orderId] || [];
+      if (!msgs.length) {
+        return `<div class="chat-empty-note">Start a real-time conversation with your student customer.</div>`;
+      }
+      return msgs.map(m => {
+        const senderText = String(m.sender || 'User');
+        const isSelf = senderText.toLowerCase().includes('(seller)');
+        return `
+          <div class="chat-bubble ${isSelf ? 'chat-bubble-self' : 'chat-bubble-other'}">
+            <span class="chat-sender">${escapeHtml(senderText)}</span>
+            <div class="chat-text">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshSellerChatDom(orderId) {
+      const listEl = document.getElementById(`chat-list-${orderId}`);
+      if (!listEl) return;
+      listEl.innerHTML = formatSellerChatMessagesHtml(orderId);
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+
     function renderChatBox(order) {
       const orderId = order._id;
-      const msgs = orderChats[orderId] || [];
-      const listHtml = msgs.length
-        ? msgs.map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('')
-        : `<div class="muted" style="font-size:0.76rem;">No messages yet in this order.</div>`;
+      const serverMsgs = Array.isArray(order.chat)
+        ? order.chat
+        : (Array.isArray(order.messages) ? order.messages : (Array.isArray(order.chatMessages) ? order.chatMessages : []));
+
+      if (serverMsgs.length > 0) {
+        const existingLocal = orderChats[orderId] || [];
+        if (serverMsgs.length >= existingLocal.length) {
+          orderChats[orderId] = serverMsgs.map(m => ({
+            sender: m.sender || m.senderName || m.role || 'User',
+            text: m.text || m.message || '',
+            time: m.time || m.createdAt || Date.now()
+          }));
+          localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
+        }
+      }
+
+      const waUrl = resolveCustomerWhatsappUrl(order);
 
       return `
         <div class="order-chat-box">
-          <div class="muted" style="font-size:0.75rem; font-weight:700; margin-bottom:4px;">Order Chat</div>
-          <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
+          <div class="chat-header-row">
+            <span class="chat-title">💬 Order Chat</span>
+            <span class="chat-live-pill">Realtime</span>
+          </div>
+          <div class="chat-messages" id="chat-list-${orderId}">${formatSellerChatMessagesHtml(orderId)}</div>
           <div class="chat-input-row">
-            <input type="text" id="chat-input-${orderId}" placeholder="Type message..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
-            <button type="button" class="btn-sm" onclick="sendOrderChat('${orderId}')">Send</button>
+            <input type="text" id="chat-input-${orderId}" placeholder="Message customer about order..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
+            <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
+          </div>
+          <div class="chat-whatsapp-footer">
+            <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="chat-whatsapp-link">
+              <span>Chat on WhatsApp</span>
+              <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </div>
       `;
@@ -880,24 +963,41 @@
       if (!input) return;
       const text = input.value.trim();
       if (!text) return;
-      const senderLabel = `${currentUser.name ? currentUser.name.split(' ')[0] : 'Seller'} (seller)`;
+
+      const senderName = currentUser?.shopName || (currentUser?.name ? currentUser.name.split(' ')[0] : 'Seller');
+      const senderLabel = `${senderName} (seller)`;
+
       if (!Array.isArray(orderChats[orderId])) orderChats[orderId] = [];
       orderChats[orderId].push({ sender: senderLabel, text, time: Date.now() });
       localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
       input.value = '';
-      const listEl = document.getElementById(`chat-list-${orderId}`);
-      if (listEl) {
-        listEl.innerHTML = orderChats[orderId].map(m => `<div class="chat-bubble"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`).join('');
-        listEl.scrollTop = listEl.scrollHeight;
-      }
-      try {
-        await fetch(`${API_URL}/orders/${orderId}/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sender: senderLabel, text })
-        });
-      } catch {
-        // Local chat saved
+      refreshSellerChatDom(orderId);
+
+      const chatEndpoints = [
+        `${API_URL}/orders/${encodeURIComponent(orderId)}/chat`,
+        `${API_URL}/orders/${encodeURIComponent(orderId)}/messages`
+      ];
+
+      for (const endpoint of chatEndpoints) {
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderId,
+              sender: senderLabel,
+              role: 'seller',
+              text,
+              message: text
+            })
+          });
+          if (res.ok) {
+            await loadSellerOrders();
+            break;
+          }
+        } catch {
+          // Try next endpoint if available
+        }
       }
     }
 
@@ -971,7 +1071,7 @@
       syncSellerMailLink();
       loadSellerMenu();
       loadSellerOrders();
-      setInterval(loadSellerOrders, 12000);
+      setInterval(loadSellerOrders, 2500);
     }
 
     Object.assign(window, {
