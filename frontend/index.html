@@ -246,55 +246,133 @@
 
   <!-- PROFILE VIEW & EDIT MODAL (CUSTOMER / SELLER / ADMIN) -->
   <div id="profile-modal" class="modal hidden">
-    <div class="modal-card">
-      <button type="button" class="close-btn" onclick="closeProfileModal()">✕</button>
-      <h3>Your Profile</h3>
-      <p class="muted" style="margin-bottom:8px;">View and edit your account details.</p>
+    <div class="modal-card profile-ui-card">
+      <div class="profile-sheet-top">
+        <button type="button" class="profile-sheet-back" aria-label="Back" onclick="closeProfileModal()">←</button>
+        <span class="profile-sheet-title">Edit Profile</span>
+        <button type="button" class="profile-sheet-close" aria-label="Close" onclick="closeProfileModal()">✕</button>
+      </div>
+
+      <h3 class="profile-main-heading">Your Profile</h3>
+      <p class="muted profile-sub-heading">View and update your account details.</p>
+
       <form id="profile-edit-form" onsubmit="saveUserProfile(event)">
-        <div class="photo-upload-box" style="margin-bottom:10px;">
-          <label for="profile-photo-file" class="file-picker-label">
-            <span class="file-picker-icon">🖼️</span>
-            <div>
-              <strong id="profile-photo-label">Upload Profile Photo</strong>
-              <span class="muted" style="display:block; font-size:0.74rem;">Any photo from device or camera</span>
+        <div class="profile-avatar-block">
+          <div class="profile-avatar-ring">
+            <img id="profile-photo-preview" src="" alt="Profile Photo" class="profile-avatar-img hidden" />
+            <div id="profile-avatar-placeholder" class="profile-avatar-placeholder">
+              <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21a8 8 0 0 0-16 0"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
             </div>
-          </label>
+            <label for="profile-photo-file" class="profile-avatar-edit-badge" title="Choose Photo" aria-label="Choose Photo">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+            </label>
+          </div>
+
           <input type="file" id="profile-photo-file" accept="image/*" class="hidden" onchange="handleCustomerProfilePhotoSelect(event)" />
-          <div id="profile-photo-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
-            <img id="profile-photo-preview" src="" alt="Profile Photo Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
-            <button type="button" class="remove-photo-btn" onclick="clearCustomerProfilePhoto()">✕ Remove</button>
+
+          <div id="profile-photo-preview-wrap" class="profile-photo-actions">
+            <label for="profile-photo-file" id="profile-photo-label" class="profile-photo-btn">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Change Photo</span>
+            </label>
+            <button type="button" class="profile-photo-btn danger" onclick="clearCustomerProfilePhoto()">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+              </svg>
+              <span>Remove Photo</span>
+            </button>
           </div>
         </div>
 
         <label for="profile-name" class="field-label">Full Name</label>
-        <input type="text" id="profile-name" required />
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21a8 8 0 0 0-16 0"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+          </span>
+          <input type="text" id="profile-name" required />
+        </div>
 
         <label for="profile-email" class="field-label">Email</label>
-        <input type="email" id="profile-email" disabled />
+        <div class="profile-input-field is-locked">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+            </svg>
+          </span>
+          <input type="email" id="profile-email" disabled />
+          <span id="profile-email-verified-badge" class="profile-verified-pill">✓ Verified</span>
+        </div>
 
         <label for="profile-role" class="field-label">Role</label>
-        <input type="text" id="profile-role" disabled />
+        <div class="profile-input-field is-locked">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+              <line x1="7" y1="7" x2="7.01" y2="7"></line>
+            </svg>
+          </span>
+          <span id="profile-role-chip" class="profile-role-chip">CUSTOMER</span>
+          <input type="text" id="profile-role" class="hidden" disabled />
+        </div>
 
         <label for="profile-phone" class="field-label">Mobile Number</label>
-        <input type="tel" id="profile-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+          </span>
+          <input type="tel" id="profile-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+        </div>
 
         <label for="profile-college" class="field-label">College</label>
-        <select id="profile-college"></select>
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+              <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+            </svg>
+          </span>
+          <select id="profile-college"></select>
+        </div>
 
         <div id="profile-student-extra">
           <label for="profile-tower" class="field-label">Hostel Block / Tower</label>
-          <input type="text" id="profile-tower" placeholder="e.g. Block A" />
+          <div class="profile-input-field">
+            <input type="text" id="profile-tower" placeholder="e.g. Block A" />
+          </div>
 
           <label for="profile-room" class="field-label">Room Number</label>
-          <input type="text" id="profile-room" placeholder="e.g. 305" />
+          <div class="profile-input-field">
+            <input type="text" id="profile-room" placeholder="e.g. 305" />
+          </div>
         </div>
 
         <div id="profile-seller-extra" class="hidden">
           <label for="profile-shop" class="field-label">Canteen / Shop Name</label>
-          <input type="text" id="profile-shop" placeholder="Canteen / Shop Name" />
+          <div class="profile-input-field">
+            <input type="text" id="profile-shop" placeholder="Canteen / Shop Name" />
+          </div>
         </div>
 
-        <button type="submit" id="save-profile-btn" class="btn-primary full">Save Profile Changes</button>
+        <button type="submit" id="save-profile-btn" class="btn-primary full profile-save-btn">Save Changes</button>
       </form>
     </div>
   </div>

@@ -629,11 +629,43 @@ function closeLiveCameraModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function syncProfileModalAvatarAndRole(role = 'customer') {
+  const previewImg = document.getElementById('profile-photo-preview');
+  const placeholderEl = document.getElementById('profile-avatar-placeholder');
+  const labelEl = document.getElementById('profile-photo-label');
+  const roleChip = document.getElementById('profile-role-chip');
+  const verifiedBadge = document.getElementById('profile-email-verified-badge');
+
+  const hasPhoto = Boolean(customerProfilePhotoDataUrl);
+  if (previewImg) {
+    previewImg.src = hasPhoto ? customerProfilePhotoDataUrl : '';
+    previewImg.classList.toggle('hidden', !hasPhoto);
+  }
+  if (placeholderEl) {
+    placeholderEl.classList.toggle('hidden', hasPhoto);
+  }
+  if (labelEl) {
+    labelEl.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+      <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
+    `;
+  }
+  if (roleChip) {
+    roleChip.innerText = String(role || 'customer').toUpperCase();
+  }
+  if (verifiedBadge) {
+    const isVer = currentUser?.isEmailVerified !== false;
+    verifiedBadge.innerText = isVer ? '✓ Verified' : 'Unverified';
+  }
+}
+
 function handleCustomerProfilePhotoSelect(event) {
   const file = event?.target?.files?.[0];
   if (!file || !file.type.startsWith('image/')) return;
-  const labelEl = document.getElementById('profile-photo-label');
-  if (labelEl) labelEl.innerText = file.name;
 
   const reader = new FileReader();
   reader.onload = (e) => {
@@ -656,10 +688,7 @@ function handleCustomerProfilePhotoSelect(event) {
       canvas.getContext('2d').drawImage(img, 0, 0, width, height);
 
       customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.78);
-      const previewImg = document.getElementById('profile-photo-preview');
-      const previewWrap = document.getElementById('profile-photo-preview-wrap');
-      if (previewImg) previewImg.src = customerProfilePhotoDataUrl;
-      if (previewWrap) previewWrap.classList.remove('hidden');
+      syncProfileModalAvatarAndRole(currentUser?.role || 'customer');
     };
     img.src = e.target.result;
   };
@@ -670,10 +699,7 @@ function clearCustomerProfilePhoto() {
   customerProfilePhotoDataUrl = '';
   const inputEl = document.getElementById('profile-photo-file');
   if (inputEl) inputEl.value = '';
-  const labelEl = document.getElementById('profile-photo-label');
-  if (labelEl) labelEl.innerText = 'Upload Profile Photo';
-  const previewWrap = document.getElementById('profile-photo-preview-wrap');
-  if (previewWrap) previewWrap.classList.add('hidden');
+  syncProfileModalAvatarAndRole(currentUser?.role || 'customer');
 }
 
 function openSellerApplyLiveCamera() {
@@ -722,19 +748,6 @@ function openProfileModal() {
   if (!modal) return;
 
   customerProfilePhotoDataUrl = currentUser.profilePhoto || '';
-  const previewImg = document.getElementById('profile-photo-preview');
-  const previewWrap = document.getElementById('profile-photo-preview-wrap');
-  const labelEl = document.getElementById('profile-photo-label');
-  if (labelEl) {
-    labelEl.innerText = customerProfilePhotoDataUrl ? 'Change Profile Photo' : 'Upload Profile Photo';
-  }
-  if (customerProfilePhotoDataUrl && previewImg && previewWrap) {
-    previewImg.src = customerProfilePhotoDataUrl;
-    previewWrap.classList.remove('hidden');
-  } else if (previewWrap) {
-    previewWrap.classList.add('hidden');
-  }
-
   const userCollege = getSelectedCollege(currentUser.college || activeCollege);
   const role = currentUser.role || 'customer';
 
@@ -751,6 +764,7 @@ function openProfileModal() {
   document.getElementById('profile-student-extra').classList.toggle('hidden', role !== 'customer');
   document.getElementById('profile-seller-extra').classList.toggle('hidden', role !== 'seller');
 
+  syncProfileModalAvatarAndRole(role);
   modal.classList.remove('hidden');
 }
 
@@ -838,7 +852,7 @@ async function saveUserProfile(e) {
     alert('Profile saved locally.');
   } finally {
     saveBtn.disabled = false;
-    saveBtn.innerText = 'Save Profile Changes';
+    saveBtn.innerText = 'Save Changes';
   }
 }
 
