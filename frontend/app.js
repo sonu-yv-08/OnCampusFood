@@ -1887,7 +1887,7 @@ async function handleAuth(e) {
         data.user.isEmailVerified = true;
         fetch(`${API_URL}/auth/sync-email-verified`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(true),
           body: JSON.stringify({ email })
         }).catch(() => {});
       }

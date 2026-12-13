@@ -41,6 +41,34 @@ async function setSellerMenuStock(sellerId, inStock) {
   }
 }
 
+function authenticate(req, res, next) {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ message: 'Authentication required.' });
+  }
+
+  try {
+    const token = authHeader.slice(7).trim();
+    req.auth = jwt.verify(token, process.env.JWT_SECRET);
+    next();
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired session. Please login again.' });
+  }
+}
+
+function authorizeRoles(...roles) {
+  return (req, res, next) => {
+    if (!req.auth || !roles.includes(req.auth.role)) {
+      return res.status(403).json({ message: 'You do not have permission to perform this action.' });
+    }
+    next();
+  };
+}
+
+function canManageUser(req, res, userId) {
+  return req.auth?.role === 'admin' || req.auth?.id === userId;
+}
+
 // Serve public Firebase Web Config from environment variables
 router.get('/firebase-config', (req, res) => {
   res.json({
@@ -73,6 +101,10 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Please enter a valid Email Address!' });
     }
 
+    if (!String(name || '').trim()) {
+      return res.status(400).json({ message: 'Please enter your Full Name!' });
+    }
+
     if (!isEmailVerified) {
       return res.status(400).json({
         message: 'Please verify your email via the verification link before creating your account!'
@@ -100,8 +132,25 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'This Mobile Number is already registered with another account!' });
     }
 
-    const userRole = role || 'customer';
-    if (userRole === 'admin' && adminKey !== process.env.ADMIN_MASTER_KEY) {
+    const requestedRole = String(role || 'customer').trim().toLowerCase();
+    const userRole = ['customer', 'seller'].includes(requestedRole)
+      ? requestedRole
+      : 'customer';
+    if (requestedRole === 'admin') {
+      if (!process.env.ADMIN_MASTER_KEY || adminKey !== process.env.ADMIN_MASTER_KEY) {
+        return res.status(403).json({ message: 'Unauthorized! You cannot create an Admin account.' });
+      }
+    }
+    if (requestedRole === 'admin' && adminKey === process.env.ADMIN_MASTER_KEY) {
+      const existingAdmin = await usersCol.where('role', '==', 'admin').limit(1).get();
+      if (!existingAdmin.empty) {
+        return res.status(403).json({ message: 'An Admin account already exists.' });
+      }
+    }
+    const finalRole = requestedRole === 'admin' && adminKey === process.env.ADMIN_MASTER_KEY
+      ? 'admin'
+      : userRole;
+    if (requestedRole === 'admin' && finalRole !== 'admin') {
       return res.status(403).json({ message: 'Unauthorized! You cannot create an Admin account.' });
     }
 
@@ -116,21 +165,21 @@ router.post('/register', async (req, res) => {
       firebaseUid: firebaseUid || '',
       authProvider: 'email',
       isEmailVerified: true,
-      role: userRole,
+      role: finalRole,
       college: sanitizeCollege(college),
       hostelTower: hostelTower || '',
       roomNumber: roomNumber || '',
       shopName: userRole === 'seller' ? (shopName || '') : '',
       profilePhoto: '',
-      isApproved: userRole === 'seller' ? false : true,
-      sellerRequestPending: userRole === 'seller' ? true : false,
+      isApproved: finalRole === 'seller' ? false : true,
+      sellerRequestPending: finalRole === 'seller' ? true : false,
       createdAt: Date.now()
     };
 
     await usersCol.add(newUser);
 
     res.status(201).json({
-      message: userRole === 'seller'
+      message: finalRole === 'seller'
         ? 'Email Verified & Registered! Ask Admin to approve your shop before login.'
         : 'Email Verified & Registration Successful! Please login.'
     });
@@ -236,8 +285,11 @@ router.post('/google', async (req, res) => {
 });
 
 // Update editable user profile details (Customer / Seller / Admin)
-router.put('/profile/:id', async (req, res) => {
+router.put('/profile/:id', authenticate, async (req, res) => {
   try {
+    if (!canManageUser(req, res, req.params.id)) {
+      return res.status(403).json({ message: 'You can only update your own profile.' });
+    }
     const docRef = usersCol.doc(req.params.id);
     const doc = await docRef.get();
     if (!doc.exists) {
@@ -257,6 +309,12 @@ router.put('/profile/:id', async (req, res) => {
         const phoneInfo = normalizeIndianPhone(trimmedPhone);
         if (!phoneInfo.valid || /^(\d)\1{9}$/.test(phoneInfo.cleanPhone)) {
           return res.status(400).json({ message: 'Enter a valid 10-digit Indian mobile number!' });
+        }
+        if (phoneInfo.cleanPhone !== (existing.phone || existing.whatsappNumber || '')) {
+          const phoneOwner = await usersCol.where('phone', '==', phoneInfo.cleanPhone).limit(1).get();
+          if (!phoneOwner.empty && phoneOwner.docs[0].id !== req.params.id) {
+            return res.status(400).json({ message: 'This mobile number is already used by another account.' });
+          }
         }
         updates.phone = phoneInfo.cleanPhone;
         updates.whatsappNumber = phoneInfo.cleanPhone;
@@ -318,8 +376,11 @@ router.put('/profile/:id', async (req, res) => {
 });
 
 // Customer requests Seller upgrade (sets role=seller, isApproved=false for Admin approval)
-router.post('/request-seller/:id', async (req, res) => {
+router.post('/request-seller/:id', authenticate, async (req, res) => {
   try {
+    if (!canManageUser(req, res, req.params.id)) {
+      return res.status(403).json({ message: 'You can only submit a seller request for your own account.' });
+    }
     const docRef = usersCol.doc(req.params.id);
     const doc = await docRef.get();
     if (!doc.exists) {
@@ -364,7 +425,7 @@ router.post('/request-seller/:id', async (req, res) => {
 });
 
 // Sync email verification status
-router.post('/sync-email-verified', async (req, res) => {
+router.post('/sync-email-verified', authenticate, async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
     if (!cleanEmail) {
@@ -374,6 +435,9 @@ router.post('/sync-email-verified', async (req, res) => {
     const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
     if (snapshot.empty) {
       return res.status(404).json({ message: 'User not found!' });
+    }
+    if (snapshot.docs[0].id !== req.auth.id) {
+      return res.status(403).json({ message: 'You can only verify your own account.' });
     }
 
     await snapshot.docs[0].ref.update({ isEmailVerified: true });
@@ -387,7 +451,13 @@ router.post('/sync-email-verified', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password, firebasePasswordVerified } = req.body;
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanEmail = validateEmail(email);
+    if (!cleanEmail) {
+      return res.status(400).json({ message: 'Please enter a valid Email Address!' });
+    }
+    if (!password) {
+      return res.status(400).json({ message: 'Password is required.' });
+    }
 
     const snapshot = await usersCol.where('email', '==', cleanEmail).limit(1).get();
     if (snapshot.empty) {
@@ -438,7 +508,7 @@ router.post('/login', async (req, res) => {
 });
 
 // Admin: Get all users
-router.get('/users', async (req, res) => {
+router.get('/users', authenticate, authorizeRoles('admin'), async (req, res) => {
   try {
     const snapshot = await usersCol.get();
     const users = snapshot.docs
@@ -455,7 +525,7 @@ router.get('/users', async (req, res) => {
 });
 
 // Admin: Accept or Suspend Seller (or explicit isApproved boolean)
-router.put('/approve-seller/:id', async (req, res) => {
+router.put('/approve-seller/:id', authenticate, authorizeRoles('admin'), async (req, res) => {
   try {
     const docRef = usersCol.doc(req.params.id);
     const doc = await docRef.get();
@@ -485,7 +555,7 @@ router.put('/approve-seller/:id', async (req, res) => {
 });
 
 // Admin: Promote Customer to Seller OR Reject / Remove Seller back to Customer
-router.put('/set-role/:id', async (req, res) => {
+router.put('/set-role/:id', authenticate, authorizeRoles('admin'), async (req, res) => {
   try {
     const docRef = usersCol.doc(req.params.id);
     const doc = await docRef.get();
