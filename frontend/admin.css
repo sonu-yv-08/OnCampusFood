@@ -1,5 +1,30 @@
 .admin-main {
   max-width: 1260px;
+  padding-top: 22px;
+}
+
+.admin-main .dash-header {
+  background: linear-gradient(135deg, var(--espresso) 0%, var(--espresso-soft) 100%);
+  color: #FAF6F0;
+  padding: 20px 24px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-main .dash-header .brand-sub {
+  color: #FF8A65;
+}
+
+.admin-main .dash-header h2 {
+  color: #FFFFFF;
+}
+
+.admin-main .dash-header .stat-pill {
+  background: rgba(255, 255, 255, 0.1);
+  color: #FAF6F0;
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
 }
 
 .admin-stats-row {
@@ -12,10 +37,23 @@
   margin-bottom: 20px;
 }
 
+.admin-panel {
+  border-radius: 18px;
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.admin-panel:hover {
+  border-color: #D8C7B4;
+  box-shadow: var(--shadow-md);
+}
+
 .admin-panel h3 {
   font-family: 'Fraunces', serif;
   font-size: 1.22rem;
   margin-bottom: 4px;
+  color: var(--ink);
 }
 
 .admin-user-card {
@@ -23,11 +61,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  padding: 13px 15px;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
   margin-bottom: 10px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.admin-user-card:hover {
+  transform: translateY(-2px);
+  background: var(--surface);
+  border-color: #D4C1AA;
+  box-shadow: var(--shadow-sm);
 }
 
 .admin-seller-perf-card {
@@ -83,6 +129,11 @@
 }
 
 @media (max-width: 600px) {
+  .admin-main .dash-header {
+    padding: 16px;
+    border-radius: 15px;
+  }
+
   .admin-stats-row {
     width: 100%;
   }
