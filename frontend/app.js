@@ -492,6 +492,19 @@ function getUserId(user) {
   return user?.id || user?._id || '';
 }
 
+function isOwnShopItem(item) {
+  if (!currentUser || currentUser.role !== 'seller' || !item) return false;
+
+  const userId = String(getUserId(currentUser) || '').trim().toLowerCase();
+  const itemSellerId = String(item.sellerId || '').trim().toLowerCase();
+  const userShop = String(currentUser.shopName || '').trim().toLowerCase();
+  const itemShop = String(item.shopName || '').trim().toLowerCase();
+
+  if (userId && itemSellerId && userId === itemSellerId) return true;
+  if (userShop && itemShop && userShop === itemShop) return true;
+  return false;
+}
+
 function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -820,7 +833,7 @@ function redirectByRoleIfNeeded() {
   const stayFromSession = sessionStorage.getItem('ocf_stay_storefront') === '1';
 
   if (stayFromUrl || stayFromSession) {
-    sessionStorage.removeItem('ocf_stay_storefront');
+    sessionStorage.setItem('ocf_stay_storefront', '1');
     if (stayFromUrl && window.history && typeof window.history.replaceState === 'function') {
       window.history.replaceState({}, '', './index.html');
     }
@@ -894,7 +907,7 @@ function initApp() {
   }, 1000);
 
   setInterval(() => {
-    if (currentUser && currentUser.role === 'customer') {
+    if (currentUser && (currentUser.role === 'customer' || currentUser.role === 'seller')) {
       loadOrders();
     }
   }, 12000);
@@ -1008,7 +1021,7 @@ function updateUIByRole() {
 
   custView.classList.remove('hidden');
   document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
-  if (currentUser.role === 'customer') {
+  if (currentUser.role === 'customer' || currentUser.role === 'seller') {
     document.getElementById('customer-orders-section').classList.remove('hidden');
     loadOrders();
   } else {
@@ -1074,7 +1087,7 @@ function updateMobileBar() {
   const bar = document.getElementById('mobile-cart-bar');
   if (!bar) return;
   const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const isCustomerPage = !currentUser || currentUser.role === 'customer';
+  const isCustomerPage = !currentUser || currentUser.role === 'customer' || currentUser.role === 'seller';
 
   if (totalQty > 0 && isCustomerPage) {
     document.getElementById('mobile-bar-count').innerText = `${totalQty} ${totalQty === 1 ? 'item' : 'items'}`;
@@ -1685,6 +1698,9 @@ function addToCart(id) {
   if (!item || !item.canOrder) {
     return alert('This product is currently unavailable and cannot be ordered.');
   }
+  if (isOwnShopItem(item)) {
+    return alert('You cannot buy products from your own shop as a customer. Please choose items from another seller.');
+  }
   const cleanSellerId = item.sellerId || item.shopName || 'campus_store';
   const existing = cart.find(c => c.foodId === id);
   if (existing) {
@@ -1752,6 +1768,13 @@ function renderCart() {
 async function initiateCheckout() {
   if (!currentUser) return openAuthModal('login');
   if (!cart.length) return alert('Please add available items first!');
+  const hasOwnShopItems = cart.some(c => {
+    const matched = allFood.find(f => f._id === c.foodId);
+    return isOwnShopItem(matched || c);
+  });
+  if (hasOwnShopItems) {
+    return alert('Please remove items from your own shop before placing a customer order.');
+  }
   const currentCol = getSelectedCollege(activeCollege);
   if (!currentCol) return alert('Please select your college from the top bar first!');
   const address = document.getElementById('delivery-address').value.trim();
