@@ -49,6 +49,7 @@ let signInWithGoogleOAuth = async () => {
   throw new Error('Google sign-in helper not loaded.');
 };
 let handleGoogleOAuthCallback = async () => null;
+let signOutAppwriteSession = async () => {};
 
 try {
   const collegesMod = await import('./colleges.js');
@@ -73,6 +74,11 @@ try {
 
   if (typeof authMod.completeAppwritePasswordRecovery === 'function') {
     completeAppwritePasswordRecovery = authMod.completeAppwritePasswordRecovery;
+  } else if (typeof authMod.completePasswordResetFromUrl === 'function') {
+    completeAppwritePasswordRecovery = async (newPassword, emailFromUrl = '') => {
+      const res = await authMod.completePasswordResetFromUrl(newPassword);
+      return { recovered: Boolean(res?.completed), email: emailFromUrl };
+    };
   }
 
   if (typeof authMod.verifyAppwritePasswordLogin === 'function') verifyAppwritePasswordLogin = authMod.verifyAppwritePasswordLogin;
@@ -83,6 +89,10 @@ try {
 
   if (typeof authMod.handleGoogleOAuthCallback === 'function') {
     handleGoogleOAuthCallback = authMod.handleGoogleOAuthCallback;
+  }
+
+  if (typeof authMod.signOutAppwriteSession === 'function') {
+    signOutAppwriteSession = authMod.signOutAppwriteSession;
   }
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
@@ -1420,8 +1430,14 @@ function openRoleDashboard(role) {
 async function completeOAuthLoginIfReturned() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('oauth') === 'failed') {
+    const errDetail = params.get('error') || params.get('message') || '';
     window.history.replaceState({}, '', './index.html');
-    showQuotaOrAuthNotice('Google Sign-In was cancelled or failed.', false);
+    showQuotaOrAuthNotice(
+      errDetail
+        ? `Google Sign-In failed: ${decodeURIComponent(errDetail)}`
+        : 'Google Sign-In was cancelled or failed.',
+      false
+    );
     return;
   }
 
@@ -1432,11 +1448,13 @@ async function completeOAuthLoginIfReturned() {
     const res = await fetch(`${API_URL}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({
         name: googleUser.name,
         email: googleUser.email,
         appwriteUserId: googleUser.uid,
         firebaseUid: googleUser.uid,
+        appwriteJwt: googleUser.appwriteJwt || '',
         role: 'customer',
         college: activeCollege
       })
@@ -1914,7 +1932,7 @@ async function handleGoogleSignIn() {
   const origHtml = gBtn ? gBtn.innerHTML : '';
   if (gBtn) {
     gBtn.disabled = true;
-    gBtn.innerHTML = '<span>Signing in with Google...</span>';
+    gBtn.innerHTML = '<span>Redirecting to Google...</span>';
   }
 
   try {
@@ -1929,6 +1947,7 @@ async function handleGoogleSignIn() {
       email: googleUser.email,
       appwriteUserId: googleUser.uid,
       firebaseUid: googleUser.uid,
+      appwriteJwt: googleUser.appwriteJwt || '',
       role: isReg ? (document.getElementById('auth-role')?.value || 'customer') : 'customer',
       college: activeCollege,
       phone: isReg ? (document.getElementById('auth-phone')?.value.trim() || '') : '',
@@ -1940,6 +1959,7 @@ async function handleGoogleSignIn() {
     const res = await fetch(`${API_URL}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify(payload)
     });
     const { ok, status, data } = await parseJsonSafe(res);
@@ -2216,9 +2236,14 @@ async function handleAuth(e) {
   }
 }
 
-function logout() {
+async function logout() {
   if (!confirm('Are you sure you want to log out?')) return;
   stopLiveCameraStream();
+  try {
+    await signOutAppwriteSession();
+  } catch {
+    // Ignore if no Appwrite session exists
+  }
   sessionStorage.removeItem('ocf_stay_storefront');
   localStorage.removeItem('hb_user');
   localStorage.removeItem('hb_token');

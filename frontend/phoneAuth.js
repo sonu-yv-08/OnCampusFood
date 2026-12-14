@@ -1,222 +1,193 @@
 import { Client, Account, ID, OAuthProvider } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
-const isLocalHost =
-  window.location.hostname === 'localhost' ||
-  window.location.hostname === '127.0.0.1';
+let cachedClient = null;
+let cachedAccount = null;
+let cachedConfig = {
+  endpoint: 'https://sgp.cloud.appwrite.io/v1',
+  projectId: '6b1ee03500170d904dc6'
+};
 
-const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
-
-let accountInstance = null;
-let cachedConfig = null;
-
-async function getAppwriteAccount() {
-  if (accountInstance) return accountInstance;
-
-  const res = await fetch(`${API_URL}/auth/appwrite-config`);
-  if (!res.ok) {
-    throw new Error('Could not load Appwrite config from server.');
+async function loadAppwriteConfig() {
+  try {
+    const res = await fetch('/api/config', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.appwrite?.endpoint && data?.appwrite?.projectId) {
+        cachedConfig = {
+          endpoint: String(data.appwrite.endpoint).trim(),
+          projectId: String(data.appwrite.projectId).trim()
+        };
+      }
+    }
+  } catch {
+    // Fallback to default project config
   }
-  const cfg = await res.json();
-  if (!cfg.endpoint || !cfg.projectId) {
-    throw new Error('Appwrite environment variables are missing on server.');
-  }
+  return cachedConfig;
+}
 
-  cachedConfig = cfg;
-  const client = new Client()
+export async function getAppwriteAccount() {
+  if (cachedAccount) return cachedAccount;
+  const cfg = await loadAppwriteConfig();
+  cachedClient = new Client()
     .setEndpoint(cfg.endpoint)
     .setProject(cfg.projectId);
-
-  accountInstance = new Account(client);
-  return accountInstance;
+  cachedAccount = new Account(cachedClient);
+  return cachedAccount;
 }
 
-async function ensureAppwriteSession(account, email, password) {
+export async function sendAppwriteEmailLink(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Please enter a valid email address.');
+  }
+
+  const account = await getAppwriteAccount();
+  const redirectUrl = `${window.location.origin}/?verifyEmail=1`;
+
   try {
-    return await account.get();
-  } catch {
-    if (!email || !password || password.length < 6) return null;
-    try {
-      await account.createEmailPasswordSession(email, password);
-      return await account.get();
-    } catch (loginErr) {
-      if (loginErr?.code === 401) {
-        try {
-          await account.create(ID.unique(), email, password);
-          await account.createEmailPasswordSession(email, password);
-          return await account.get();
-        } catch (signupErr) {
-          if (signupErr?.code === 409) {
-            await account.createEmailPasswordSession(email, password);
-            return await account.get();
-          }
-          throw signupErr;
-        }
-      }
-      throw loginErr;
-    }
+    await account.createMagicURLToken(ID.unique(), cleanEmail, redirectUrl);
+    return {
+      sent: true,
+      email: cleanEmail,
+      message: 'Verification link sent. Open your email inbox and click the link.'
+    };
+  } catch (err) {
+    throw new Error(err?.message || 'Failed to send verification link.');
   }
 }
 
-export async function sendAppwriteEmailLink(email, password) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const pass = String(password || '');
-
-  if (!cleanEmail || !cleanEmail.includes('@')) {
-    throw new Error('Please enter a valid Email Address first!');
-  }
-  if (pass.length < 6) {
-    throw new Error('Password must be at least 6 characters to send verification link!');
-  }
-
-  const account = await getAppwriteAccount();
-  const sessionUser = await ensureAppwriteSession(account, cleanEmail, pass);
-  const redirectUrl = `${window.location.origin}/?verifyEmail=1&email=${encodeURIComponent(cleanEmail)}`;
-
-  await account.createVerification(redirectUrl);
-
-  return {
-    uid: sessionUser?.$id || '',
-    emailVerified: Boolean(sessionUser?.emailVerification)
-  };
-}
-
-export async function checkAppwriteEmailVerified(email, password) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const pass = String(password || '');
-  const account = await getAppwriteAccount();
-
+export async function completeEmailLinkFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  const userIdFromUrl = params.get('userId');
-  const secretFromUrl = params.get('secret');
-  const emailFromUrl = String(params.get('email') || cleanEmail || '').trim().toLowerCase();
+  const userId = params.get('userId') || params.get('uid');
+  const secret = params.get('secret') || params.get('token');
 
-  let verifiedNow = false;
-  if (userIdFromUrl && secretFromUrl) {
-    try {
-      await account.updateVerification(userIdFromUrl, secretFromUrl);
-      verifiedNow = true;
-    } catch (verErr) {
-      if (String(verErr?.message || '').toLowerCase().includes('already verified')) {
-        verifiedNow = true;
-      }
-    }
+  if (!userId || !secret) {
+    return { completed: false };
   }
 
+  const account = await getAppwriteAccount();
   try {
-    if (pass.length >= 6 && cleanEmail) {
-      await account.createEmailPasswordSession(cleanEmail, pass).catch(() => {});
-    }
+    await account.updateMagicURLSession(userId, secret);
     const me = await account.get();
-    const isVerified = Boolean(me?.emailVerification) || verifiedNow;
-    const targetEmail = String(me?.email || emailFromUrl || '').trim().toLowerCase();
-
-    if (isVerified && targetEmail) {
-      await fetch(`${API_URL}/auth/sync-email-verified`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail })
-      }).catch(() => {});
-    }
-
+    window.history.replaceState({}, document.title, window.location.pathname);
     return {
-      uid: me?.$id || userIdFromUrl || '',
-      email: targetEmail,
-      emailVerified: isVerified
+      completed: true,
+      uid: me?.$id || userId,
+      email: String(me?.email || '').trim().toLowerCase(),
+      name: me?.name || '',
+      emailVerified: true
+    };
+  } catch (err) {
+    throw new Error(err?.message || 'Could not verify email link.');
+  }
+}
+
+export async function checkAppwriteEmailVerified() {
+  const account = await getAppwriteAccount();
+  try {
+    const me = await account.get();
+    return {
+      verified: Boolean(me?.email || me?.emailVerification),
+      uid: me?.$id || '',
+      email: String(me?.email || '').trim().toLowerCase(),
+      emailVerified: Boolean(me?.emailVerification)
     };
   } catch {
-    if (verifiedNow && emailFromUrl) {
-      await fetch(`${API_URL}/auth/sync-email-verified`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailFromUrl })
-      }).catch(() => {});
-    }
-    return {
-      uid: userIdFromUrl || '',
-      email: emailFromUrl,
-      emailVerified: verifiedNow
-    };
+    return { verified: false, uid: '', email: '', emailVerified: false };
   }
 }
 
 export async function sendAppwritePasswordResetLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) {
-    throw new Error('Please enter your registered Email Address first!');
+  if (!cleanEmail) {
+    throw new Error('Please enter your registered email address.');
   }
 
   const account = await getAppwriteAccount();
-  const recoveryUrl = `${window.location.origin}/?resetPassword=1&email=${encodeURIComponent(cleanEmail)}`;
-  await account.createRecovery(cleanEmail, recoveryUrl);
-  return true;
+  const redirectUrl = `${window.location.origin}/?resetPassword=1`;
+
+  try {
+    await account.createRecovery(cleanEmail, redirectUrl);
+    return {
+      sent: true,
+      email: cleanEmail,
+      message: 'Password reset link sent to your email.'
+    };
+  } catch (err) {
+    throw new Error(err?.message || 'Failed to send password reset link.');
+  }
 }
 
-export async function completeAppwritePasswordRecovery(newPassword, explicitEmail = '') {
+export async function completePasswordResetFromUrl(newPassword) {
   const params = new URLSearchParams(window.location.search);
   const userId = params.get('userId');
   const secret = params.get('secret');
-  const email = String(explicitEmail || params.get('email') || '').trim().toLowerCase();
 
   if (!userId || !secret) {
-    return { recovered: false, email: '' };
+    return { completed: false };
   }
 
   const account = await getAppwriteAccount();
-  await account.updateRecovery(userId, secret, newPassword, newPassword);
-
-  if (email) {
-    await fetch(`${API_URL}/auth/sync-password-reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, newPassword })
-    }).catch(() => {});
-  }
-
-  return { recovered: true, email };
+  await account.updateRecovery(userId, secret, newPassword);
+  window.history.replaceState({}, document.title, window.location.pathname);
+  return { completed: true };
 }
 
 export async function verifyAppwritePasswordLogin(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const pass = String(password || '');
-  if (!cleanEmail || pass.length < 6) {
-    return { verified: false, uid: '', emailVerified: false };
-  }
+  const account = await getAppwriteAccount();
 
   try {
-    const account = await getAppwriteAccount();
     try {
-      await account.createEmailPasswordSession(cleanEmail, pass);
-    } catch (sessErr) {
-      if (!String(sessErr?.message || '').toLowerCase().includes('session is active')) {
-        throw sessErr;
-      }
+      await account.deleteSession('current');
+    } catch {
+      // Ignore if no active session exists
     }
+    await account.createEmailPasswordSession(cleanEmail, password);
     const me = await account.get();
     return {
       verified: true,
       uid: me?.$id || '',
+      email: String(me?.email || cleanEmail).trim().toLowerCase(),
+      name: me?.name || '',
       emailVerified: Boolean(me?.emailVerification)
     };
-  } catch {
-    return { verified: false, uid: '', emailVerified: false };
+  } catch (err) {
+    throw new Error(err?.message || 'Invalid email or password.');
   }
 }
 
 export async function handleGoogleOAuthCallback() {
   const params = new URLSearchParams(window.location.search);
   const oauthStatus = params.get('oauth');
+  const oauthError = params.get('error') || params.get('message') || '';
+
+  if (oauthStatus === 'google' || oauthStatus === 'failed') {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
+  if (oauthStatus === 'failed') {
+    throw new Error(
+      oauthError
+        ? `Google Sign-In failed: ${decodeURIComponent(oauthError)}`
+        : 'Google Sign-In was cancelled or failed. Check Appwrite Google OAuth provider & localhost platform.'
+    );
+  }
+
   if (oauthStatus !== 'google') return null;
 
   const account = await getAppwriteAccount();
   let me = null;
   try {
     me = await account.get();
-  } catch {
-    return null;
+  } catch (err) {
+    throw new Error(err?.message || 'Could not read Appwrite Google session after redirect.');
   }
 
   const resolvedEmail = String(me?.email || '').trim().toLowerCase();
-  if (!resolvedEmail) return null;
+  if (!resolvedEmail) {
+    throw new Error('Google account email was not returned by Appwrite.');
+  }
 
   let jwtToken = '';
   try {
@@ -244,11 +215,22 @@ export async function signInWithGoogleOAuth() {
   return null;
 }
 
+export async function signOutAppwriteSession() {
+  const account = await getAppwriteAccount();
+  try {
+    await account.deleteSession('current');
+  } catch {
+    // Ignore if already signed out
+  }
+}
+
+export function getAppwriteMeta() {
+  return cachedConfig;
+}
+
+// Backward-compatible aliases so existing callers in app.js continue working seamlessly
 export const sendFirebaseEmailLink = sendAppwriteEmailLink;
 export const checkFirebaseEmailVerified = checkAppwriteEmailVerified;
 export const sendFirebasePasswordResetLink = sendAppwritePasswordResetLink;
 export const verifyFirebasePasswordLogin = verifyAppwritePasswordLogin;
 export const signInWithGooglePopup = signInWithGoogleOAuth;
-export function getAppwriteMeta() {
-  return cachedConfig;
-}
