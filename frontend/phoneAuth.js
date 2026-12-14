@@ -95,8 +95,10 @@ export async function checkAppwriteEmailVerified(email, password) {
     try {
       await account.updateVerification(userIdFromUrl, secretFromUrl);
       verifiedNow = true;
-    } catch {
-      // Ignore if already verified
+    } catch (verErr) {
+      if (String(verErr?.message || '').toLowerCase().includes('already verified')) {
+        verifiedNow = true;
+      }
     }
   }
 
@@ -117,13 +119,22 @@ export async function checkAppwriteEmailVerified(email, password) {
     }
 
     return {
-      uid: me?.$id || '',
+      uid: me?.$id || userIdFromUrl || '',
+      email: targetEmail,
       emailVerified: isVerified
     };
   } catch {
+    if (verifiedNow && emailFromUrl) {
+      await fetch(`${API_URL}/auth/sync-email-verified`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailFromUrl })
+      }).catch(() => {});
+    }
     return {
-      uid: '',
-      emailVerified: false
+      uid: userIdFromUrl || '',
+      email: emailFromUrl,
+      emailVerified: verifiedNow
     };
   }
 }
@@ -173,7 +184,13 @@ export async function verifyAppwritePasswordLogin(email, password) {
 
   try {
     const account = await getAppwriteAccount();
-    await account.createEmailPasswordSession(cleanEmail, pass);
+    try {
+      await account.createEmailPasswordSession(cleanEmail, pass);
+    } catch (sessErr) {
+      if (!String(sessErr?.message || '').toLowerCase().includes('session is active')) {
+        throw sessErr;
+      }
+    }
     const me = await account.get();
     return {
       verified: true,
@@ -185,14 +202,19 @@ export async function verifyAppwritePasswordLogin(email, password) {
   }
 }
 
-// Redirect ke baad page load par call karo taaki OAuth session user mil sake
 export async function handleGoogleOAuthCallback() {
   const params = new URLSearchParams(window.location.search);
   const oauthStatus = params.get('oauth');
   if (oauthStatus !== 'google') return null;
 
   const account = await getAppwriteAccount();
-  const me = await account.get();
+  let me = null;
+  try {
+    me = await account.get();
+  } catch {
+    return null;
+  }
+
   const resolvedEmail = String(me?.email || '').trim().toLowerCase();
   if (!resolvedEmail) return null;
 
@@ -222,7 +244,6 @@ export async function signInWithGoogleOAuth() {
   return null;
 }
 
-// Backward-compatible aliases so existing imports in app.js continue working seamlessly
 export const sendFirebaseEmailLink = sendAppwriteEmailLink;
 export const checkFirebaseEmailVerified = checkAppwriteEmailVerified;
 export const sendFirebasePasswordResetLink = sendAppwritePasswordResetLink;

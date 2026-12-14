@@ -1473,6 +1473,7 @@ async function handlePasswordRecoveryReturnIfAny() {
   const params = new URLSearchParams(window.location.search);
   const userId = params.get('userId');
   const secret = params.get('secret');
+  const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
   const isReset = params.get('resetPassword') === '1' || (userId && secret);
   if (!isReset || !userId || !secret) return;
 
@@ -1484,11 +1485,15 @@ async function handlePasswordRecoveryReturnIfAny() {
   }
 
   try {
-    const result = await completeAppwritePasswordRecovery(newPass.trim());
+    const result = await completeAppwritePasswordRecovery(newPass.trim(), emailFromUrl);
     window.history.replaceState({}, '', './index.html');
     if (result?.recovered) {
       showQuotaOrAuthNotice('Password updated! You can now log in with your new password.', false);
       openAuthModal('login');
+      const loginEmailInput = document.getElementById('auth-email');
+      if (loginEmailInput && (result.email || emailFromUrl)) {
+        loginEmailInput.value = result.email || emailFromUrl;
+      }
     } else {
       showQuotaOrAuthNotice('Invalid or expired password reset link.', false);
     }
@@ -1509,9 +1514,21 @@ async function initApp() {
   await completeOAuthLoginIfReturned();
   await handlePasswordRecoveryReturnIfAny();
 
-  if (new URLSearchParams(window.location.search).get('verifyEmail') === '1') {
+  const initParams = new URLSearchParams(window.location.search);
+  if (initParams.get('verifyEmail') === '1') {
+    const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
     openAuthModal('register');
-    verifyEmailClickStatus(false);
+    const emailInput = document.getElementById('auth-email');
+    if (emailInput && returnedEmail) {
+      emailInput.value = returnedEmail;
+    }
+    const verStatus = await checkAppwriteEmailVerified(returnedEmail, '').catch(() => ({ emailVerified: false }));
+    if (verStatus?.emailVerified) {
+      setSignupVerifiedConfirmed(verStatus.uid, verStatus.email || returnedEmail);
+      window.history.replaceState({}, '', './index.html');
+    } else {
+      verifyEmailClickStatus(true);
+    }
   }
 
   const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
@@ -2187,9 +2204,14 @@ async function handleAuth(e) {
       isQuotaLimitResponse(0, err?.message || '')
     );
   } finally {
-    if (authMode === 'register' && isSignupEmailVerified) {
-      submitBtn.disabled = false;
-      submitBtn.innerText = 'Create Account';
+    if (authMode === 'register') {
+      if (isSignupEmailVerified) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = 'Create Account';
+      } else {
+        submitBtn.disabled = true;
+        submitBtn.innerText = 'Verify Email First to Create Account';
+      }
     }
   }
 }

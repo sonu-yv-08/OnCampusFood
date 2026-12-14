@@ -16,9 +16,23 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
+const frontendDir = path.join(__dirname, '../frontend');
+
+function sendStaticAsset(res, next, relativeFile, fallbackText = '') {
+  const fullPath = path.join(frontendDir, relativeFile);
+  res.sendFile(fullPath, (err) => {
+    if (!err) return;
+    if (res.headersSent) return;
+    if (fallbackText) {
+      return res.type('text/plain').send(fallbackText);
+    }
+    return next(err);
+  });
+}
+
 // Frontend folder ko direct serve karega (includes /colleges.js, /app.js, /seller.html, etc.)
 app.use(
-  express.static(path.join(__dirname, '../frontend'), {
+  express.static(frontendDir, {
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('.js')) {
         res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
@@ -28,12 +42,12 @@ app.use(
 );
 
 // Logo & product fallback asset routes taaki direct serve ho sakein
-app.get('/logo.png', (req, res) => {
-  res.sendFile(path.join(__dirname, '../frontend/logo.png'));
+app.get('/logo.png', (req, res, next) => {
+  sendStaticAsset(res, next, 'logo.png');
 });
 
-app.get('/kurekure.jpg', (req, res) => {
-  res.sendFile(path.join(__dirname, '../frontend/kurekure.jpg'));
+app.get('/kurekure.jpg', (req, res, next) => {
+  sendStaticAsset(res, next, 'kurekure.jpg');
 });
 
 // Quick health check route
@@ -47,8 +61,8 @@ app.use('/api/food', foodRoutes);
 app.use('/api/orders', orderRoutes);
 
 // Home route par index.html open karega
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '../frontend/index.html'));
+app.get('/', (req, res, next) => {
+  sendStaticAsset(res, next, 'index.html');
 });
 
 // JSON Error Handler (Always returns valid JSON instead of HTML crash page)

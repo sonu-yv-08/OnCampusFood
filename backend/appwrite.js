@@ -5,7 +5,11 @@ const PROJECT_ID = String(process.env.APPWRITE_PROJECT_ID || '').trim();
 const API_KEY = String(process.env.APPWRITE_API_KEY || '').trim();
 const DATABASE_ID = String(process.env.APPWRITE_DATABASE_ID || 'oncampusfood_DB').trim();
 
-if (!ENDPOINT || !PROJECT_ID || !API_KEY) {
+function isAppwriteConfigured() {
+  return Boolean(ENDPOINT && PROJECT_ID && API_KEY);
+}
+
+if (!isAppwriteConfigured()) {
   console.warn('Appwrite env vars missing (APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY).');
 }
 
@@ -18,10 +22,10 @@ const tablesDB = typeof sdk.TablesDB === 'function' ? new sdk.TablesDB(client) :
 const databases = typeof sdk.Databases === 'function' ? new sdk.Databases(client) : null;
 
 const TABLES = {
-  users: process.env.APPWRITE_USERS_TABLE_ID || 'users',
-  foodItems: process.env.APPWRITE_FOOD_TABLE_ID || 'food_items',
-  orders: process.env.APPWRITE_ORDERS_TABLE_ID || 'orders',
-  adminSellerChats: process.env.APPWRITE_ADMIN_CHATS_TABLE_ID || 'admin_seller_chats'
+  users: String(process.env.APPWRITE_USERS_TABLE_ID || 'users').trim(),
+  foodItems: String(process.env.APPWRITE_FOOD_TABLE_ID || 'food_items').trim(),
+  orders: String(process.env.APPWRITE_ORDERS_TABLE_ID || 'orders').trim(),
+  adminSellerChats: String(process.env.APPWRITE_ADMIN_CHATS_TABLE_ID || 'admin_seller_chats').trim()
 };
 
 function normalizeRow(row = {}) {
@@ -55,6 +59,13 @@ async function listRows(tableId, queries = []) {
       return rows.map(normalizeRow);
     } catch (tablesErr) {
       if (!databases || typeof databases.listDocuments !== 'function') {
+        throw tablesErr;
+      }
+      try {
+        const res = await databases.listDocuments(DATABASE_ID, tableId, queries);
+        const docs = Array.isArray(res?.documents) ? res.documents : [];
+        return docs.map(normalizeRow);
+      } catch {
         throw tablesErr;
       }
     }
@@ -167,6 +178,7 @@ module.exports = {
   client,
   DATABASE_ID,
   TABLES,
+  isAppwriteConfigured,
   listRows,
   getRow,
   createRow,

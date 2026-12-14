@@ -581,8 +581,7 @@ router.post('/sync-email-verified', async (req, res) => {
   }
 });
 
-// Sync password hash after Appwrite updateRecovery succeeds
-router.post('/sync-password-reset', async (req, res) => {
+async function handlePasswordResetSync(req, res) {
   try {
     const cleanEmail = validateEmail(req.body.email);
     const newPassword = String(req.body.newPassword || '');
@@ -606,11 +605,17 @@ router.post('/sync-password-reset', async (req, res) => {
     });
     invalidateUsersCache();
 
-    res.json({ message: 'Password synced successfully!' });
+    return res.json({ message: 'Password updated and synced successfully!' });
   } catch (err) {
     return sendRouteError(res, err);
   }
-});
+}
+
+// Sync password hash after Appwrite updateRecovery succeeds
+router.post('/sync-password-reset', handlePasswordResetSync);
+
+// Direct password reset endpoint for recovery flows
+router.post('/reset-password', handlePasswordResetSync);
 
 // Login
 router.post('/login', async (req, res) => {

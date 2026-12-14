@@ -165,7 +165,7 @@ router.get('/', async (req, res) => {
         message: '8 RESOURCE_EXHAUSTED: Database quota exceeded. Please retry shortly.'
       });
     }
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: err?.message || 'Failed to load food items.' });
   }
 });
 
@@ -214,7 +214,7 @@ router.post('/add', async (req, res) => {
     invalidateFoodCache();
     res.status(201).json({ _id: createdId, id: createdId, ...newItem });
   } catch (err) {
-    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err?.message || 'Failed to add food item.' });
   }
 });
 
@@ -222,12 +222,13 @@ router.put('/toggle/:id', async (req, res) => {
   try {
     const existing = await getRow(TABLES.foodItems, req.params.id);
     if (!existing) return res.status(404).json({ message: 'Item not found' });
+    const rowId = existing._id || existing.id || req.params.id;
     const updatedStock = existing.inStock === false ? true : false;
-    await updateRow(TABLES.foodItems, req.params.id, { inStock: updatedStock });
+    await updateRow(TABLES.foodItems, rowId, { inStock: updatedStock });
     invalidateFoodCache();
-    res.json({ _id: existing._id, inStock: updatedStock });
+    res.json({ _id: rowId, id: rowId, inStock: updatedStock });
   } catch (err) {
-    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err?.message || 'Failed to toggle stock.' });
   }
 });
 
@@ -257,7 +258,7 @@ router.delete('/marketplace/:id', async (req, res) => {
       reason: String(req.body?.reason || 'Inappropriate Product').trim()
     });
   } catch (err) {
-    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err?.message || 'Failed to delete item.' });
   }
 });
 
@@ -267,7 +268,7 @@ router.delete('/:id', async (req, res) => {
     invalidateFoodCache();
     res.json({ message: 'Item deleted' });
   } catch (err) {
-    res.status(isQuotaError(err) ? 503 : 500).json({ message: err.message });
+    res.status(isQuotaError(err) ? 503 : 500).json({ message: err?.message || 'Failed to delete item.' });
   }
 });
 
