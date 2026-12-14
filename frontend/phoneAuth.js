@@ -45,10 +45,12 @@ export async function sendAppwriteEmailLink(email) {
   const redirectUrl = `${window.location.origin}/?verifyEmail=1`;
 
   try {
+    // Magic URL token sends the link; verification becomes true only after clicking & completing
     await account.createMagicURLToken(ID.unique(), cleanEmail, redirectUrl);
     return {
       sent: true,
       email: cleanEmail,
+      emailVerified: false,
       message: 'Verification link sent. Open your email inbox and click the link.'
     };
   } catch (err) {
@@ -62,35 +64,41 @@ export async function completeEmailLinkFromUrl() {
   const secret = params.get('secret') || params.get('token');
 
   if (!userId || !secret) {
-    return { completed: false };
+    return { completed: false, emailVerified: false };
   }
 
   const account = await getAppwriteAccount();
   try {
     await account.updateMagicURLSession(userId, secret);
     const me = await account.get();
+    const isVerified = Boolean(me?.emailVerification === true);
     window.history.replaceState({}, document.title, window.location.pathname);
     return {
       completed: true,
       uid: me?.$id || userId,
       email: String(me?.email || '').trim().toLowerCase(),
       name: me?.name || '',
-      emailVerified: true
+      emailVerified: isVerified
     };
   } catch (err) {
     throw new Error(err?.message || 'Could not verify email link.');
   }
 }
 
-export async function checkAppwriteEmailVerified() {
+export async function checkAppwriteEmailVerified(expectedEmail = '') {
+  const cleanExpected = String(expectedEmail || '').trim().toLowerCase();
   const account = await getAppwriteAccount();
   try {
     const me = await account.get();
+    const actualEmail = String(me?.email || '').trim().toLowerCase();
+    const matchesEmail = !cleanExpected || actualEmail === cleanExpected;
+    const isVerified = Boolean(matchesEmail && me?.emailVerification === true);
+
     return {
-      verified: Boolean(me?.email || me?.emailVerification),
-      uid: me?.$id || '',
-      email: String(me?.email || '').trim().toLowerCase(),
-      emailVerified: Boolean(me?.emailVerification)
+      verified: isVerified,
+      uid: isVerified ? (me?.$id || '') : '',
+      email: actualEmail,
+      emailVerified: isVerified
     };
   } catch {
     return { verified: false, uid: '', email: '', emailVerified: false };
@@ -150,7 +158,7 @@ export async function verifyAppwritePasswordLogin(email, password) {
       uid: me?.$id || '',
       email: String(me?.email || cleanEmail).trim().toLowerCase(),
       name: me?.name || '',
-      emailVerified: Boolean(me?.emailVerification)
+      emailVerified: Boolean(me?.emailVerification === true)
     };
   } catch (err) {
     throw new Error(err?.message || 'Invalid email or password.');
@@ -228,7 +236,6 @@ export function getAppwriteMeta() {
   return cachedConfig;
 }
 
-// Backward-compatible aliases so existing callers in app.js continue working seamlessly
 export const sendFirebaseEmailLink = sendAppwriteEmailLink;
 export const checkFirebaseEmailVerified = checkAppwriteEmailVerified;
 export const sendFirebasePasswordResetLink = sendAppwritePasswordResetLink;

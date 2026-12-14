@@ -7,6 +7,8 @@ const FALLBACK_COLLEGES = [
 ];
 const FALLBACK_DEFAULT_COLLEGE = '';
 
+const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
+
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
   try {
@@ -39,6 +41,7 @@ let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLE
 let sendAppwriteEmailLink = async () => {
   throw new Error('Appwrite auth helper not loaded.');
 };
+let completeAppwriteEmailLinkFromUrl = async () => ({ completed: false, emailVerified: false });
 let checkAppwriteEmailVerified = async () => ({ emailVerified: false });
 let sendAppwritePasswordResetLink = async () => {
   throw new Error('Appwrite password reset helper not loaded.');
@@ -65,6 +68,10 @@ try {
   const authMod = await import('./phoneAuth.js');
   if (typeof authMod.sendAppwriteEmailLink === 'function') sendAppwriteEmailLink = authMod.sendAppwriteEmailLink;
   else if (typeof authMod.sendFirebaseEmailLink === 'function') sendAppwriteEmailLink = authMod.sendFirebaseEmailLink;
+
+  if (typeof authMod.completeEmailLinkFromUrl === 'function') {
+    completeAppwriteEmailLinkFromUrl = authMod.completeEmailLinkFromUrl;
+  }
 
   if (typeof authMod.checkAppwriteEmailVerified === 'function') checkAppwriteEmailVerified = authMod.checkAppwriteEmailVerified;
   else if (typeof authMod.checkFirebaseEmailVerified === 'function') checkAppwriteEmailVerified = authMod.checkFirebaseEmailVerified;
@@ -156,6 +163,80 @@ const IMG_POOL = {
   pizza: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600&q=80',
   marketplace: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80'
 };
+
+function acceptAllCookiesAndCache() {
+  try {
+    localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify({
+      accepted: true,
+      cookies: true,
+      localStorageCache: true,
+      timestamp: Date.now()
+    }));
+  } catch {}
+  document.getElementById('ocf-cookie-consent-modal')?.remove();
+}
+
+function declineOptionalCookies() {
+  try {
+    localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify({
+      accepted: true,
+      cookies: false,
+      localStorageCache: true,
+      timestamp: Date.now()
+    }));
+  } catch {}
+  document.getElementById('ocf-cookie-consent-modal')?.remove();
+}
+
+function showCookieConsentPopupIfNeeded() {
+  try {
+    if (localStorage.getItem(COOKIE_CONSENT_KEY)) return;
+  } catch {}
+
+  if (document.getElementById('ocf-cookie-consent-modal')) return;
+
+  const box = document.createElement('div');
+  box.id = 'ocf-cookie-consent-modal';
+  box.style.cssText = [
+    'position:fixed',
+    'left:50%',
+    'bottom:18px',
+    'transform:translateX(-50%)',
+    'width:min(94vw, 560px)',
+    'background:#1c1917',
+    'color:#fafaf9',
+    'border:1px solid rgba(255,255,255,0.14)',
+    'border-radius:16px',
+    'padding:16px 18px',
+    'box-shadow:0 18px 40px rgba(0,0,0,0.35)',
+    'z-index:300',
+    'font-family:inherit'
+  ].join(';');
+
+  box.innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <strong style="font-size:0.96rem; color:#fb923c;">Cookies & Browser Cache Notice</strong>
+        <span style="font-size:0.72rem; padding:2px 8px; border-radius:999px; background:rgba(251,146,60,0.16); color:#fdba74;">OnCampusFood</span>
+      </div>
+      <p style="margin:0; font-size:0.82rem; line-height:1.45; color:#d6d3d1;">
+        We use cookies and local cache to keep your login session, selected college, cart tray, and fast product catalog smooth.
+      </p>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:4px;">
+        <button type="button" id="ocf-decline-cookies-btn" style="padding:8px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.22); background:transparent; color:#e7e5e4; font-size:0.82rem; font-weight:600; cursor:pointer;">
+          Essential Only
+        </button>
+        <button type="button" id="ocf-accept-all-cookies-btn" style="padding:8px 16px; border-radius:10px; border:none; background:#ea580c; color:#ffffff; font-size:0.82rem; font-weight:700; cursor:pointer;">
+          Accept All Cookies
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(box);
+  document.getElementById('ocf-accept-all-cookies-btn')?.addEventListener('click', acceptAllCookiesAndCache);
+  document.getElementById('ocf-decline-cookies-btn')?.addEventListener('click', declineOptionalCookies);
+}
 
 function isQuotaLimitResponse(status, msg = '') {
   const m = String(msg || '').toLowerCase();
@@ -342,9 +423,7 @@ const inflightOpenverse = new Map();
 function saveOpenverseCache() {
   try {
     localStorage.setItem('hb_openverse_cache', JSON.stringify(openverseCache));
-  } catch {
-    // Ignore storage quota issues
-  }
+  } catch {}
 }
 
 function buildSearchQuery(name = '', category = '') {
@@ -1527,6 +1606,7 @@ async function initApp() {
   setupTouchBackExitGuard();
   syncSellerCategorySelect();
   updateUIByRole();
+  showCookieConsentPopupIfNeeded();
   fetchFood();
 
   await completeOAuthLoginIfReturned();
@@ -1540,12 +1620,17 @@ async function initApp() {
     if (emailInput && returnedEmail) {
       emailInput.value = returnedEmail;
     }
-    const verStatus = await checkAppwriteEmailVerified(returnedEmail, '').catch(() => ({ emailVerified: false }));
-    if (verStatus?.emailVerified) {
+
+    const linkRes = await completeAppwriteEmailLinkFromUrl().catch(() => ({ completed: false, emailVerified: false }));
+    const verStatus = linkRes?.emailVerified
+      ? linkRes
+      : await checkAppwriteEmailVerified(returnedEmail).catch(() => ({ emailVerified: false }));
+
+    if (verStatus?.emailVerified === true) {
       setSignupVerifiedConfirmed(verStatus.uid, verStatus.email || returnedEmail);
       window.history.replaceState({}, '', './index.html');
     } else {
-      verifyEmailClickStatus(true);
+      resetSignupVerificationState();
     }
   }
 
@@ -1948,7 +2033,7 @@ async function handleGoogleSignIn() {
       appwriteUserId: googleUser.uid,
       firebaseUid: googleUser.uid,
       appwriteJwt: googleUser.appwriteJwt || '',
-      role: isReg ? (document.getElementById('auth-role')?.value || 'customer') : 'customer',
+      role: 'customer',
       college: activeCollege,
       phone: isReg ? (document.getElementById('auth-phone')?.value.trim() || '') : '',
       hostelTower: isReg ? (document.getElementById('auth-tower')?.value.trim() || '') : '',
@@ -2009,10 +2094,11 @@ async function sendEmailVerificationLink() {
 
   try {
     const res = await sendAppwriteEmailLink(email, password);
-    if (res.emailVerified) {
+    if (res?.emailVerified === true) {
       setSignupVerifiedConfirmed(res.uid, email);
       btn.innerText = 'Verified ✓';
     } else {
+      resetSignupVerificationState();
       hint.innerText = `Verification link sent to ${email}. Open your email (inbox/spam) and click the link.`;
       hint.style.color = 'var(--forest)';
       btn.innerText = 'Resend Link';
@@ -2045,7 +2131,7 @@ async function verifyEmailClickStatus(silent = false) {
 
   try {
     const status = await checkAppwriteEmailVerified(email, password);
-    if (status.emailVerified) {
+    if (status?.emailVerified === true) {
       setSignupVerifiedConfirmed(status.uid, email);
       return true;
     }
@@ -2163,7 +2249,7 @@ async function handleAuth(e) {
 
   const name = document.getElementById('auth-name').value.trim();
   const phone = document.getElementById('auth-phone').value.trim();
-  const role = document.getElementById('auth-role').value;
+  const role = document.getElementById('auth-role').value === 'seller' ? 'seller' : 'customer';
   const hostelTower = document.getElementById('auth-tower').value.trim();
   const roomNumber = document.getElementById('auth-room').value.trim();
   const shopName = document.getElementById('auth-shop').value.trim();
@@ -2241,9 +2327,7 @@ async function logout() {
   stopLiveCameraStream();
   try {
     await signOutAppwriteSession();
-  } catch {
-    // Ignore if no Appwrite session exists
-  }
+  } catch {}
   sessionStorage.removeItem('ocf_stay_storefront');
   localStorage.removeItem('hb_user');
   localStorage.removeItem('hb_token');
@@ -2964,9 +3048,7 @@ async function sendOrderChat(orderId, viewerRole = 'customer') {
         await loadOrders();
         break;
       }
-    } catch {
-      // Try next endpoint if available
-    }
+    } catch {}
   }
 }
 
@@ -3137,5 +3219,7 @@ Object.assign(window, {
   clearSellerApplyPhoto,
   openLiveCameraCapture,
   captureLiveCameraFrame,
-  closeLiveCameraModal
+  closeLiveCameraModal,
+  acceptAllCookiesAndCache,
+  declineOptionalCookies
 });
