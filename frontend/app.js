@@ -1,3 +1,7 @@
+import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
+
+const FRIENDLY_ERROR_MSG = 'Oops! Kuch galat ho gaya. Dobara try karo';
+
 const FALLBACK_COLLEGES = [
   'SRM University-AP',
   'VIT-AP University',
@@ -8,6 +12,9 @@ const FALLBACK_COLLEGES = [
 const FALLBACK_DEFAULT_COLLEGE = '';
 
 const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
+const VERIFIED_EMAIL_BROADCAST_KEY = 'ocf_verified_signup_event';
+const SIGNUP_DRAFT_KEY = 'ocf_signup_draft_v1';
+const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
 
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
@@ -39,20 +46,25 @@ let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLE
 };
 
 let sendAppwriteEmailLink = async () => {
-  throw new Error('Appwrite auth helper not loaded.');
+  throw new Error(FRIENDLY_ERROR_MSG);
 };
 let completeAppwriteEmailLinkFromUrl = async () => ({ completed: false, emailVerified: false });
 let checkAppwriteEmailVerified = async () => ({ emailVerified: false });
 let sendAppwritePasswordResetLink = async () => {
-  throw new Error('Appwrite password reset helper not loaded.');
+  throw new Error(FRIENDLY_ERROR_MSG);
 };
 let completeAppwritePasswordRecovery = async () => ({ recovered: false, email: '' });
 let verifyAppwritePasswordLogin = async () => ({ verified: false, emailVerified: false });
 let signInWithGoogleOAuth = async () => {
-  throw new Error('Google sign-in helper not loaded.');
+  throw new Error(FRIENDLY_ERROR_MSG);
 };
 let handleGoogleOAuthCallback = async () => null;
 let signOutAppwriteSession = async () => {};
+let getAppwriteAccountFn = null;
+let getAppwriteMetaFn = () => ({
+  endpoint: 'https://sgp.cloud.appwrite.io/v1',
+  projectId: '6b1ee03500170d904dc6'
+});
 
 try {
   const collegesMod = await import('./colleges.js');
@@ -101,8 +113,66 @@ try {
   if (typeof authMod.signOutAppwriteSession === 'function') {
     signOutAppwriteSession = authMod.signOutAppwriteSession;
   }
+
+  if (typeof authMod.getAppwriteAccount === 'function') {
+    getAppwriteAccountFn = authMod.getAppwriteAccount;
+  }
+
+  if (typeof authMod.getAppwriteMeta === 'function') {
+    getAppwriteMetaFn = authMod.getAppwriteMeta;
+  }
 } catch (err) {
   console.warn('phoneAuth.js fallback active:', err?.message || err);
+}
+
+let cachedStorage = null;
+
+async function getAppwriteStorage() {
+  if (cachedStorage) return cachedStorage;
+  if (typeof getAppwriteAccountFn === 'function') {
+    await getAppwriteAccountFn();
+  }
+  const { Client } = await import('https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm');
+  const meta = getAppwriteMetaFn() || {
+    endpoint: 'https://sgp.cloud.appwrite.io/v1',
+    projectId: '6b1ee03500170d904dc6'
+  };
+  const client = new Client()
+    .setEndpoint(meta.endpoint)
+    .setProject(meta.projectId);
+  cachedStorage = new Storage(client);
+  return cachedStorage;
+}
+
+async function dataUrlToFile(dataUrl, fileName = 'profile-avatar.jpg') {
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const mime = blob.type || 'image/jpeg';
+  return new File([blob], fileName, { type: mime });
+}
+
+async function uploadProfilePhotoToAppwriteBucket(dataUrlOrUrl, uid = 'user') {
+  const clean = String(dataUrlOrUrl || '').trim();
+  if (!clean) return '';
+  if (!clean.startsWith('data:image/')) {
+    return clean;
+  }
+
+  try {
+    const storage = await getAppwriteStorage();
+    const safeUid = String(uid || 'user').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'user';
+    const fileId = `${safeUid}_${Date.now()}`.slice(0, 36);
+    const fileObj = await dataUrlToFile(clean, `profile_${safeUid}.jpg`);
+    const created = await storage.createFile(PROFILE_PHOTO_BUCKET_ID, fileId, fileObj);
+    const meta = getAppwriteMetaFn() || {
+      endpoint: 'https://sgp.cloud.appwrite.io/v1',
+      projectId: '6b1ee03500170d904dc6'
+    };
+    return `${meta.endpoint}/storage/buckets/${PROFILE_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${meta.projectId}`;
+  } catch (err) {
+    console.warn('Appwrite bucket upload fallback to cropped image:', err?.message || err);
+    return clean;
+  }
 }
 
 const isLocalHost =
@@ -164,6 +234,32 @@ const IMG_POOL = {
   marketplace: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80'
 };
 
+function renderFriendlyErrorUI(containerIdOrEl, onRetry) {
+  if (typeof window.showFriendlyErrorInElement === 'function') {
+    window.showFriendlyErrorInElement(containerIdOrEl, onRetry);
+    return;
+  }
+  const container = typeof containerIdOrEl === 'string'
+    ? document.getElementById(containerIdOrEl)
+    : containerIdOrEl;
+  if (!container) return;
+  container.innerHTML = `
+    <div style="background:#fff;border:2px solid #16a34a;border-radius:16px;padding:24px;text-align:center;max-width:360px;margin:16px auto;box-shadow:0 8px 24px rgba(0,0,0,0.08);">
+      <div style="font-size:2.2rem;margin-bottom:8px;">😅</div>
+      <div style="font-weight:800;font-size:1.15rem;color:#111827;margin-bottom:4px;">Oops! Kuch galat ho gaya</div>
+      <div style="font-size:0.9rem;color:#4b5563;margin-bottom:16px;">Dobara try karo</div>
+      <button type="button" class="ocf-inline-retry" style="background:#ea580c;color:#fff;border:none;border-radius:999px;padding:10px 22px;font-weight:700;cursor:pointer;">Try again</button>
+    </div>
+  `;
+  const btn = container.querySelector('.ocf-inline-retry');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      if (typeof onRetry === 'function') onRetry();
+      else window.location.reload();
+    });
+  }
+}
+
 function acceptAllCookiesAndCache() {
   try {
     localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify({
@@ -220,7 +316,7 @@ function showCookieConsentPopupIfNeeded() {
         <span style="font-size:0.72rem; padding:2px 8px; border-radius:999px; background:rgba(251,146,60,0.16); color:#fdba74;">OnCampusFood</span>
       </div>
       <p style="margin:0; font-size:0.82rem; line-height:1.45; color:#d6d3d1;">
-        We use cookies and local cache to keep your login session, selected college, cart tray, and fast product catalog smooth.
+        We use cookies and local cache to keep your login session, selected college, cart tray, and fast product catalog smooth. Read our <a href="./privacy.html" style="color:#fdba74; text-decoration:underline;">Privacy Policy</a> and <a href="./terms.html" style="color:#fdba74; text-decoration:underline;">Terms</a>.
       </p>
       <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:4px;">
         <button type="button" id="ocf-decline-cookies-btn" style="padding:8px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.22); background:transparent; color:#e7e5e4; font-size:0.82rem; font-weight:600; cursor:pointer;">
@@ -238,13 +334,349 @@ function showCookieConsentPopupIfNeeded() {
   document.getElementById('ocf-decline-cookies-btn')?.addEventListener('click', declineOptionalCookies);
 }
 
+function getEyeIconSvg(visible) {
+  if (visible) {
+    return `
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+        <line x1="1" y1="1" x2="23" y2="23"></line>
+      </svg>
+    `;
+  }
+  return `
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+      <circle cx="12" cy="12" r="3"></circle>
+    </svg>
+  `;
+}
+
+function attachPasswordToggle(inputEl, wrapEl) {
+  if (!inputEl || !wrapEl || inputEl._passToggleAttached) return;
+  inputEl._passToggleAttached = true;
+
+  wrapEl.classList.add('has-pass-toggle');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pass-toggle-btn';
+  btn.setAttribute('aria-label', 'Show password');
+  btn.setAttribute('title', 'Show password');
+  btn.innerHTML = getEyeIconSvg(false);
+
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const isNowVisible = inputEl.type === 'password';
+    inputEl.type = isNowVisible ? 'text' : 'password';
+    btn.innerHTML = getEyeIconSvg(isNowVisible);
+    btn.setAttribute('aria-label', isNowVisible ? 'Hide password' : 'Show password');
+    btn.setAttribute('title', isNowVisible ? 'Hide password' : 'Show password');
+  });
+
+  wrapEl.appendChild(btn);
+}
+
+function decorateDeliveryPhoneField() {
+  const phoneInput = document.getElementById('delivery-phone');
+  if (!phoneInput || !phoneInput.parentNode) return;
+  phoneInput.required = true;
+
+  let wrap = phoneInput.parentNode.classList?.contains('delivery-phone-wrap') ? phoneInput.parentNode : null;
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.className = 'delivery-phone-wrap';
+    phoneInput.parentNode.insertBefore(wrap, phoneInput);
+    wrap.appendChild(phoneInput);
+  }
+
+  if (!wrap.querySelector('.delivery-phone-star')) {
+    const star = document.createElement('span');
+    star.className = 'delivery-phone-star';
+    star.setAttribute('aria-hidden', 'true');
+    star.innerText = '*';
+    wrap.appendChild(star);
+  }
+
+  if (!phoneInput._phoneSyncBound) {
+    phoneInput._phoneSyncBound = true;
+    phoneInput.addEventListener('input', () => {
+      const cleaned = normalizeIndianPhone(phoneInput.value);
+      if (cleaned && currentUser && !getProfilePhoneNumber(currentUser)) {
+        currentUser.phone = cleaned;
+        currentUser.whatsappNumber = cleaned;
+        try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+      }
+    });
+  }
+}
+
+function decorateRequiredFieldStars() {
+  decorateDeliveryPhoneField();
+
+  const starSpecs = [
+    { id: 'auth-name', isPassword: false },
+    { id: 'auth-phone', isPassword: false },
+    { id: 'auth-role', isPassword: false },
+    { id: 'auth-tower', isPassword: false },
+    { id: 'auth-room', isPassword: false },
+    { id: 'auth-shop', isPassword: false },
+    { id: 'auth-email', isPassword: false },
+    { id: 'auth-password', isPassword: true },
+    { id: 'req-shop-name', isPassword: false },
+    { id: 'req-seller-phone', isPassword: false }
+  ];
+
+  starSpecs.forEach((spec) => {
+    const el = document.getElementById(spec.id);
+    if (!el || !el.parentNode) return;
+    if (el.closest('.profile-input-field')) return;
+
+    let wrap = el.parentNode.classList?.contains('auth-req-input-wrap') ? el.parentNode : null;
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'auth-req-input-wrap';
+      el.parentNode.insertBefore(wrap, el);
+      wrap.appendChild(el);
+    }
+
+    if (!wrap.querySelector('.auth-req-star')) {
+      const star = document.createElement('span');
+      star.className = 'auth-req-star';
+      star.setAttribute('aria-hidden', 'true');
+      star.dataset.forField = spec.id;
+      star.innerText = '*';
+      wrap.appendChild(star);
+    }
+
+    if (spec.isPassword) {
+      attachPasswordToggle(el, wrap);
+    }
+  });
+
+  document.querySelectorAll('.profile-input-field .auth-req-star').forEach((s) => s.remove());
+
+  ['profile-name', 'profile-phone', 'profile-college'].forEach((id) => {
+    const lbl = document.querySelector(`label[for="${id}"]`);
+    if (lbl && !lbl.querySelector('.req-star')) {
+      const s = document.createElement('span');
+      s.className = 'req-star';
+      s.innerText = '*';
+      lbl.appendChild(s);
+    }
+  });
+}
+
+function syncAuthFieldStarVisibility() {
+  const role = document.getElementById('auth-role')?.value || 'customer';
+  const showMap = {
+    'auth-name': authMode === 'register',
+    'auth-phone': authMode === 'register',
+    'auth-role': authMode === 'register',
+    'auth-tower': authMode === 'register' && role === 'customer',
+    'auth-room': authMode === 'register' && role === 'customer',
+    'auth-shop': authMode === 'register' && role === 'seller',
+    'auth-email': true,
+    'auth-password': authMode === 'login' || authMode === 'register',
+    'req-shop-name': true,
+    'req-seller-phone': true
+  };
+
+  document.querySelectorAll('.auth-req-star').forEach((star) => {
+    const fieldId = star.dataset.forField;
+    star.classList.toggle('hidden', !showMap[fieldId]);
+  });
+
+  const termsSpan = document.querySelector('#terms-agree-wrap > span');
+  if (termsSpan && !termsSpan.querySelector('.req-star')) {
+    const s = document.createElement('span');
+    s.className = 'req-star';
+    s.innerText = '*';
+    termsSpan.appendChild(s);
+  }
+}
+
+function saveSignupDraftFields() {
+  try {
+    const draft = {
+      name: document.getElementById('auth-name')?.value || '',
+      phone: document.getElementById('auth-phone')?.value || '',
+      role: document.getElementById('auth-role')?.value || 'customer',
+      tower: document.getElementById('auth-tower')?.value || '',
+      room: document.getElementById('auth-room')?.value || '',
+      shop: document.getElementById('auth-shop')?.value || '',
+      email: document.getElementById('auth-email')?.value || '',
+      password: document.getElementById('auth-password')?.value || '',
+      agreedToTerms: Boolean(document.getElementById('auth-terms-agree')?.checked),
+      updatedAt: Date.now()
+    };
+    localStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft));
+  } catch {}
+}
+
+function restoreSignupDraftFields(overrideEmail = '') {
+  try {
+    const raw = localStorage.getItem(SIGNUP_DRAFT_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft || typeof draft !== 'object') return;
+
+    const setFieldValue = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && typeof val === 'string' && val.length > 0) {
+        el.value = val;
+      }
+    };
+
+    setFieldValue('auth-name', draft.name);
+    setFieldValue('auth-phone', draft.phone);
+    if (draft.role) {
+      const roleEl = document.getElementById('auth-role');
+      if (roleEl) roleEl.value = draft.role;
+      toggleRoleFields();
+    }
+    setFieldValue('auth-tower', draft.tower);
+    setFieldValue('auth-room', draft.room);
+    setFieldValue('auth-shop', draft.shop);
+
+    const emailEl = document.getElementById('auth-email');
+    if (emailEl) {
+      const targetEmail = String(overrideEmail || draft.email || '').trim();
+      if (targetEmail) {
+        emailEl.value = targetEmail;
+      }
+    }
+
+    setFieldValue('auth-password', draft.password);
+
+    const termsCb = document.getElementById('auth-terms-agree');
+    if (termsCb && typeof draft.agreedToTerms === 'boolean') {
+      termsCb.checked = draft.agreedToTerms;
+    }
+  } catch {}
+}
+
+function clearSignupDraftFields() {
+  try {
+    localStorage.removeItem(SIGNUP_DRAFT_KEY);
+  } catch {}
+}
+
+function bindSignupDraftAutoSave() {
+  const fieldIds = [
+    'auth-name',
+    'auth-phone',
+    'auth-role',
+    'auth-tower',
+    'auth-room',
+    'auth-shop',
+    'auth-email',
+    'auth-password',
+    'auth-terms-agree'
+  ];
+
+  fieldIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el || el._draftBound) return;
+    el._draftBound = true;
+    el.addEventListener('input', () => {
+      if (authMode === 'register') saveSignupDraftFields();
+    });
+    el.addEventListener('change', () => {
+      if (authMode === 'register') saveSignupDraftFields();
+    });
+  });
+}
+
+function redirectToLoginForExistingEmail(email, customMsg = '') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  clearSignupDraftFields();
+  try { localStorage.removeItem(VERIFIED_EMAIL_BROADCAST_KEY); } catch {}
+  openAuthModal('login', { preserveEmail: true });
+  const emailEl = document.getElementById('auth-email');
+  if (emailEl && cleanEmail) {
+    emailEl.value = cleanEmail;
+  }
+  showQuotaOrAuthNotice(
+    customMsg || 'This email is already registered. Please log in to your account.',
+    false,
+    false
+  );
+}
+
+async function isEmailAlreadyRegisteredOnBackend(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  try {
+    const res = await fetch(`${API_URL}/auth/check-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail })
+    });
+    if (res.status === 404) return false;
+    const { ok, data } = await parseJsonSafe(res);
+    if (ok && (data?.exists === true || data?.registered === true || data?.alreadyRegistered === true)) {
+      return true;
+    }
+    const msg = String(data?.message || '').toLowerCase();
+    return msg.includes('already') && (msg.includes('exist') || msg.includes('register'));
+  } catch {
+    return false;
+  }
+}
+
 function isQuotaLimitResponse(status, msg = '') {
   const m = String(msg || '').toLowerCase();
   return status === 503 || status === 429 || m.includes('resource_exhausted') || m.includes('quota exceeded') || m.includes('rate limit');
 }
 
-function showQuotaOrAuthNotice(message, isQuota = false) {
-  const cleanMsg = String(message || '').trim();
+function formatSpecificAuthOrAppError(rawMessage = '', fallback = FRIENDLY_ERROR_MSG) {
+  const msg = String(rawMessage || '').trim();
+  if (!msg) return fallback;
+
+  const lower = msg.toLowerCase();
+  if (lower.includes('already') && (lower.includes('exist') || lower.includes('register'))) {
+    return 'This email is already registered. Please log in to your account.';
+  }
+  if (lower.includes('invalid credentials') || lower.includes('invalid email or password') || lower.includes('wrong password')) {
+    return 'Incorrect email or password. Please check and try again.';
+  }
+  if (lower.includes('user not found') || lower.includes('no account') || lower.includes('not registered')) {
+    return 'No account found with this email. Please sign up first.';
+  }
+  if (lower.includes('valid email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (lower.includes('password') && (lower.includes('6') || lower.includes('short') || lower.includes('length'))) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (lower.includes('phone') || lower.includes('mobile')) {
+    return 'Please enter a valid 10-digit Indian mobile number.';
+  }
+  if (lower.includes('terms')) {
+    return 'Please agree to the Terms & Privacy Policy before creating your account.';
+  }
+  if (lower.includes('verify') && lower.includes('email')) {
+    return 'Please click the verification link sent to your email first.';
+  }
+  if (lower.includes('expired') || lower.includes('invalid token') || lower.includes('secret')) {
+    return 'Verification or reset link has expired. Please request a new link.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network')) {
+    return 'Network issue — check your connection and try again.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('quota')) {
+    return 'Too many attempts right now. Please wait a minute and try again.';
+  }
+
+  return msg;
+}
+
+function showQuotaOrAuthNotice(message, isQuota = false, isSuccess = false) {
+  const cleanMsg = isSuccess
+    ? String(message || '').trim()
+    : isQuota
+      ? 'Too many attempts right now. Please wait a minute and try again.'
+      : formatSpecificAuthOrAppError(message, FRIENDLY_ERROR_MSG);
   if (!cleanMsg) return;
 
   const authModal = document.getElementById('auth-modal');
@@ -258,8 +690,8 @@ function showQuotaOrAuthNotice(message, isQuota = false) {
         'padding:10px 12px',
         'border-radius:10px',
         'font-size:0.82rem',
-        'font-weight:600',
-        'line-height:1.4',
+        'font-weight:700',
+        'line-height:1.45',
         'border:1px solid transparent'
       ].join(';');
       const formEl = document.getElementById('auth-form');
@@ -267,9 +699,19 @@ function showQuotaOrAuthNotice(message, isQuota = false) {
         formEl.prepend(modalNotice);
       }
     }
-    modalNotice.style.background = isQuota ? 'rgba(245, 158, 11, 0.14)' : 'rgba(220, 38, 38, 0.12)';
-    modalNotice.style.borderColor = isQuota ? 'rgba(245, 158, 11, 0.45)' : 'rgba(220, 38, 38, 0.4)';
-    modalNotice.style.color = isQuota ? '#92400e' : '#991b1b';
+    if (isSuccess) {
+      modalNotice.style.background = 'rgba(21, 128, 61, 0.12)';
+      modalNotice.style.borderColor = 'rgba(21, 128, 61, 0.45)';
+      modalNotice.style.color = '#14532d';
+    } else if (isQuota) {
+      modalNotice.style.background = 'rgba(245, 158, 11, 0.14)';
+      modalNotice.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+      modalNotice.style.color = '#92400e';
+    } else {
+      modalNotice.style.background = 'rgba(220, 38, 38, 0.12)';
+      modalNotice.style.borderColor = 'rgba(220, 38, 38, 0.4)';
+      modalNotice.style.color = '#991b1b';
+    }
     modalNotice.innerText = cleanMsg;
   }
 
@@ -282,28 +724,156 @@ function showQuotaOrAuthNotice(message, isQuota = false) {
       'top:14px',
       'left:50%',
       'transform:translateX(-50%)',
-      'max-width:min(92vw, 540px)',
-      'padding:10px 16px',
+      'max-width:min(92vw, 560px)',
+      'padding:11px 16px',
       'border-radius:12px',
       'font-size:0.84rem',
       'font-weight:700',
-      'line-height:1.35',
+      'line-height:1.4',
       'box-shadow:0 10px 24px rgba(0,0,0,0.22)',
-      'z-index:250',
+      'z-index:260',
       'transition:opacity 0.2s ease'
     ].join(';');
     document.body.appendChild(banner);
   }
-  banner.style.background = isQuota ? '#292012' : '#2b1515';
-  banner.style.color = isQuota ? '#fde68a' : '#fecaca';
-  banner.style.border = isQuota ? '1px solid rgba(245, 158, 11, 0.5)' : '1px solid rgba(239, 68, 68, 0.5)';
+  if (isSuccess) {
+    banner.style.background = '#132a1c';
+    banner.style.color = '#bbf7d0';
+    banner.style.border = '1px solid rgba(34, 197, 94, 0.55)';
+  } else if (isQuota) {
+    banner.style.background = '#292012';
+    banner.style.color = '#fde68a';
+    banner.style.border = '1px solid rgba(245, 158, 11, 0.5)';
+  } else {
+    banner.style.background = '#2b1515';
+    banner.style.color = '#fecaca';
+    banner.style.border = '1px solid rgba(239, 68, 68, 0.5)';
+  }
   banner.innerText = cleanMsg;
   banner.style.opacity = '1';
 
   clearTimeout(banner._timer);
   banner._timer = setTimeout(() => {
     banner.style.opacity = '0';
-  }, isQuota ? 6000 : 4000);
+  }, isSuccess || isQuota ? 6500 : 4500);
+}
+
+function showLinkActionStatusModal({ title, badgeText, message, actionLabel, onAction }) {
+  document.getElementById('ocf-link-status-modal')?.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'ocf-link-status-modal';
+  modal.className = 'modal';
+  modal.style.zIndex = '220';
+  modal.innerHTML = `
+    <div class="modal-card center" style="max-width:410px;">
+      <button type="button" class="close-btn" id="ocf-link-modal-close" aria-label="Close">✕</button>
+      <div style="display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px; background:var(--forest-tint); color:var(--forest); font-size:0.78rem; font-weight:800; margin-bottom:10px;">
+        <span>✓</span>
+        <span>${escapeHtml(badgeText)}</span>
+      </div>
+      <h3 style="margin-bottom:8px;">${escapeHtml(title)}</h3>
+      <p style="font-size:0.9rem; color:var(--ink-secondary); line-height:1.5; margin-bottom:16px;">
+        ${escapeHtml(message)}
+      </p>
+      <button type="button" id="ocf-link-modal-cta" class="btn-primary full">${escapeHtml(actionLabel)}</button>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const closeAndRun = () => {
+    modal.remove();
+    if (typeof onAction === 'function') onAction();
+  };
+
+  document.getElementById('ocf-link-modal-close')?.addEventListener('click', closeAndRun);
+  document.getElementById('ocf-link-modal-cta')?.addEventListener('click', closeAndRun);
+}
+
+function showNewPasswordModal(emailFromUrl = '') {
+  document.getElementById('ocf-new-password-modal')?.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'ocf-new-password-modal';
+  modal.className = 'modal';
+  modal.style.zIndex = '220';
+  modal.innerHTML = `
+    <div class="modal-card" style="max-width:410px;">
+      <button type="button" class="close-btn" id="ocf-reset-pass-close" aria-label="Close">✕</button>
+      <h3>Set New Password</h3>
+      <p class="muted" style="margin-bottom:10px;">
+        ${emailFromUrl ? `Create a new password for ${escapeHtml(emailFromUrl)}.` : 'Enter your new password below.'}
+      </p>
+      <form id="ocf-new-password-form">
+        <div class="auth-req-input-wrap" id="reset-pass-wrap-1">
+          <input type="password" id="ocf-reset-pass-input" minlength="6" placeholder="New Password (min 6 characters)" required />
+          <span class="auth-req-star" aria-hidden="true">*</span>
+        </div>
+        <div class="auth-req-input-wrap" id="reset-pass-wrap-2">
+          <input type="password" id="ocf-reset-pass-confirm" minlength="6" placeholder="Confirm New Password" required />
+          <span class="auth-req-star" aria-hidden="true">*</span>
+        </div>
+        <button type="submit" id="ocf-reset-pass-submit" class="btn-primary full">Update Password</button>
+      </form>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  attachPasswordToggle(document.getElementById('ocf-reset-pass-input'), document.getElementById('reset-pass-wrap-1'));
+  attachPasswordToggle(document.getElementById('ocf-reset-pass-confirm'), document.getElementById('reset-pass-wrap-2'));
+
+  document.getElementById('ocf-reset-pass-close')?.addEventListener('click', () => {
+    window.history.replaceState({}, '', './index.html');
+    modal.remove();
+  });
+
+  document.getElementById('ocf-new-password-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const p1 = document.getElementById('ocf-reset-pass-input')?.value.trim() || '';
+    const p2 = document.getElementById('ocf-reset-pass-confirm')?.value.trim() || '';
+    const btn = document.getElementById('ocf-reset-pass-submit');
+
+    if (p1.length < 6) {
+      return showQuotaOrAuthNotice('Password must be at least 6 characters long.', false);
+    }
+    if (p1 !== p2) {
+      return showQuotaOrAuthNotice('New password and confirm password do not match.', false);
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'Updating Password...';
+    }
+
+    try {
+      const result = await completeAppwritePasswordRecovery(p1, emailFromUrl);
+      window.history.replaceState({}, '', './index.html');
+      modal.remove();
+
+      if (result?.recovered) {
+        showLinkActionStatusModal({
+          title: 'Password Reset Complete',
+          badgeText: 'Password Updated',
+          message: 'Password reset! Go to the login page and enjoy your cravings by logging in.',
+          actionLabel: 'Go to Login Page',
+          onAction: () => {
+            openAuthModal('login');
+            const loginEmailInput = document.getElementById('auth-email');
+            if (loginEmailInput && (result.email || emailFromUrl)) {
+              loginEmailInput.value = result.email || emailFromUrl;
+            }
+          }
+        });
+      } else {
+        showQuotaOrAuthNotice('Could not complete password reset. Please request a new link.', false);
+      }
+    } catch (err) {
+      window.history.replaceState({}, '', './index.html');
+      modal.remove();
+      showQuotaOrAuthNotice(err?.message || 'Could not complete password reset.', false);
+    }
+  });
 }
 
 function getAuthHeaders(includeJson = true) {
@@ -312,6 +882,111 @@ function getAuthHeaders(includeJson = true) {
   const token = localStorage.getItem('hb_token');
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
+}
+
+function normalizeIndianPhone(rawPhone = '') {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  let normalized = '';
+  if (digits.length === 10) {
+    normalized = digits;
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    normalized = digits.slice(2);
+  } else if (digits.length > 10 && digits.startsWith('0')) {
+    normalized = digits.slice(-10);
+  }
+  if (!/^[6-9]\d{9}$/.test(normalized) || /^(\d)\1{9}$/.test(normalized)) {
+    return '';
+  }
+  return normalized;
+}
+
+function normalizeWhatsappNumber(rawPhone = '') {
+  const valid10 = normalizeIndianPhone(rawPhone);
+  if (valid10) return `91${valid10}`;
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length > 10 && digits.startsWith('0')) return `91${digits.slice(-10)}`;
+  return digits.length >= 10 ? digits : '';
+}
+
+function getProfilePhoneNumber(user = currentUser) {
+  if (!user || typeof user !== 'object') return '';
+  return normalizeIndianPhone(user.phone || user.whatsappNumber || user.mobile || '');
+}
+
+function syncDeliveryPhoneFromProfile(force = false) {
+  decorateDeliveryPhoneField();
+  const phoneInput = document.getElementById('delivery-phone');
+  if (!phoneInput) return;
+  const profilePhone = getProfilePhoneNumber(currentUser);
+  if (force || !String(phoneInput.value || '').trim()) {
+    phoneInput.value = profilePhone;
+  }
+}
+
+function getValidatedOrderPhone() {
+  decorateDeliveryPhoneField();
+  const phoneInput = document.getElementById('delivery-phone');
+  const typedPhone = String(phoneInput?.value || '').trim();
+  const profilePhone = getProfilePhoneNumber(currentUser);
+  const candidate = typedPhone || profilePhone;
+  const validPhone = normalizeIndianPhone(candidate);
+
+  if (!validPhone) {
+    if (phoneInput) {
+      phoneInput.required = true;
+      phoneInput.focus();
+    }
+    showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number for delivery.', false);
+    return '';
+  }
+
+  if (phoneInput && !typedPhone) {
+    phoneInput.value = validPhone;
+  }
+  return validPhone;
+}
+
+function resolveOrderPhoneForWhatsapp(order) {
+  const orderPhoneRaw =
+    order?.customerPhone ||
+    order?.phone ||
+    order?.whatsappNumber ||
+    order?.sellerPhone ||
+    order?.sellerWhatsapp ||
+    '';
+
+  const deliveryInputPhone =
+    String(document.getElementById('delivery-phone')?.value || '').trim();
+
+  const profilePhone = getProfilePhoneNumber(currentUser);
+
+  return normalizeWhatsappNumber(orderPhoneRaw) ||
+    normalizeWhatsappNumber(deliveryInputPhone) ||
+    normalizeWhatsappNumber(profilePhone);
+}
+
+function resolveWhatsappUrlForOrder(order) {
+  const waNum = resolveOrderPhoneForWhatsapp(order);
+  const shortId = String(order?._id || '').slice(-5).toUpperCase();
+  const text = encodeURIComponent(
+    `Hello regarding OnCampusFood Order #${shortId}.`
+  );
+  return waNum
+    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`
+    : `https://api.whatsapp.com/send?text=${text}`;
+}
+
+function openWhatsappForOrder(orderId) {
+  const order =
+    latestOrdersCache.find(o => String(o?._id) === String(orderId)) || { _id: orderId };
+  const url = resolveWhatsappUrlForOrder(order);
+
+  const popup = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+    window.location.href = url;
+  }
 }
 
 function isKurkureItem(name = '') {
@@ -480,47 +1155,6 @@ function buildSearchQuery(name = '', category = '') {
   return `${cleanName} ${category}`.trim();
 }
 
-async function getImageFromOpenverse(foodName, category = '') {
-  if (isKurkureItem(foodName)) {
-    return IMG_POOL.kurkure;
-  }
-  const query = buildSearchQuery(foodName, category);
-  if (!query) return getFallbackImageByName(foodName, category);
-
-  if (Object.prototype.hasOwnProperty.call(openverseCache, query)) {
-    return openverseCache[query] || getFallbackImageByName(foodName, category);
-  }
-
-  if (inflightOpenverse.has(query)) {
-    return inflightOpenverse.get(query);
-  }
-
-  const reqPromise = (async () => {
-    try {
-      const url = `${OPENVERSE_API_URL}?q=${encodeURIComponent(query)}&page_size=5&mature=false`;
-      const res = await fetch(url);
-      if (!res.ok) return getFallbackImageByName(foodName, category);
-      const data = await res.json();
-      const results = Array.isArray(data?.results) ? data.results : [];
-      const firstValid = results.find(r => r && (r.thumbnail || r.url));
-      const pickedUrl = firstValid?.thumbnail || firstValid?.url || null;
-      if (pickedUrl) {
-        openverseCache[query] = pickedUrl;
-        saveOpenverseCache();
-        return pickedUrl;
-      }
-      return getFallbackImageByName(foodName, category);
-    } catch {
-      return getFallbackImageByName(foodName, category);
-    } finally {
-      inflightOpenverse.delete(query);
-    }
-  })();
-
-  inflightOpenverse.set(query, reqPromise);
-  return reqPromise;
-}
-
 function resolveProductImage(name = '', category = '', explicitImage = '') {
   if (isKurkureItem(name)) {
     return IMG_POOL.kurkure;
@@ -615,16 +1249,16 @@ function prepareSellerProductSubmission(rawProduct = {}) {
   const providedImage = String(rawProduct.image || '').trim();
 
   if (!cleanName) {
-    throw new Error('Please enter the Product Name.');
+    throw new Error('Please enter a product name.');
   }
   if (!Number.isFinite(numPrice) || numPrice <= 0) {
-    throw new Error('Please enter a valid Price greater than ₹0.');
+    throw new Error('Please enter a valid price greater than ₹0.');
   }
   if (!rawCategory) {
-    throw new Error('Please select a Category.');
+    throw new Error('Please select a product category.');
   }
   if (!finalCollege) {
-    throw new Error('Please select a College.');
+    throw new Error('Please select a college before adding a product.');
   }
 
   const isMarketplace =
@@ -632,7 +1266,7 @@ function prepareSellerProductSubmission(rawProduct = {}) {
     Boolean(rawProduct.isCustom || rawProduct.isCustomProduct);
 
   if (isMarketplace && !uploadedPhoto && !providedImage) {
-    throw new Error('Please upload a Product Photo for Marketplace items.');
+    throw new Error('Please upload a photo for Marketplace items.');
   }
 
   const normalizedCategory = normalizeCategoryName(
@@ -701,6 +1335,118 @@ function getUserId(user) {
   return user?.id || user?._id || '';
 }
 
+function isSellerRequestPendingForUser(user) {
+  if (!user || user.role !== 'customer') return false;
+  if (user.sellerRequestPending === true || String(user.sellerRequestStatus || '').toLowerCase() === 'pending') {
+    return true;
+  }
+  try {
+    const uid = getUserId(user);
+    const emailKey = String(user.email || '').trim().toLowerCase();
+    const mapRaw = localStorage.getItem('ocf_pending_seller_requests');
+    if (mapRaw) {
+      const map = JSON.parse(mapRaw);
+      if ((uid && map[uid]) || (emailKey && map[emailKey])) return true;
+    }
+  } catch {}
+  return false;
+}
+
+function markSellerRequestPendingForUser(user, shopName = '', phone = '') {
+  if (!user) return;
+  user.role = 'customer';
+  user.sellerRequestPending = true;
+  user.sellerRequestStatus = 'pending';
+  if (shopName) user.shopName = shopName;
+  if (phone) user.phone = phone;
+  try {
+    localStorage.setItem('hb_user', JSON.stringify(user));
+    const uid = getUserId(user);
+    const emailKey = String(user.email || '').trim().toLowerCase();
+    const map = JSON.parse(localStorage.getItem('ocf_pending_seller_requests') || '{}');
+    if (uid) map[uid] = true;
+    if (emailKey) map[emailKey] = true;
+    localStorage.setItem('ocf_pending_seller_requests', JSON.stringify(map));
+  } catch {}
+}
+
+function applyUserRoleUpdate(nextUser = {}) {
+  if (!currentUser) return;
+  const nextRole = nextUser.role === 'seller' || nextUser.role === 'admin' || nextUser.role === 'customer'
+    ? nextUser.role
+    : 'customer';
+
+  currentUser = {
+    ...currentUser,
+    ...nextUser,
+    role: nextRole,
+    sellerRequestPending: nextRole === 'customer' ? false : Boolean(nextUser.sellerRequestPending),
+    sellerRequestStatus: nextRole === 'customer' ? 'none' : (nextUser.sellerRequestStatus || 'approved')
+  };
+
+  try {
+    localStorage.setItem('hb_user', JSON.stringify(currentUser));
+    const uid = getUserId(currentUser);
+    const emailKey = String(currentUser.email || '').trim().toLowerCase();
+    const map = JSON.parse(localStorage.getItem('ocf_pending_seller_requests') || '{}');
+    if (nextRole === 'customer') {
+      if (uid) delete map[uid];
+      if (emailKey) delete map[emailKey];
+      localStorage.setItem('ocf_pending_seller_requests', JSON.stringify(map));
+    }
+  } catch {}
+
+  if (nextRole === 'seller') {
+    window.location.replace('./seller.html');
+    return;
+  }
+  if (nextRole === 'admin') {
+    window.location.replace('./admin.html');
+    return;
+  }
+
+  updateUIByRole();
+  applyFoodFilters(true);
+}
+
+async function demoteSellerToCustomer(userId) {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId) return;
+
+  const endpoints = [
+    `${API_URL}/auth/set-role/${encodeURIComponent(cleanId)}`,
+    `${API_URL}/auth/users/${encodeURIComponent(cleanId)}/role`,
+    `${API_URL}/auth/role/${encodeURIComponent(cleanId)}`
+  ];
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: getAuthHeaders(true),
+        body: JSON.stringify({
+          role: 'customer',
+          sellerRequestPending: false,
+          sellerRequestStatus: 'none'
+        })
+      });
+      if (res.ok) {
+        if (currentUser && String(getUserId(currentUser)) === cleanId) {
+          applyUserRoleUpdate({ role: 'customer' });
+        }
+        showQuotaOrAuthNotice('Seller converted back to normal customer.', false, true);
+        return true;
+      }
+    } catch {}
+  }
+
+  if (currentUser && String(getUserId(currentUser)) === cleanId) {
+    applyUserRoleUpdate({ role: 'customer' });
+  }
+  showQuotaOrAuthNotice('User role set to normal customer.', false, true);
+  return true;
+}
+
 function isOwnShopItem(item) {
   if (!currentUser || currentUser.role !== 'seller' || !item) return false;
 
@@ -720,92 +1466,6 @@ function escapeHtml(str = '') {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function normalizeWhatsappNumber(rawPhone = '') {
-  const digits = String(rawPhone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.length === 10) return `91${digits}`;
-  if (digits.length === 12 && digits.startsWith('91')) return digits;
-  if (digits.length > 10 && digits.startsWith('0')) return `91${digits.slice(-10)}`;
-  return digits;
-}
-
-function extractSellerPhoneFromOrder(order) {
-  const firstItem = Array.isArray(order?.items) ? order.items[0] : null;
-  const matchedFood = firstItem?.foodId
-    ? allFood.find(f => String(f?._id) === String(firstItem.foodId))
-    : null;
-
-  const matchedBySellerId = firstItem?.sellerId
-    ? allFood.find(f =>
-        String(f?.sellerId || '').trim().toLowerCase() ===
-        String(firstItem.sellerId).trim().toLowerCase()
-      )
-    : null;
-
-  const candidates = [
-    order?.sellerWhatsapp,
-    order?.sellerPhone,
-    order?.sellerMobile,
-    order?.whatsappNumber,
-    order?.shopPhone,
-    order?.phone,
-    firstItem?.sellerWhatsapp,
-    firstItem?.sellerPhone,
-    firstItem?.sellerMobile,
-    firstItem?.whatsappNumber,
-    firstItem?.phone,
-    matchedFood?.sellerWhatsapp,
-    matchedFood?.sellerPhone,
-    matchedFood?.sellerMobile,
-    matchedFood?.whatsappNumber,
-    matchedFood?.phone,
-    matchedBySellerId?.sellerWhatsapp,
-    matchedBySellerId?.sellerPhone,
-    matchedBySellerId?.sellerMobile,
-    matchedBySellerId?.whatsappNumber,
-    matchedBySellerId?.phone,
-    currentUser?.role === 'seller' ? currentUser?.phone : ''
-  ];
-
-  return candidates.find(val => Boolean(normalizeWhatsappNumber(val))) || '';
-}
-
-function resolveSellerWhatsappUrl(order) {
-  const rawNum = extractSellerPhoneFromOrder(order);
-  const waNum = normalizeWhatsappNumber(rawNum);
-  const shortId = String(order?._id || '').slice(-5).toUpperCase();
-  const firstItem = Array.isArray(order?.items) ? order.items[0] : null;
-  const matchedFood = firstItem?.foodId
-    ? allFood.find(f => String(f?._id) === String(firstItem.foodId))
-    : null;
-
-  const shopLabel = String(
-    order?.shopName ||
-    firstItem?.shopName ||
-    matchedFood?.shopName ||
-    'Seller'
-  ).trim();
-
-  const text = encodeURIComponent(
-    `Hello ${shopLabel}, regarding OnCampusFood Order #${shortId}.`
-  );
-
-  return waNum
-    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`
-    : `https://api.whatsapp.com/send?text=${text}`;
-}
-
-function openWhatsappForOrder(orderId) {
-  const order =
-    latestOrdersCache.find(o => String(o?._id) === String(orderId)) || { _id: orderId };
-  const url = resolveSellerWhatsappUrl(order);
-
-  const popup = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-    window.location.href = url;
-  }
 }
 
 function stopLiveCameraStream() {
@@ -883,7 +1543,7 @@ async function openLiveCameraCapture(onCapture, facingMode = 'user') {
 function captureLiveCameraFrame() {
   const videoEl = document.getElementById('live-cam-video');
   if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) {
-    return showQuotaOrAuthNotice('Camera frame not ready yet. Please allow camera permission and try again.', false);
+    return showQuotaOrAuthNotice('Camera feed is not ready yet. Allow camera access and try again.', false);
   }
   const maxDim = 360;
   let { videoWidth: width, videoHeight: height } = videoEl;
@@ -952,10 +1612,32 @@ function ensureProfileCropperModal() {
   return modal;
 }
 
+function getCropBaseScale(img, stageSize = 240) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) return 1;
+  return Math.min(stageSize / img.naturalWidth, stageSize / img.naturalHeight);
+}
+
+function getMaxCropPan(zoom = cropZoom) {
+  const stage = document.getElementById('profile-crop-stage');
+  const img = document.getElementById('profile-crop-source-img');
+  const stageSize = stage?.clientWidth || 240;
+  if (!img || !img.naturalWidth || !img.naturalHeight) return 80 * zoom;
+  const baseScale = getCropBaseScale(img, stageSize);
+  const renderedW = img.naturalWidth * baseScale * zoom;
+  const renderedH = img.naturalHeight * baseScale * zoom;
+  return Math.max(40, Math.max(renderedW, renderedH) * 0.5);
+}
+
 function updateCropTransformDom() {
   const img = document.getElementById('profile-crop-source-img');
+  const stage = document.getElementById('profile-crop-stage');
   if (!img) return;
-  img.style.transform = `translate(calc(-50% + ${cropOffsetX}px), calc(-50% + ${cropOffsetY}px)) scale(${cropZoom})`;
+  const stageSize = stage?.clientWidth || 240;
+  const baseScale = getCropBaseScale(img, stageSize);
+  const finalScale = baseScale * cropZoom;
+  img.style.width = `${img.naturalWidth || stageSize}px`;
+  img.style.height = `${img.naturalHeight || stageSize}px`;
+  img.style.transform = `translate(calc(-50% + ${cropOffsetX}px), calc(-50% + ${cropOffsetY}px)) scale(${finalScale})`;
 }
 
 function bindProfileCropInteractions() {
@@ -971,7 +1653,7 @@ function bindProfileCropInteractions() {
 
   stage.addEventListener('pointermove', (e) => {
     if (!isDraggingCrop) return;
-    const maxPan = 90 * cropZoom;
+    const maxPan = getMaxCropPan(cropZoom);
     const nextX = e.clientX - dragStartX;
     const nextY = e.clientY - dragStartY;
     cropOffsetX = Math.max(-maxPan, Math.min(maxPan, nextX));
@@ -988,7 +1670,7 @@ function bindProfileCropInteractions() {
 
 function handleCropZoomChange(val) {
   cropZoom = Math.max(1, Math.min(3, Number(val) || 1));
-  const maxPan = 90 * cropZoom;
+  const maxPan = getMaxCropPan(cropZoom);
   cropOffsetX = Math.max(-maxPan, Math.min(maxPan, cropOffsetX));
   cropOffsetY = Math.max(-maxPan, Math.min(maxPan, cropOffsetY));
   updateCropTransformDom();
@@ -1003,10 +1685,13 @@ function openProfileCropperModal(dataUrl) {
   const modal = ensureProfileCropperModal();
   const img = document.getElementById('profile-crop-source-img');
   const zoomSlider = document.getElementById('profile-crop-zoom');
-  if (img) img.src = dataUrl;
+  if (img) {
+    img.onload = () => updateCropTransformDom();
+    img.src = dataUrl;
+  }
   if (zoomSlider) zoomSlider.value = '1';
-  updateCropTransformDom();
   modal.classList.remove('hidden');
+  requestAnimationFrame(() => updateCropTransformDom());
 }
 
 function closeProfileCropperModal() {
@@ -1035,7 +1720,7 @@ function applyProfilePhotoCrop() {
   const stageSize = stage.clientWidth || 240;
   const scaleToOut = outSize / stageSize;
 
-  const baseScale = Math.max(stageSize / img.naturalWidth, stageSize / img.naturalHeight);
+  const baseScale = getCropBaseScale(img, stageSize);
   const drawW = img.naturalWidth * baseScale * cropZoom * scaleToOut;
   const drawH = img.naturalHeight * baseScale * cropZoom * scaleToOut;
   const centerX = (outSize / 2) + (cropOffsetX * scaleToOut);
@@ -1045,7 +1730,7 @@ function applyProfilePhotoCrop() {
   ctx.fillRect(0, 0, outSize, outSize);
   ctx.drawImage(img, centerX - (drawW / 2), centerY - (drawH / 2), drawW, drawH);
 
-  customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+  customerProfilePhotoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
   syncProfileModalAvatarAndRole(currentUser?.role || 'customer');
   closeProfileCropperModal();
 }
@@ -1165,6 +1850,8 @@ function handleCollegeChange(newCollege) {
 
 function openProfileModal() {
   if (!currentUser) return openAuthModal('login');
+  decorateRequiredFieldStars();
+  syncAuthFieldStarVisibility();
   const modal = document.getElementById('profile-modal');
   if (!modal) return;
 
@@ -1175,7 +1862,7 @@ function openProfileModal() {
   document.getElementById('profile-name').value = currentUser.name || '';
   document.getElementById('profile-email').value = currentUser.email || '';
   document.getElementById('profile-role').value = role.toUpperCase();
-  document.getElementById('profile-phone').value = currentUser.phone || '';
+  document.getElementById('profile-phone').value = getProfilePhoneNumber(currentUser);
   renderCollegeSelectOptions(document.getElementById('profile-college'), userCollege);
 
   document.getElementById('profile-tower').value = currentUser.hostelTower || '';
@@ -1212,33 +1899,41 @@ async function saveUserProfile(e) {
   if (!currentUser) return;
 
   const name = document.getElementById('profile-name').value.trim();
-  const phone = document.getElementById('profile-phone').value.trim();
+  const rawPhone = document.getElementById('profile-phone').value.trim();
+  const phone = normalizeIndianPhone(rawPhone);
   const college = setSelectedCollege(document.getElementById('profile-college').value);
   const hostelTower = document.getElementById('profile-tower').value.trim();
   const roomNumber = document.getElementById('profile-room').value.trim();
   const shopName = document.getElementById('profile-shop').value.trim();
 
-  if (!name) return showQuotaOrAuthNotice('Please enter your Full Name.', false);
-  if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
-    return showQuotaOrAuthNotice('Enter a valid 10-digit Indian mobile number.', false);
+  if (!name) return showQuotaOrAuthNotice('Please enter your name.', false);
+  if (rawPhone && !phone) {
+    return showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number.', false);
   }
 
   const saveBtn = document.getElementById('save-profile-btn');
   saveBtn.disabled = true;
   saveBtn.innerText = 'Saving...';
 
+  const uid = getUserId(currentUser);
+  const resolvedPhotoUrl = await uploadProfilePhotoToAppwriteBucket(
+    customerProfilePhotoDataUrl || '',
+    uid
+  );
+  customerProfilePhotoDataUrl = resolvedPhotoUrl;
+
   const updatedFields = {
     name,
     phone,
+    whatsappNumber: phone,
     college,
     hostelTower,
     roomNumber,
     shopName,
-    profilePhoto: customerProfilePhotoDataUrl || ''
+    profilePhoto: resolvedPhotoUrl
   };
 
   try {
-    const uid = getUserId(currentUser);
     if (uid) {
       const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
         method: 'PUT',
@@ -1259,18 +1954,20 @@ async function saveUserProfile(e) {
     activeCollege = college;
     syncCollegeDropdownUI();
     updateUIByRole();
+    syncDeliveryPhoneFromProfile(true);
     applyFoodFilters(true);
     closeProfileModal();
-    showQuotaOrAuthNotice('Profile updated!', false);
+    showQuotaOrAuthNotice('Profile updated!', false, true);
   } catch {
     currentUser = { ...currentUser, ...updatedFields };
     localStorage.setItem('hb_user', JSON.stringify(currentUser));
     activeCollege = college;
     syncCollegeDropdownUI();
     updateUIByRole();
+    syncDeliveryPhoneFromProfile(true);
     applyFoodFilters(true);
     closeProfileModal();
-    showQuotaOrAuthNotice('Profile saved locally.', false);
+    showQuotaOrAuthNotice('Profile saved locally.', false, true);
   } finally {
     saveBtn.disabled = false;
     saveBtn.innerText = 'Save Changes';
@@ -1359,9 +2056,7 @@ async function parseJsonSafe(res) {
       ok: res.ok,
       status: res.status,
       data: {
-        message: res.ok
-          ? 'Success'
-          : `Empty server response (HTTP ${res.status}). Make sure backend is running on http://localhost:5000.`
+        message: res.ok ? 'Success' : FRIENDLY_ERROR_MSG
       }
     };
   }
@@ -1372,9 +2067,7 @@ async function parseJsonSafe(res) {
       ok: false,
       status: res.status,
       data: {
-        message: res.status === 405
-          ? 'Method Not Allowed (HTTP 405). Open http://localhost:5000 instead of Live Server.'
-          : `Unexpected server response (HTTP ${res.status}).`
+        message: FRIENDLY_ERROR_MSG
       }
     };
   }
@@ -1509,14 +2202,8 @@ function openRoleDashboard(role) {
 async function completeOAuthLoginIfReturned() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('oauth') === 'failed') {
-    const errDetail = params.get('error') || params.get('message') || '';
     window.history.replaceState({}, '', './index.html');
-    showQuotaOrAuthNotice(
-      errDetail
-        ? `Google Sign-In failed: ${decodeURIComponent(errDetail)}`
-        : 'Google Sign-In was cancelled or failed.',
-      false
-    );
+    showQuotaOrAuthNotice('Google sign-in was cancelled or failed. Please try again.', false);
     return;
   }
 
@@ -1543,13 +2230,11 @@ async function completeOAuthLoginIfReturned() {
     window.history.replaceState({}, '', './index.html');
 
     if (!ok) {
-      showQuotaOrAuthNotice(
-        data.message || 'Google sign-in failed.',
-        isQuotaLimitResponse(status, data.message)
-      );
+      showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
       return;
     }
 
+    clearSignupDraftFields();
     sessionStorage.removeItem('ocf_stay_storefront');
     localStorage.setItem('hb_user', JSON.stringify(data.user));
     if (data.token) localStorage.setItem('hb_token', data.token);
@@ -1559,10 +2244,10 @@ async function completeOAuthLoginIfReturned() {
     }
     updateUIByRole();
     fetchFood();
-    showQuotaOrAuthNotice(`Signed in as ${data.user.name}!`, false);
+    showQuotaOrAuthNotice(`Signed in as ${data.user.name}!`, false, true);
   } catch (err) {
     window.history.replaceState({}, '', './index.html');
-    showQuotaOrAuthNotice('Google Sign-In Error: ' + (err.message || 'Could not complete login.'), false);
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   }
 }
 
@@ -1571,37 +2256,102 @@ async function handlePasswordRecoveryReturnIfAny() {
   const userId = params.get('userId');
   const secret = params.get('secret');
   const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
-  const isReset = params.get('resetPassword') === '1' || (userId && secret);
+  const isReset = params.get('resetPassword') === '1';
   if (!isReset || !userId || !secret) return;
 
-  const newPass = window.prompt('Enter your new password (minimum 6 characters):');
-  if (!newPass || newPass.trim().length < 6) {
-    window.history.replaceState({}, '', './index.html');
-    showQuotaOrAuthNotice('Password reset cancelled or password was shorter than 6 characters.', false);
-    return;
-  }
+  showNewPasswordModal(emailFromUrl);
+}
+
+async function handleEmailVerificationReturnIfAny() {
+  const initParams = new URLSearchParams(window.location.search);
+  if (initParams.get('verifyEmail') !== '1') return;
+
+  const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
 
   try {
-    const result = await completeAppwritePasswordRecovery(newPass.trim(), emailFromUrl);
-    window.history.replaceState({}, '', './index.html');
-    if (result?.recovered) {
-      showQuotaOrAuthNotice('Password updated! You can now log in with your new password.', false);
-      openAuthModal('login');
-      const loginEmailInput = document.getElementById('auth-email');
-      if (loginEmailInput && (result.email || emailFromUrl)) {
-        loginEmailInput.value = result.email || emailFromUrl;
+    let verStatus = { emailVerified: false, email: returnedEmail, uid: '' };
+
+    try {
+      const linkRes = await completeAppwriteEmailLinkFromUrl();
+      if (linkRes?.emailVerified) {
+        verStatus = {
+          emailVerified: true,
+          email: String(linkRes.email || returnedEmail || '').trim().toLowerCase(),
+          uid: linkRes.uid || ''
+        };
       }
+    } catch {
+      // Link may already be consumed; check current status below
+    }
+
+    if (!verStatus.emailVerified) {
+      const checked = await checkAppwriteEmailVerified(returnedEmail).catch(() => ({ emailVerified: false }));
+      if (checked?.emailVerified) {
+        verStatus = {
+          emailVerified: true,
+          email: String(checked.email || returnedEmail || '').trim().toLowerCase(),
+          uid: checked.uid || ''
+        };
+      }
+    }
+
+    window.history.replaceState({}, '', './index.html');
+
+    let draftEmail = returnedEmail;
+    try {
+      const rawDraft = localStorage.getItem(SIGNUP_DRAFT_KEY);
+      if (rawDraft) {
+        const parsedDraft = JSON.parse(rawDraft);
+        if (!draftEmail && parsedDraft?.email) {
+          draftEmail = String(parsedDraft.email).trim().toLowerCase();
+        }
+      }
+    } catch {}
+
+    const finalEmail = verStatus.email || draftEmail;
+
+    if (verStatus.emailVerified === true) {
+      try {
+        localStorage.setItem(
+          VERIFIED_EMAIL_BROADCAST_KEY,
+          JSON.stringify({ uid: verStatus.uid || '', email: finalEmail, at: Date.now() })
+        );
+      } catch {}
+
+      openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
+      restoreSignupDraftFields(finalEmail);
+      setSignupVerifiedConfirmed(verStatus.uid, finalEmail);
+
+      showLinkActionStatusModal({
+        title: 'Email Verified!',
+        badgeText: 'Verification Confirmed',
+        message: 'Email verified! Go back to your signup page and click on Create Account.',
+        actionLabel: 'Back to Create Account',
+        onAction: () => {
+          openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
+          restoreSignupDraftFields(finalEmail);
+          setSignupVerifiedConfirmed(verStatus.uid, finalEmail);
+        }
+      });
     } else {
-      showQuotaOrAuthNotice('Invalid or expired password reset link.', false);
+      openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
+      restoreSignupDraftFields(finalEmail);
+      resetSignupVerificationState();
+      showQuotaOrAuthNotice('Verification link is invalid or expired. Please send a new link.', false);
     }
   } catch (err) {
     window.history.replaceState({}, '', './index.html');
-    showQuotaOrAuthNotice('Password Reset Error: ' + (err.message || 'Could not reset password.'), false);
+    openAuthModal('register', { preserveDraft: true, overrideEmail: returnedEmail });
+    restoreSignupDraftFields(returnedEmail);
+    resetSignupVerificationState();
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   }
 }
 
 async function initApp() {
   if (redirectByRoleIfNeeded()) return;
+  decorateRequiredFieldStars();
+  bindSignupDraftAutoSave();
   syncCollegeDropdownUI();
   setupTouchBackExitGuard();
   syncSellerCategorySelect();
@@ -1611,28 +2361,7 @@ async function initApp() {
 
   await completeOAuthLoginIfReturned();
   await handlePasswordRecoveryReturnIfAny();
-
-  const initParams = new URLSearchParams(window.location.search);
-  if (initParams.get('verifyEmail') === '1') {
-    const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
-    openAuthModal('register');
-    const emailInput = document.getElementById('auth-email');
-    if (emailInput && returnedEmail) {
-      emailInput.value = returnedEmail;
-    }
-
-    const linkRes = await completeAppwriteEmailLinkFromUrl().catch(() => ({ completed: false, emailVerified: false }));
-    const verStatus = linkRes?.emailVerified
-      ? linkRes
-      : await checkAppwriteEmailVerified(returnedEmail).catch(() => ({ emailVerified: false }));
-
-    if (verStatus?.emailVerified === true) {
-      setSignupVerifiedConfirmed(verStatus.uid, verStatus.email || returnedEmail);
-      window.history.replaceState({}, '', './index.html');
-    } else {
-      resetSignupVerificationState();
-    }
-  }
+  await handleEmailVerificationReturnIfAny();
 
   const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
   if (categorySelect) {
@@ -1655,6 +2384,20 @@ async function initApp() {
       }
     });
   }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === VERIFIED_EMAIL_BROADCAST_KEY && e.newValue && authMode === 'register') {
+      try {
+        const parsed = JSON.parse(e.newValue);
+        const typedEmail = (document.getElementById('auth-email')?.value || '').trim().toLowerCase();
+        if (parsed?.email && (!typedEmail || typedEmail === parsed.email)) {
+          const emailInput = document.getElementById('auth-email');
+          if (emailInput && !typedEmail) emailInput.value = parsed.email;
+          setSignupVerifiedConfirmed(parsed.uid || '', parsed.email);
+        }
+      } catch {}
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && authMode === 'register' && !isSignupEmailVerified) {
@@ -1797,6 +2540,7 @@ function updateUIByRole() {
 
   custView.classList.remove('hidden');
   document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
+  syncDeliveryPhoneFromProfile(false);
   if (currentUser.role === 'customer' || currentUser.role === 'seller') {
     document.getElementById('customer-orders-section').classList.remove('hidden');
     loadOrders();
@@ -1808,9 +2552,18 @@ function updateUIByRole() {
 
 function openSellerRequestModal() {
   if (!currentUser) return openAuthModal('login');
+  if (isSellerRequestPendingForUser(currentUser)) {
+    return showQuotaOrAuthNotice(
+      'Seller approval pending: Admin has not accepted your request yet. You can continue using OnCampusFood as a customer.',
+      false,
+      true
+    );
+  }
+  decorateRequiredFieldStars();
+  syncAuthFieldStarVisibility();
   clearSellerApplyPhoto();
   document.getElementById('req-shop-name').value = currentUser.shopName || '';
-  document.getElementById('req-seller-phone').value = currentUser.phone || '';
+  document.getElementById('req-seller-phone').value = getProfilePhoneNumber(currentUser);
   document.getElementById('seller-request-modal').classList.remove('hidden');
 }
 
@@ -1819,13 +2572,13 @@ async function submitBecomeSeller(e) {
   if (!currentUser) return;
 
   const shopName = document.getElementById('req-shop-name').value.trim();
-  const phone = document.getElementById('req-seller-phone').value.trim();
-  if (!shopName) return showQuotaOrAuthNotice('Please enter your Canteen / Shop Name!', false);
-  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
-    return showQuotaOrAuthNotice('Enter a valid 10-digit Indian mobile number!', false);
+  const phone = normalizeIndianPhone(document.getElementById('req-seller-phone').value.trim());
+  if (!shopName) return showQuotaOrAuthNotice('Please enter your shop or kitchen name.', false);
+  if (!phone) {
+    return showQuotaOrAuthNotice('Please enter a valid 10-digit mobile number.', false);
   }
   if (!sellerApplyPhotoDataUrl) {
-    return showQuotaOrAuthNotice('Please capture a live photo from your camera for seller verification.', false);
+    return showQuotaOrAuthNotice('Please capture a live camera verification photo.', false);
   }
 
   const btn = document.getElementById('req-seller-submit');
@@ -1847,19 +2600,19 @@ async function submitBecomeSeller(e) {
     });
     const { ok, status, data } = await parseJsonSafe(res);
     if (!ok) {
-      return showQuotaOrAuthNotice(data.message || 'Could not submit request.', isQuotaLimitResponse(status, data.message));
+      return showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
     }
 
-    showQuotaOrAuthNotice(data.message || 'Seller request submitted!', false);
+    markSellerRequestPendingForUser(currentUser, shopName, phone);
     closeModals();
-    sessionStorage.removeItem('ocf_stay_storefront');
-    localStorage.removeItem('hb_user');
-    localStorage.removeItem('hb_token');
-    currentUser = null;
-    cart = [];
-    window.location.replace('./index.html');
+    updateUIByRole();
+    showQuotaOrAuthNotice(
+      'Seller request submitted! Approval pending—you can continue as a customer until admin accepts.',
+      false,
+      true
+    );
   } catch (err) {
-    showQuotaOrAuthNotice('Request Error: ' + err.message, false);
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   } finally {
     btn.disabled = false;
     btn.innerText = 'Submit Seller Request';
@@ -1901,7 +2654,7 @@ function startVerifyPolling() {
       return;
     }
     verifyEmailClickStatus(true);
-  }, 5000);
+  }, 4000);
 }
 
 function resetSignupVerificationState() {
@@ -1933,10 +2686,10 @@ function setSignupVerifiedConfirmed(uid, email) {
 
   if (badge) {
     badge.className = 'verify-badge verified';
-    badge.innerText = `✓ Verified (${verifiedSignupEmail}) — You can now click Create Account.`;
+    badge.innerText = `✓ Verified (${verifiedSignupEmail}) — Click Create Account below.`;
   }
   if (hint) {
-    hint.innerText = 'Email verification confirmed!';
+    hint.innerText = 'Email verified! Go ahead and click Create Account.';
     hint.style.color = 'var(--forest)';
   }
   if (authMode === 'register' && submitBtn) {
@@ -1945,9 +2698,16 @@ function setSignupVerifiedConfirmed(uid, email) {
   }
 }
 
-function openAuthModal(mode) {
+function openAuthModal(mode, opts = {}) {
+  const prevMode = authMode;
+  if (prevMode === 'register' && mode !== 'register') {
+    saveSignupDraftFields();
+  }
+
   authMode = mode;
   stopVerifyPolling();
+  decorateRequiredFieldStars();
+  bindSignupDraftAutoSave();
   document.getElementById('auth-modal').classList.remove('hidden');
 
   const inlineNotice = document.getElementById('auth-inline-notice');
@@ -1958,8 +2718,11 @@ function openAuthModal(mode) {
   const isForgot = mode === 'forgot';
 
   const passInput = document.getElementById('auth-password');
+  const passWrap = passInput?.parentNode?.classList?.contains('auth-req-input-wrap') ? passInput.parentNode : passInput;
   const submitBtn = document.getElementById('auth-submit-btn');
   const googleWrap = document.getElementById('google-auth-wrap');
+  const termsWrap = document.getElementById('terms-agree-wrap');
+  const policyNote = document.getElementById('auth-footer-policy-note');
 
   document.getElementById('auth-title').innerText = isLogin
     ? 'Welcome back'
@@ -1970,14 +2733,17 @@ function openAuthModal(mode) {
   document.getElementById('auth-subtitle').innerText = isLogin
     ? 'Sign in with your email and password or Google.'
     : isRegister
-      ? 'First verify your email via link, then Create Account will unlock (or use Google).'
+      ? 'Verify your email via link, agree to Terms, and click Create Account.'
       : 'Enter your registered email to receive a password reset link.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
   document.getElementById('otp-section').classList.toggle('hidden', !isRegister);
+  if (termsWrap) termsWrap.classList.toggle('hidden', !isRegister);
+  if (policyNote) policyNote.classList.toggle('hidden', isRegister);
   if (googleWrap) googleWrap.classList.toggle('hidden', isForgot);
 
-  passInput.classList.toggle('hidden', isForgot);
+  if (passWrap) passWrap.classList.toggle('hidden', isForgot);
+  passInput.type = 'password';
   passInput.required = !isForgot;
   if (isForgot) passInput.value = '';
 
@@ -1986,20 +2752,35 @@ function openAuthModal(mode) {
   document.getElementById('otp-hint').innerText = '';
 
   if (isRegister) {
+    restoreSignupDraftFields(opts.overrideEmail || '');
     resetSignupVerificationState();
+    const currentTypedEmail = (document.getElementById('auth-email')?.value || '').trim().toLowerCase();
+    if (currentTypedEmail) {
+      verifyEmailClickStatus(true);
+    }
   } else {
+    if (!opts.preserveEmail) {
+      const emailEl = document.getElementById('auth-email');
+      if (emailEl && prevMode === 'register') emailEl.value = '';
+    }
     submitBtn.disabled = false;
     submitBtn.innerText = isLogin ? 'Continue' : 'Send Password Reset Link';
   }
+
+  syncAuthFieldStarVisibility();
 }
 
 function toggleRoleFields() {
   const role = document.getElementById('auth-role').value;
   document.getElementById('student-fields').classList.toggle('hidden', role !== 'customer');
   document.getElementById('seller-fields').classList.toggle('hidden', role !== 'seller');
+  syncAuthFieldStarVisibility();
 }
 
 function closeModals() {
+  if (authMode === 'register') {
+    saveSignupDraftFields();
+  }
   stopVerifyPolling();
   closeLiveCameraModal();
   closeProfileCropperModal();
@@ -2049,12 +2830,10 @@ async function handleGoogleSignIn() {
     });
     const { ok, status, data } = await parseJsonSafe(res);
     if (!ok) {
-      return showQuotaOrAuthNotice(
-        data.message || 'Google sign-in failed.',
-        isQuotaLimitResponse(status, data.message)
-      );
+      return showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
     }
 
+    clearSignupDraftFields();
     sessionStorage.removeItem('ocf_stay_storefront');
     localStorage.setItem('hb_user', JSON.stringify(data.user));
     if (data.token) localStorage.setItem('hb_token', data.token);
@@ -2064,10 +2843,7 @@ async function handleGoogleSignIn() {
     fetchFood();
   } catch (err) {
     if (err?.code === 'auth/popup-closed-by-user') return;
-    showQuotaOrAuthNotice(
-      'Google Sign-In Error: ' + (err.message || 'Could not sign in with Google.'),
-      isQuotaLimitResponse(0, err?.message || '')
-    );
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(0, err?.message || ''));
   } finally {
     if (gBtn) {
       gBtn.disabled = false;
@@ -2077,14 +2853,11 @@ async function handleGoogleSignIn() {
 }
 
 async function sendEmailVerificationLink() {
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
+  saveSignupDraftFields();
+  const email = document.getElementById('auth-email').value.trim().toLowerCase();
 
   if (!email.includes('@')) {
-    return showQuotaOrAuthNotice('Please enter a valid Email address first!', false);
-  }
-  if (password.length < 6) {
-    return showQuotaOrAuthNotice('Please enter a Password (min 6 characters) first!', false);
+    return showQuotaOrAuthNotice('Please enter a valid email address.', false);
   }
 
   const btn = document.getElementById('send-otp-btn');
@@ -2093,35 +2866,60 @@ async function sendEmailVerificationLink() {
   btn.innerText = 'Sending...';
 
   try {
-    const res = await sendAppwriteEmailLink(email, password);
+    const alreadyExists = await isEmailAlreadyRegisteredOnBackend(email);
+    if (alreadyExists) {
+      redirectToLoginForExistingEmail(email, 'This email is already registered. Please log in.');
+      return;
+    }
+
+    const res = await sendAppwriteEmailLink(email);
     if (res?.emailVerified === true) {
       setSignupVerifiedConfirmed(res.uid, email);
       btn.innerText = 'Verified ✓';
     } else {
       resetSignupVerificationState();
-      hint.innerText = `Verification link sent to ${email}. Open your email (inbox/spam) and click the link.`;
+      hint.innerText = `Verification link sent to ${email}. Open your email inbox (and Spam folder) and click the link.`;
       hint.style.color = 'var(--forest)';
       btn.innerText = 'Resend Link';
       startVerifyPolling();
     }
   } catch (err) {
-    hint.innerText = err.message || 'Could not send verification link.';
+    const errText = String(err?.message || '');
+    if (errText.toLowerCase().includes('already') && (errText.toLowerCase().includes('exist') || errText.toLowerCase().includes('register'))) {
+      redirectToLoginForExistingEmail(email, 'This email is already registered. Please log in.');
+      return;
+    }
+    const readable = formatSpecificAuthOrAppError(
+      errText,
+      'Could not send verification link. Please check your email and try again.'
+    );
+    hint.innerText = readable;
     hint.style.color = 'var(--crimson)';
     btn.innerText = 'Send Verification Link';
-    showQuotaOrAuthNotice('Email Link Error: ' + (err.message || 'Could not send link.'), false);
+    showQuotaOrAuthNotice(readable, false);
   } finally {
     btn.disabled = false;
   }
 }
 
 async function verifyEmailClickStatus(silent = false) {
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
+  const email = document.getElementById('auth-email').value.trim().toLowerCase();
 
   if (!email.includes('@')) {
-    if (!silent) showQuotaOrAuthNotice('Please enter your Email address first!', false);
+    if (!silent) showQuotaOrAuthNotice('Please enter a valid email address first.', false);
     return false;
   }
+
+  try {
+    const rawBroadcast = localStorage.getItem(VERIFIED_EMAIL_BROADCAST_KEY);
+    if (rawBroadcast) {
+      const parsed = JSON.parse(rawBroadcast);
+      if (parsed?.email === email && (Date.now() - Number(parsed.at || 0)) < 15 * 60 * 1000) {
+        setSignupVerifiedConfirmed(parsed.uid || '', email);
+        return true;
+      }
+    }
+  } catch {}
 
   const checkBtn = document.getElementById('check-verify-btn');
   if (checkBtn && !silent) {
@@ -2130,13 +2928,13 @@ async function verifyEmailClickStatus(silent = false) {
   }
 
   try {
-    const status = await checkAppwriteEmailVerified(email, password);
+    const status = await checkAppwriteEmailVerified(email);
     if (status?.emailVerified === true) {
       setSignupVerifiedConfirmed(status.uid, email);
       return true;
     }
     if (!silent) {
-      showQuotaOrAuthNotice('Not verified yet! Click the verification link in your email first, then tap Check Status.', false);
+      showQuotaOrAuthNotice('Email is not verified yet. Please click the link in your email inbox.', false);
     }
     return false;
   } catch {
@@ -2156,7 +2954,7 @@ async function handleAuth(e) {
 
   if (authMode === 'forgot') {
     if (!email.includes('@')) {
-      return showQuotaOrAuthNotice('Please enter your registered Email Address!', false);
+      return showQuotaOrAuthNotice('Please enter a valid email address.', false);
     }
     const submitBtn = document.getElementById('auth-submit-btn');
     submitBtn.disabled = true;
@@ -2164,11 +2962,11 @@ async function handleAuth(e) {
 
     try {
       await sendAppwritePasswordResetLink(email);
-      showQuotaOrAuthNotice(`Password reset link sent to ${email}! Check your inbox/spam.`, false);
+      showQuotaOrAuthNotice(`Password reset link sent to ${email}! Open your email and click the link to set a new password.`, false, true);
       openAuthModal('login');
       return;
     } catch (err) {
-      return showQuotaOrAuthNotice('Password Reset Error: ' + (err.message || 'Could not send reset link.'), false);
+      return showQuotaOrAuthNotice(err?.message || 'Could not send password reset link.', false);
     } finally {
       submitBtn.disabled = false;
       submitBtn.innerText = 'Send Password Reset Link';
@@ -2186,14 +2984,7 @@ async function handleAuth(e) {
       let awLoginCheck = { verified: false, emailVerified: false };
       try {
         awLoginCheck = await verifyAppwritePasswordLogin(email, password);
-      } catch (awErr) {
-        if (isQuotaLimitResponse(0, awErr?.message || '')) {
-          return showQuotaOrAuthNotice(
-            'Appwrite rate limit reached. Please wait a bit and try again.',
-            true
-          );
-        }
-      }
+      } catch {}
 
       const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
@@ -2201,18 +2992,20 @@ async function handleAuth(e) {
         body: JSON.stringify({
           email,
           password,
-          appwritePasswordVerified: Boolean(awLoginCheck.verified)
+          appwritePasswordVerified: Boolean(awLoginCheck?.verified)
         })
       });
       const { ok, status, data } = await parseJsonSafe(res);
       if (!ok) {
-        const msg = data.message || 'Login failed.';
-        return showQuotaOrAuthNotice(msg, isQuotaLimitResponse(status, msg));
+        return showQuotaOrAuthNotice(
+          data?.message || 'Incorrect email or password. Please try again.',
+          isQuotaLimitResponse(status, data?.message)
+        );
       }
 
-      const statusCheck = awLoginCheck.verified
+      const statusCheck = awLoginCheck?.verified
         ? awLoginCheck
-        : await checkAppwriteEmailVerified(email, password).catch(() => ({ emailVerified: false }));
+        : await checkAppwriteEmailVerified(email).catch(() => ({ emailVerified: false }));
 
       if (statusCheck.emailVerified && !data.user.isEmailVerified) {
         data.user.isEmailVerified = true;
@@ -2236,7 +3029,7 @@ async function handleAuth(e) {
       return;
     } catch (err) {
       return showQuotaOrAuthNotice(
-        'Login error: ' + err.message,
+        err?.message || FRIENDLY_ERROR_MSG,
         isQuotaLimitResponse(0, err?.message || '')
       );
     } finally {
@@ -2247,25 +3040,31 @@ async function handleAuth(e) {
     }
   }
 
+  saveSignupDraftFields();
   const name = document.getElementById('auth-name').value.trim();
-  const phone = document.getElementById('auth-phone').value.trim();
+  const phone = normalizeIndianPhone(document.getElementById('auth-phone').value.trim());
   const role = document.getElementById('auth-role').value === 'seller' ? 'seller' : 'customer';
   const hostelTower = document.getElementById('auth-tower').value.trim();
   const roomNumber = document.getElementById('auth-room').value.trim();
   const shopName = document.getElementById('auth-shop').value.trim();
+  const termsCheckbox = document.getElementById('auth-terms-agree');
 
-  if (!name) return showQuotaOrAuthNotice('Please enter your Full Name!', false);
-  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
-    return showQuotaOrAuthNotice('Enter a valid 10-digit Indian mobile number!', false);
+  if (!name) return showQuotaOrAuthNotice('Please enter your full name.', false);
+  if (!phone) {
+    return showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number.', false);
   }
   if (password.length < 6) {
-    return showQuotaOrAuthNotice('Password must be at least 6 characters!', false);
+    return showQuotaOrAuthNotice('Password must be at least 6 characters long.', false);
+  }
+  if (termsCheckbox && !termsCheckbox.checked) {
+    termsCheckbox.focus();
+    return showQuotaOrAuthNotice('Please agree to the Terms & Privacy Policy before creating your account.', false);
   }
 
   const verifiedNow = isSignupEmailVerified || await verifyEmailClickStatus(true);
   if (!verifiedNow) {
     resetSignupVerificationState();
-    return showQuotaOrAuthNotice('Please verify your email via the verification link first before creating your account!', false);
+    return showQuotaOrAuthNotice('Please click the verification link sent to your email first.', false);
   }
 
   const submitBtn = document.getElementById('auth-submit-btn');
@@ -2281,6 +3080,7 @@ async function handleAuth(e) {
       appwriteUserId: verifiedSignupUid || '',
       firebaseUid: verifiedSignupUid || '',
       isEmailVerified: true,
+      agreedToTerms: true,
       role,
       college: activeCollege,
       hostelTower,
@@ -2296,17 +3096,24 @@ async function handleAuth(e) {
     const { ok, status, data } = await parseJsonSafe(res);
 
     if (!ok) {
+      const msgLower = String(data?.message || '').toLowerCase();
+      if (status === 409 || (msgLower.includes('already') && (msgLower.includes('exist') || msgLower.includes('register')))) {
+        redirectToLoginForExistingEmail(email, 'This email is already registered. Please log in.');
+        return;
+      }
       return showQuotaOrAuthNotice(
-        data.message || 'Registration failed.',
-        isQuotaLimitResponse(status, data.message)
+        data?.message || FRIENDLY_ERROR_MSG,
+        isQuotaLimitResponse(status, data?.message)
       );
     }
 
-    showQuotaOrAuthNotice(data.message || 'Registration successful!', false);
-    openAuthModal('login');
+    clearSignupDraftFields();
+    try { localStorage.removeItem(VERIFIED_EMAIL_BROADCAST_KEY); } catch {}
+    showQuotaOrAuthNotice(data.message || 'Account created! Log in and enjoy your cravings.', false, true);
+    openAuthModal('login', { preserveEmail: true });
   } catch (err) {
     showQuotaOrAuthNotice(
-      'Registration Error: ' + (err.message || 'Could not complete registration.'),
+      err?.message || FRIENDLY_ERROR_MSG,
       isQuotaLimitResponse(0, err?.message || '')
     );
   } finally {
@@ -2369,6 +3176,7 @@ async function fetchFood() {
   const baseCatalog = buildFullCampusCatalog();
   let sellerItems = [];
   let quotaHit = false;
+  let fetchFailed = false;
 
   try {
     const res = await fetch(`${API_URL}/food`);
@@ -2377,17 +3185,22 @@ async function fetchFood() {
       sellerItems = data;
     } else if (isQuotaLimitResponse(status, data?.message)) {
       quotaHit = true;
-      showQuotaOrAuthNotice(
-        'Database rate limit exceeded. Showing available catalog.',
-        true
-      );
+      showQuotaOrAuthNotice(FRIENDLY_ERROR_MSG, true);
+    } else if (!ok) {
+      fetchFailed = true;
     }
   } catch (err) {
     console.error('Backend food fetch:', err);
+    fetchFailed = true;
   }
 
   if (quotaHit && allFood.length > 0 && sellerItems.length === 0) {
     sellerItems = allFood.filter(item => item.isSellerAdded);
+  }
+
+  if (fetchFailed && allFood.length === 0 && sellerItems.length === 0) {
+    renderFriendlyErrorUI('food-grid', () => fetchFood());
+    return;
   }
 
   const activeSellerNames = new Set(
@@ -2556,15 +3369,15 @@ function renderFoodGrid(items) {
 function addToCart(id) {
   const item = allFood.find(f => f._id === id);
   if (!item || !item.canOrder) {
-    return showQuotaOrAuthNotice('This product is currently unavailable and cannot be ordered.', false);
+    return showQuotaOrAuthNotice('This item is currently unavailable.', false);
   }
   if (isOwnShopItem(item)) {
-    return showQuotaOrAuthNotice('You cannot buy products from your own shop as a customer.', false);
+    return showQuotaOrAuthNotice('You cannot order items from your own shop.', false);
   }
   const cleanSellerId = item.sellerId || item.shopName || 'campus_store';
   const existingSellers = new Set(cart.map(c => c.sellerId).filter(Boolean));
   if (existingSellers.size > 0 && !existingSellers.has(cleanSellerId)) {
-    return showQuotaOrAuthNotice('You can order from one shop at a time. Clear or checkout your current tray first.', false);
+    return showQuotaOrAuthNotice('Please order items from one shop at a time.', false);
   }
 
   const existing = cart.find(c => c.foodId === id);
@@ -2627,32 +3440,36 @@ function renderCart() {
   }).join('');
   pendingTotal = total;
   document.getElementById('cart-total').innerText = `₹${total}`;
+  syncDeliveryPhoneFromProfile(false);
   updateMobileBar();
 }
 
 async function initiateCheckout() {
   if (!currentUser) return openAuthModal('login');
-  if (!cart.length) return showQuotaOrAuthNotice('Please add available items first!', false);
+  if (!cart.length) return showQuotaOrAuthNotice('Your order tray is empty. Add an item first.', false);
   const hasOwnShopItems = cart.some(c => {
     const matched = allFood.find(f => f._id === c.foodId);
     return isOwnShopItem(matched || c);
   });
   if (hasOwnShopItems) {
-    return showQuotaOrAuthNotice('Please remove items from your own shop before placing a customer order.', false);
+    return showQuotaOrAuthNotice('You cannot order items from your own shop.', false);
   }
   const uniqueSellers = new Set(cart.map(c => c.sellerId).filter(Boolean));
   if (uniqueSellers.size > 1) {
-    return showQuotaOrAuthNotice('Please keep items from a single shop per order.', false);
+    return showQuotaOrAuthNotice('Please order items from one shop at a time.', false);
   }
   const currentCol = getSelectedCollege(activeCollege);
-  if (!currentCol) return showQuotaOrAuthNotice('Please select your college from the top bar first!', false);
+  if (!currentCol) return showQuotaOrAuthNotice('Please select your college from the top dropdown.', false);
   const address = document.getElementById('delivery-address').value.trim();
-  if (!address) return showQuotaOrAuthNotice('Please enter your Hostel Block & Room Number!', false);
+  if (!address) return showQuotaOrAuthNotice('Please enter your hostel tower and room number.', false);
+
+  const customerPhone = getValidatedOrderPhone();
+  if (!customerPhone) return;
 
   const selectedPayMode = document.querySelector('input[name="payMode"]:checked').value;
 
   if (selectedPayMode === 'COD') {
-    await submitOrderToBackend('COD', null);
+    await submitOrderToBackend('COD', null, customerPhone);
     return;
   }
 
@@ -2664,10 +3481,7 @@ async function initiateCheckout() {
     });
     const { ok, status, data } = await parseJsonSafe(res);
     if (!ok) {
-      return showQuotaOrAuthNotice(
-        data.message || 'Could not generate UPI QR.',
-        isQuotaLimitResponse(status, data.message)
-      );
+      return showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
     }
 
     const qrApi = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(data.upiLink)}`;
@@ -2678,20 +3492,26 @@ async function initiateCheckout() {
     document.getElementById('upi-utr-input').value = '';
     document.getElementById('upi-modal').classList.remove('hidden');
   } catch (err) {
-    showQuotaOrAuthNotice('Error generating UPI QR: ' + err.message, false);
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   }
 }
 
 async function confirmUtrOrder() {
+  const customerPhone = getValidatedOrderPhone();
+  if (!customerPhone) return;
+
   const utr = document.getElementById('upi-utr-input').value.trim();
   if (!/^\d{12}$/.test(utr)) {
-    return showQuotaOrAuthNotice('Please enter exact 12-digit numeric UPI Transaction / UTR ID!', false);
+    return showQuotaOrAuthNotice('Please enter a valid 12-digit UPI UTR / Reference number.', false);
   }
-  await submitOrderToBackend('UPI_QR', utr);
+  await submitOrderToBackend('UPI_QR', utr, customerPhone);
 }
 
-async function submitOrderToBackend(paymentMethod, utrNumber) {
+async function submitOrderToBackend(paymentMethod, utrNumber, validatedPhone = '') {
   const address = document.getElementById('delivery-address').value.trim();
+  const customerPhone = validatedPhone || getValidatedOrderPhone();
+  if (!customerPhone) return;
+
   const nowMs = Date.now();
   const cleanItems = cart.map(c => ({
     foodId: String(c.foodId || ''),
@@ -2710,7 +3530,9 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
       body: JSON.stringify({
         customerId: getUserId(currentUser) || 'guest_customer',
         customerName: currentUser.name || 'Student',
-        customerPhone: currentUser.phone || '',
+        customerPhone,
+        phone: customerPhone,
+        whatsappNumber: customerPhone,
         college: getSelectedCollege(activeCollege),
         deliveryAddress: address,
         items: cleanItems,
@@ -2729,19 +3551,16 @@ async function submitOrderToBackend(paymentMethod, utrNumber) {
         orderStartTimes[createdId] = nowMs;
         saveLocalState();
       }
-      showQuotaOrAuthNotice('Order placed! 2-minute cancel timer started.', false);
+      showQuotaOrAuthNotice('Order placed! 2-minute cancel timer started.', false, true);
       cart = [];
       renderCart();
       closeModals();
       await loadOrders();
     } else {
-      showQuotaOrAuthNotice(
-        data.message || 'Could not place order.',
-        isQuotaLimitResponse(status, data.message)
-      );
+      showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
     }
   } catch (err) {
-    showQuotaOrAuthNotice('Order error: ' + err.message, false);
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   }
 }
 
@@ -2988,7 +3807,7 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
       <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId, viewerRole)}</div>
       ${canSend ? `
         <div class="chat-input-row">
-          <input type="text" id="chat-input-${orderId}" placeholder="Message seller about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}','${viewerRole}');}" />
+          <input type="text" id="chat-input-${orderId}" placeholder="Message about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}','${viewerRole}');}" />
           <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}','${viewerRole}')">Send</button>
         </div>
       ` : ''}
@@ -3162,13 +3981,21 @@ async function loadOrders() {
       headers: getAuthHeaders(false)
     });
     const { ok, data: orders } = await parseJsonSafe(res);
-    if (!ok || !Array.isArray(orders)) return;
+    if (!ok || !Array.isArray(orders)) {
+      if (!latestOrdersCache.length) {
+        renderFriendlyErrorUI('customer-orders-list', () => loadOrders());
+      }
+      return;
+    }
 
     const trimmedOrders = pruneOldestOrdersBeyondLimit(orders);
     latestOrdersCache = trimmedOrders;
     renderCustomerOrders(trimmedOrders);
   } catch (err) {
     console.error('Load orders error:', err);
+    if (!latestOrdersCache.length) {
+      renderFriendlyErrorUI('customer-orders-list', () => loadOrders());
+    }
   }
 }
 
@@ -3179,6 +4006,8 @@ Object.assign(window, {
   openRoleDashboard,
   openSellerRequestModal,
   submitBecomeSeller,
+  applyUserRoleUpdate,
+  demoteSellerToCustomer,
   handleGoogleSignIn,
   sendEmailVerificationLink,
   verifyEmailClickStatus,

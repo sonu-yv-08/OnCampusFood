@@ -1,27 +1,24 @@
+# Dependencies
 node_modules/
-.env
-.env.*
-!.env.example
+**/node_modules/
+
+# Build / temporary / backup files
 dist/
 build/
-*.pem
-*.key
-credentials.json
+*.bak
+*.log
 
 # Environment secrets
+.env
+.env.*
 **/.env
 **/.env.*
 !.env.example
 
-# Firebase private credentials
+# Private keys & service credentials
+*.pem
+*.key
+credentials.json
 **/serviceAccountKey.json
 **/*serviceAccount*
 **/firebase-adminsdk*.json
-
-# Dependencies
-**/node_modules/
-
-# Private keys
-*.pem
-*.key
-.env

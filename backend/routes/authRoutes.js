@@ -42,11 +42,25 @@ function isDesignatedAdmin(email) {
   return Boolean(clean && ADMIN_EMAIL_SET.has(clean));
 }
 
-function resolveRoleForUser(email, existingDbRole = 'customer', allowSeller = true) {
+function resolveRoleForUser(userOrEmail, existingDbRole = 'customer', allowSeller = true) {
+  const email = typeof userOrEmail === 'string' ? userOrEmail : userOrEmail?.email;
+  const userObj = typeof userOrEmail === 'object' && userOrEmail !== null ? userOrEmail : null;
+
   if (isDesignatedAdmin(email)) {
     return 'admin';
   }
-  const cleanDbRole = String(existingDbRole || '').trim().toLowerCase();
+
+  const cleanDbRole = String(existingDbRole || userObj?.role || '').trim().toLowerCase();
+  const isPendingSeller = Boolean(
+    userObj?.sellerRequestPending === true ||
+    String(userObj?.sellerRequestStatus || '').toLowerCase() === 'pending' ||
+    (cleanDbRole === 'seller' && userObj?.isApproved === false)
+  );
+
+  if (isPendingSeller) {
+    return 'customer';
+  }
+
   if (allowSeller && cleanDbRole === 'seller') {
     return 'seller';
   }
@@ -54,9 +68,15 @@ function resolveRoleForUser(email, existingDbRole = 'customer', allowSeller = tr
 }
 
 function serializeUser(user, resolvedRole) {
-  const role = resolvedRole || resolveRoleForUser(user.email, user.role, true);
+  const role = resolvedRole || resolveRoleForUser(user, user.role, true);
+  const isPendingSeller = Boolean(
+    user.sellerRequestPending === true ||
+    String(user.sellerRequestStatus || '').toLowerCase() === 'pending' ||
+    (String(user.role || '').trim().toLowerCase() === 'seller' && user.isApproved === false)
+  );
+
   return {
-    id: user._id,
+    id: user._id || user.$id,
     name: user.name,
     email: user.email,
     phone: user.phone || '',
@@ -64,12 +84,36 @@ function serializeUser(user, resolvedRole) {
     isEmailVerified: Boolean(user.isEmailVerified),
     role,
     isApproved: role === 'seller' ? Boolean(user.isApproved) : true,
+    sellerRequestPending: role === 'customer' ? isPendingSeller : false,
+    sellerRequestStatus: role === 'seller' ? 'approved' : (isPendingSeller ? 'pending' : 'none'),
     college: user.college || '',
     hostelTower: user.hostelTower || '',
     roomNumber: user.roomNumber || '',
     shopName: user.shopName || '',
     profilePhoto: user.profilePhoto || ''
   };
+}
+
+async function safeUpdateUserRow(userId, updates) {
+  const payload = { ...updates };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return await updateRow(TABLES.users, userId, payload);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const unknownAttrMatch = msg.match(/Unknown attribute:\s*"([^"]+)"/i);
+      if (unknownAttrMatch && unknownAttrMatch[1] && Object.prototype.hasOwnProperty.call(payload, unknownAttrMatch[1])) {
+        delete payload[unknownAttrMatch[1]];
+        continue;
+      }
+      if (payload.profilePhoto && payload.profilePhoto.length > 500) {
+        delete payload.profilePhoto;
+        continue;
+      }
+      throw err;
+    }
+  }
+  return updateRow(TABLES.users, userId, payload);
 }
 
 async function findUserByEmail(email) {
@@ -99,6 +143,24 @@ router.get('/appwrite-config', (req, res) => {
   });
 });
 
+router.post('/check-email', async (req, res) => {
+  try {
+    const cleanEmail = validateEmail(req.body.email);
+    if (!cleanEmail) {
+      return res.json({ exists: false, registered: false });
+    }
+    const existing = await findUserByEmail(cleanEmail);
+    const exists = Boolean(existing);
+    return res.json({
+      exists,
+      registered: exists,
+      alreadyRegistered: exists
+    });
+  } catch {
+    return res.json({ exists: false, registered: false });
+  }
+});
+
 router.post('/send-verification', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
@@ -107,9 +169,8 @@ router.post('/send-verification', async (req, res) => {
     }
 
     const existing = await findUserByEmail(cleanEmail);
-    if (existing && existing.isEmailVerified) {
-      verifiedEmailsSet.add(cleanEmail);
-      return res.json({ message: 'Email already verified!', emailVerified: true });
+    if (existing) {
+      return res.status(409).json({ message: 'Yeh Email pehle se registered hai! Kripya login karein.' });
     }
 
     const token = crypto.randomBytes(24).toString('hex');
@@ -164,7 +225,7 @@ router.get('/verify-email-link', async (req, res) => {
 
     const existing = await findUserByEmail(targetEmail);
     if (existing) {
-      await updateRow(TABLES.users, existing._id, { isEmailVerified: true });
+      await safeUpdateUserRow(existing._id || existing.$id, { isEmailVerified: true });
     }
 
     return res.redirect(`/index.html?verifyEmail=1&email=${encodeURIComponent(targetEmail)}&verified=true`);
@@ -212,7 +273,7 @@ router.post('/register', async (req, res) => {
 
     const existingUser = await findUserByEmail(cleanEmail);
     if (existingUser) {
-      return res.status(400).json({ message: 'Yeh Email pehle se registered hai!' });
+      return res.status(409).json({ message: 'Yeh Email pehle se registered hai!' });
     }
 
     const requestedRole = String(role || 'customer').trim().toLowerCase();
@@ -268,7 +329,7 @@ router.post('/forgot-password', async (req, res) => {
     }
 
     const resetToken = jwt.sign(
-      { id: user._id, email: cleanEmail, purpose: 'password_reset' },
+      { id: user._id || user.$id, email: cleanEmail, purpose: 'password_reset' },
       JWT_SECRET,
       { expiresIn: '20m' }
     );
@@ -324,7 +385,7 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(String(newPassword), 10);
-    await updateRow(TABLES.users, user._id, {
+    await safeUpdateUserRow(user._id || user.$id, {
       password: hashedPassword,
       isEmailVerified: true
     });
@@ -336,26 +397,65 @@ router.post('/reset-password', async (req, res) => {
   }
 });
 
-router.post('/sync-email-verified', async (req, res) => {
-  const cleanEmail = validateEmail(req.body.email);
-  if (!cleanEmail) return res.status(400).json({ message: 'Valid email required' });
-  verifiedEmailsSet.add(cleanEmail);
-  const user = await findUserByEmail(cleanEmail);
-  if (user) await updateRow(TABLES.users, user._id, { isEmailVerified: true });
-  res.json({ message: 'Email verified!', isEmailVerified: true });
+router.post('/sync-email-verified', authenticate, async (req, res) => {
+  try {
+    const caller = await getRow(TABLES.users, req.auth.id);
+    if (!caller) return res.status(401).json({ message: 'User not found.' });
+
+    const requestedEmail = validateEmail(req.body.email) || String(caller.email || '').trim().toLowerCase();
+    const callerRole = resolveRoleForUser(caller, caller.role, true);
+    if (requestedEmail !== String(caller.email || '').trim().toLowerCase() && callerRole !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden: cannot verify another user email.' });
+    }
+
+    const targetUser = await findUserByEmail(requestedEmail);
+    if (!targetUser) return res.status(404).json({ message: 'User not found' });
+
+    verifiedEmailsSet.add(requestedEmail);
+    await safeUpdateUserRow(targetUser._id || targetUser.$id, { isEmailVerified: true });
+    return res.json({ message: 'Email verified!', isEmailVerified: true });
+  } catch (err) {
+    console.error('Sync Email Verified Error:', err.message);
+    return res.status(500).json({ message: 'Could not sync email verification.' });
+  }
 });
 
 router.post('/sync-password-reset', async (req, res) => {
-  const cleanEmail = validateEmail(req.body.email);
-  const newPassword = String(req.body.newPassword || '');
-  if (!cleanEmail || newPassword.length < 6) {
-    return res.status(400).json({ message: 'Valid email and min 6 char password required.' });
+  try {
+    const cleanEmail = validateEmail(req.body.email);
+    const secret = String(req.body.secret || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!cleanEmail || !secret || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Valid email, reset token, and min 6 char password required.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(secret, JWT_SECRET);
+    } catch {
+      return res.status(400).json({ message: 'Password reset link invalid ya expire ho chuka hai!' });
+    }
+
+    if (
+      decoded?.purpose !== 'password_reset' ||
+      String(decoded?.email || '').trim().toLowerCase() !== cleanEmail
+    ) {
+      return res.status(400).json({ message: 'Invalid password reset token.' });
+    }
+
+    const user = await findUserByEmail(cleanEmail);
+    if (!user || (decoded?.id && String(user._id || user.$id) !== String(decoded.id))) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await safeUpdateUserRow(user._id || user.$id, { password: hashedPassword, isEmailVerified: true });
+    return res.json({ message: 'Password updated!' });
+  } catch (err) {
+    console.error('Sync Password Reset Error:', err.message);
+    return res.status(500).json({ message: 'Password sync failed.' });
   }
-  const user = await findUserByEmail(cleanEmail);
-  if (!user) return res.status(404).json({ message: 'User not found' });
-  const hashedPassword = await bcrypt.hash(newPassword, 10);
-  await updateRow(TABLES.users, user._id, { password: hashedPassword, isEmailVerified: true });
-  res.json({ message: 'Password updated!' });
 });
 
 router.post('/login', async (req, res) => {
@@ -377,16 +477,9 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ message: 'Invalid email ya password!' });
     }
 
-    const role = resolveRoleForUser(cleanEmail, user.role, true);
-    if (String(user.role || '').toLowerCase() !== role) {
-      await updateRow(TABLES.users, user._id, { role });
-    }
-
-    if (role === 'seller' && !user.isApproved) {
-      return res.status(403).json({ message: 'Aapka Seller account abhi Admin approval ke liye pending hai.' });
-    }
-
-    const token = jwt.sign({ id: user._id, role }, JWT_SECRET, { expiresIn: '7d' });
+    const userId = user._id || user.$id;
+    const role = resolveRoleForUser(user, user.role, true);
+    const token = jwt.sign({ id: userId, role }, JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,
       user: serializeUser(user, role)
@@ -427,19 +520,11 @@ router.post('/google', async (req, res) => {
         createdAt: Date.now()
       };
       user = await createRow(TABLES.users, newUser);
-    } else {
-      const existingRole = resolveRoleForUser(cleanEmail, user.role, true);
-      if (String(user.role || '').toLowerCase() !== existingRole) {
-        user = await updateRow(TABLES.users, user._id, { role: existingRole });
-      }
     }
 
-    const finalRole = resolveRoleForUser(cleanEmail, user.role, true);
-    if (finalRole === 'seller' && !user.isApproved) {
-      return res.status(403).json({ message: 'Aapka Seller account abhi Admin approval ke liye pending hai.' });
-    }
-
-    const token = jwt.sign({ id: user._id, role: finalRole }, JWT_SECRET, { expiresIn: '7d' });
+    const userId = user._id || user.$id;
+    const finalRole = resolveRoleForUser(user, user.role, true);
+    const token = jwt.sign({ id: userId, role: finalRole }, JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,
       user: serializeUser(user, finalRole)
@@ -454,6 +539,12 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     const existing = await getRow(TABLES.users, req.params.id);
     if (!existing) return res.status(404).json({ message: 'User not found' });
 
+    const targetId = String(existing._id || existing.$id);
+    const callerRole = String(req.auth?.role || '').trim().toLowerCase();
+    if (String(req.auth?.id) !== targetId && callerRole !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden: cannot update another user profile.' });
+    }
+
     const updates = {};
     if (req.body.name) updates.name = String(req.body.name).trim().slice(0, 150);
     if (req.body.phone !== undefined) {
@@ -465,22 +556,40 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     if (req.body.hostelTower !== undefined) updates.hostelTower = String(req.body.hostelTower).trim().slice(0, 100);
     if (req.body.roomNumber !== undefined) updates.roomNumber = String(req.body.roomNumber).trim().slice(0, 50);
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
-    if (req.body.profilePhoto !== undefined) updates.profilePhoto = String(req.body.profilePhoto).slice(0, 500);
+    if (req.body.profilePhoto !== undefined) {
+      const photoVal = String(req.body.profilePhoto || '').trim();
+      if (photoVal.length <= 500) {
+        updates.profilePhoto = photoVal;
+      }
+    }
 
-    const updated = await updateRow(TABLES.users, existing._id, updates);
-    const role = resolveRoleForUser(updated.email, updated.role, true);
-    res.json({ message: 'Profile updated!', user: serializeUser(updated, role) });
+    const updated = await safeUpdateUserRow(targetId, updates);
+    const role = resolveRoleForUser(updated, updated.role, true);
+    res.json({
+      message: 'Profile updated!',
+      user: {
+        ...serializeUser(updated, role),
+        profilePhoto: String(req.body.profilePhoto ?? updated.profilePhoto ?? '')
+      }
+    });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('Profile Update Error:', err?.message || err);
+    res.status(500).json({ message: 'Could not update profile.' });
   }
 });
 
+// User remains normal customer while seller request is pending admin approval
 router.post('/request-seller/:id', authenticate, async (req, res) => {
   try {
     const existing = await getRow(TABLES.users, req.params.id);
     if (!existing) return res.status(404).json({ message: 'User not found' });
 
-    if (resolveRoleForUser(existing.email, existing.role, true) === 'admin') {
+    const targetId = String(existing._id || existing.$id);
+    if (String(req.auth?.id) !== targetId && String(req.auth?.role || '').toLowerCase() !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden.' });
+    }
+
+    if (resolveRoleForUser(existing, existing.role, true) === 'admin') {
       return res.status(400).json({ message: 'Admin account ko seller request mein convert nahi kiya ja sakta.' });
     }
 
@@ -490,8 +599,8 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Shop Name aur valid 10-digit mobile number zaroori hai!' });
     }
 
-    await updateRow(TABLES.users, existing._id, {
-      role: 'seller',
+    const updated = await safeUpdateUserRow(targetId, {
+      role: 'customer',
       shopName: shopName.slice(0, 150),
       phone,
       whatsappNumber: phone,
@@ -499,7 +608,10 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
       sellerRequestPending: true
     });
 
-    res.json({ message: 'Seller request submit ho gayi! Admin approval ke baad login karein.' });
+    res.json({
+      message: 'Seller request submit ho gayi! Admin approval tak aap normal customer ke roop mein continue kar sakte hain.',
+      user: serializeUser(updated, 'customer')
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -524,15 +636,64 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
     }
     const user = await getRow(TABLES.users, req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
+    const targetId = String(user._id || user.$id);
     const nextStatus = typeof req.body.isApproved === 'boolean' ? req.body.isApproved : !user.isApproved;
-    await updateRow(TABLES.users, user._id, {
+    const updated = await safeUpdateUserRow(targetId, {
       role: 'seller',
       isApproved: nextStatus,
       sellerRequestPending: false
     });
-    res.json({ message: nextStatus ? 'Seller approved!' : 'Seller suspended!', isApproved: nextStatus });
+    res.json({
+      message: nextStatus ? 'Seller approved!' : 'Seller suspended!',
+      isApproved: nextStatus,
+      user: serializeUser(updated, 'seller')
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// Admin can convert a seller back to normal customer (or set role)
+router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, async (req, res) => {
+  try {
+    if (String(req.auth.role || '').toLowerCase() !== 'admin') {
+      return res.status(403).json({ message: 'Admin only' });
+    }
+    const user = await getRow(TABLES.users, req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    const targetId = String(user._id || user.$id);
+    const requestedRole = String(req.body?.role || 'customer').trim().toLowerCase();
+    const nextRole = ['customer', 'seller', 'admin'].includes(requestedRole)
+      ? requestedRole
+      : 'customer';
+
+    const roleUpdates = nextRole === 'customer'
+      ? {
+          role: 'customer',
+          isApproved: true,
+          sellerRequestPending: false
+        }
+      : nextRole === 'seller'
+        ? {
+            role: 'seller',
+            isApproved: typeof req.body?.isApproved === 'boolean' ? req.body.isApproved : true,
+            sellerRequestPending: false
+          }
+        : {
+            role: 'admin',
+            isApproved: true,
+            sellerRequestPending: false
+          };
+
+    const updated = await safeUpdateUserRow(targetId, roleUpdates);
+    res.json({
+      message: `User role updated to ${nextRole}.`,
+      role: nextRole,
+      user: serializeUser(updated, nextRole)
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not update role.' });
   }
 });
 

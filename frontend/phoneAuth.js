@@ -7,6 +7,38 @@ let cachedConfig = {
   projectId: '6b1ee03500170d904dc6'
 };
 
+function normalizeAuthError(err, fallbackMsg) {
+  const rawMsg = String(err?.message || '').trim();
+  const codeOrType = String(err?.code || err?.type || '').toLowerCase();
+  const combined = `${codeOrType} ${rawMsg}`.toLowerCase();
+
+  if (
+    codeOrType.includes('409') ||
+    combined.includes('user_already_exists') ||
+    (combined.includes('already') && (combined.includes('exist') || combined.includes('register')))
+  ) {
+    return new Error('This email is already registered. Please log in to your account.');
+  }
+
+  if (
+    combined.includes('invalid_credentials') ||
+    combined.includes('invalid credentials') ||
+    combined.includes('wrong password')
+  ) {
+    return new Error('Incorrect email or password. Please check and try again.');
+  }
+
+  if (combined.includes('user_not_found') || combined.includes('user not found')) {
+    return new Error('No account found with this email. Please sign up first.');
+  }
+
+  if (combined.includes('rate_limit') || combined.includes('too many') || err?.code === 429) {
+    return new Error('Too many requests right now. Please wait a minute and try again.');
+  }
+
+  return new Error(rawMsg || fallbackMsg);
+}
+
 async function loadAppwriteConfig() {
   try {
     const res = await fetch('/api/config', { cache: 'no-store' });
@@ -37,51 +69,62 @@ export async function getAppwriteAccount() {
 
 export async function sendAppwriteEmailLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail) {
-    throw new Error('Please enter a valid email address.');
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid email address first.');
   }
 
   const account = await getAppwriteAccount();
-  const redirectUrl = `${window.location.origin}/?verifyEmail=1`;
+  const redirectUrl = `${window.location.origin}/index.html?verifyEmail=1&email=${encodeURIComponent(cleanEmail)}`;
 
   try {
-    // Magic URL token sends the link; verification becomes true only after clicking & completing
-    await account.createMagicURLToken(ID.unique(), cleanEmail, redirectUrl);
+    await account.createMagicURLToken(ID.unique(), cleanEmail, redirectUrl, false);
     return {
       sent: true,
       email: cleanEmail,
       emailVerified: false,
-      message: 'Verification link sent. Open your email inbox and click the link.'
+      message: 'Verification link sent. Open your email inbox (and Spam folder) and click the link.'
     };
   } catch (err) {
-    throw new Error(err?.message || 'Failed to send verification link.');
+    throw normalizeAuthError(err, 'Failed to send verification link.');
   }
 }
 
 export async function completeEmailLinkFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  const userId = params.get('userId') || params.get('uid');
-  const secret = params.get('secret') || params.get('token');
+  const isVerifyFlow = params.get('verifyEmail') === '1';
+  const userId = (params.get('userId') || params.get('uid') || '').trim();
+  const secret = (params.get('secret') || params.get('token') || '').trim();
+  const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
 
-  if (!userId || !secret) {
-    return { completed: false, emailVerified: false };
+  if (!isVerifyFlow || !userId || !secret) {
+    return { completed: false, emailVerified: false, email: emailFromUrl };
   }
 
   const account = await getAppwriteAccount();
   try {
     await account.updateMagicURLSession(userId, secret);
     const me = await account.get();
-    const isVerified = Boolean(me?.emailVerification === true);
-    window.history.replaceState({}, document.title, window.location.pathname);
+    const resolvedEmail = String(me?.email || emailFromUrl).trim().toLowerCase();
+    const isVerified = Boolean(resolvedEmail);
+
+    let jwtToken = '';
+    try {
+      const jwtRes = await account.createJWT();
+      jwtToken = jwtRes?.jwt || '';
+    } catch {
+      jwtToken = '';
+    }
+
     return {
       completed: true,
       uid: me?.$id || userId,
-      email: String(me?.email || '').trim().toLowerCase(),
+      email: resolvedEmail,
       name: me?.name || '',
-      emailVerified: isVerified
+      emailVerified: isVerified,
+      appwriteJwt: jwtToken
     };
   } catch (err) {
-    throw new Error(err?.message || 'Could not verify email link.');
+    throw normalizeAuthError(err, 'Could not verify email link. The link may have expired.');
   }
 }
 
@@ -107,12 +150,12 @@ export async function checkAppwriteEmailVerified(expectedEmail = '') {
 
 export async function sendAppwritePasswordResetLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail) {
+  if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Please enter your registered email address.');
   }
 
   const account = await getAppwriteAccount();
-  const redirectUrl = `${window.location.origin}/?resetPassword=1`;
+  const redirectUrl = `${window.location.origin}/index.html?resetPassword=1&email=${encodeURIComponent(cleanEmail)}`;
 
   try {
     await account.createRecovery(cleanEmail, redirectUrl);
@@ -122,23 +165,26 @@ export async function sendAppwritePasswordResetLink(email) {
       message: 'Password reset link sent to your email.'
     };
   } catch (err) {
-    throw new Error(err?.message || 'Failed to send password reset link.');
+    throw normalizeAuthError(err, 'Failed to send password reset link.');
   }
 }
 
 export async function completePasswordResetFromUrl(newPassword) {
   const params = new URLSearchParams(window.location.search);
-  const userId = params.get('userId');
-  const secret = params.get('secret');
+  const userId = (params.get('userId') || '').trim();
+  const secret = (params.get('secret') || '').trim();
 
   if (!userId || !secret) {
     return { completed: false };
   }
 
   const account = await getAppwriteAccount();
-  await account.updateRecovery(userId, secret, newPassword);
-  window.history.replaceState({}, document.title, window.location.pathname);
-  return { completed: true };
+  try {
+    await account.updateRecovery(userId, secret, newPassword);
+    return { completed: true };
+  } catch (err) {
+    throw normalizeAuthError(err, 'Password reset link is invalid or expired.');
+  }
 }
 
 export async function verifyAppwritePasswordLogin(email, password) {
@@ -153,15 +199,30 @@ export async function verifyAppwritePasswordLogin(email, password) {
     }
     await account.createEmailPasswordSession(cleanEmail, password);
     const me = await account.get();
+
+    let jwtToken = '';
+    try {
+      const jwtRes = await account.createJWT();
+      jwtToken = jwtRes?.jwt || '';
+    } catch {
+      jwtToken = '';
+    }
+
     return {
       verified: true,
       uid: me?.$id || '',
       email: String(me?.email || cleanEmail).trim().toLowerCase(),
       name: me?.name || '',
-      emailVerified: Boolean(me?.emailVerification === true)
+      emailVerified: Boolean(me?.emailVerification === true),
+      appwriteJwt: jwtToken
     };
   } catch (err) {
-    throw new Error(err?.message || 'Invalid email or password.');
+    const normErr = normalizeAuthError(err, 'Appwrite password session not available.');
+    return {
+      verified: false,
+      emailVerified: false,
+      error: normErr.message
+    };
   }
 }
 
@@ -178,7 +239,7 @@ export async function handleGoogleOAuthCallback() {
     throw new Error(
       oauthError
         ? `Google Sign-In failed: ${decodeURIComponent(oauthError)}`
-        : 'Google Sign-In was cancelled or failed. Check Appwrite Google OAuth provider & localhost platform.'
+        : 'Google Sign-In was cancelled or failed. Check Appwrite Google OAuth provider & allowed platforms.'
     );
   }
 
@@ -189,7 +250,7 @@ export async function handleGoogleOAuthCallback() {
   try {
     me = await account.get();
   } catch (err) {
-    throw new Error(err?.message || 'Could not read Appwrite Google session after redirect.');
+    throw normalizeAuthError(err, 'Could not read Appwrite Google session after redirect.');
   }
 
   const resolvedEmail = String(me?.email || '').trim().toLowerCase();
@@ -216,8 +277,8 @@ export async function handleGoogleOAuthCallback() {
 
 export async function signInWithGoogleOAuth() {
   const account = await getAppwriteAccount();
-  const successUrl = `${window.location.origin}/?oauth=google`;
-  const failureUrl = `${window.location.origin}/?oauth=failed`;
+  const successUrl = `${window.location.origin}/index.html?oauth=google`;
+  const failureUrl = `${window.location.origin}/index.html?oauth=failed`;
 
   account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
   return null;
