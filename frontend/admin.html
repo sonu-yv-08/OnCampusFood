@@ -28,10 +28,10 @@
   </header>
 
   <main class="container admin-main">
-    <section id="admin-view">
+    <section id="admin-view" class="hidden">
       <div class="dash-header">
         <div>
-          <span class="brand-sub">Admin Settlement & Oversight</span>
+          <span class="brand-sub">Admin Settlement &amp; Oversight</span>
           <h2>Admin Panel</h2>
         </div>
         <div class="admin-stats-row">
@@ -41,7 +41,7 @@
       </div>
 
       <div class="panel admin-panel" style="margin-bottom:20px;">
-        <h3>Seller Earnings & Order Breakdown</h3>
+        <h3>Seller Earnings &amp; Order Breakdown</h3>
         <p class="muted">Amount earned from delivered orders along with completed, rejected, cancelled, and active order counts per seller.</p>
         <div id="admin-seller-performance-list" style="margin-top:12px;"></div>
       </div>
@@ -54,19 +54,37 @@
 
       <div class="dash-split">
         <div class="panel admin-panel">
-          <h3>Seller Requests, Suspend Switch & Role Controls</h3>
+          <h3>Seller Requests, Suspend Switch &amp; Role Controls</h3>
           <p class="muted">Accept/reject requests, toggle suspend switch, or convert sellers back to customers without blocking accounts.</p>
           <div id="admin-users-list" style="margin-top:12px;"></div>
         </div>
 
         <div class="panel admin-panel">
-          <h3>Order Chats & Online Payment Log</h3>
+          <h3>Order Chats &amp; Online Payment Log</h3>
           <p class="muted">Monitor customer-seller chats and online payment records.</p>
           <div id="admin-orders-list" class="order-list"></div>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- STRICT ADMIN VERIFICATION MODAL -->
+  <div id="admin-strict-login-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-strict-heading">
+    <div class="modal-card" style="max-width:410px;">
+      <h3 id="admin-strict-heading">Strict Admin Access</h3>
+      <p class="muted" style="font-size:0.84rem; margin-bottom:10px;">
+        Admin panel requires designated Admin Email, Password, and Admin Master Key.
+      </p>
+      <div id="admin-strict-error" class="hidden" style="margin:8px 0; padding:10px 12px; border-radius:10px; font-size:0.82rem; font-weight:700; background:rgba(220,38,38,0.12); border:1px solid rgba(220,38,38,0.4); color:#991b1b;"></div>
+      <form id="admin-strict-form" onsubmit="submitStrictAdminLogin(event)">
+        <input type="email" id="admin-login-email" autocomplete="email" placeholder="Designated Admin Email" required />
+        <input type="password" id="admin-login-password" autocomplete="current-password" placeholder="Admin Password" required />
+        <input type="password" id="admin-login-master-key" autocomplete="off" placeholder="Admin Master Key" required />
+        <button type="submit" id="admin-login-submit" class="btn-primary full">Verify &amp; Enter Admin Panel</button>
+        <button type="button" class="btn-outline full" style="margin-top:8px;" onclick="switchToCustomerStorefront()">← Back to Storefront</button>
+      </form>
+    </div>
+  </div>
 
   <!-- ADMIN PROFILE MODAL -->
   <div id="admin-profile-modal" class="modal hidden">
@@ -78,7 +96,7 @@
       </div>
 
       <h3 class="profile-main-heading">Admin Profile</h3>
-      <p class="muted profile-sub-heading">View and update your profile details.</p>
+      <p class="muted profile-sub-heading">View and update your profile details. (Admin password &amp; Master Key are managed strictly via server environment.)</p>
 
       <form onsubmit="saveAdminProfile(event)">
         <label for="aprof-name" class="field-label">Full Name</label>
@@ -104,7 +122,7 @@
   <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-bottom">
-        <span>Designed & Developed by <strong>Sonu Kumar</strong></span>
+        <span>Designed &amp; Developed by <strong>Sonu Kumar</strong></span>
         <span class="footer-dot">•</span>
         <span>© 2026 OnCampusFood. All rights reserved.</span>
       </div>
@@ -191,9 +209,80 @@
     const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
 
     let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
-    if (!currentUser || currentUser.role !== 'admin') {
-      sessionStorage.setItem('ocf_stay_storefront', '1');
-      window.location.replace('./index.html?stay=1');
+    let adminPollStarted = false;
+
+    function getDocId(doc) {
+      return String(doc?._id || doc?.$id || doc?.id || '').trim();
+    }
+
+    function showStrictAdminModal(errorMsg = '') {
+      document.getElementById('admin-view')?.classList.add('hidden');
+      const modal = document.getElementById('admin-strict-login-modal');
+      const errBox = document.getElementById('admin-strict-error');
+      if (errBox) {
+        if (errorMsg) {
+          errBox.innerText = errorMsg;
+          errBox.classList.remove('hidden');
+        } else {
+          errBox.classList.add('hidden');
+        }
+      }
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function activateVerifiedAdminView() {
+      document.getElementById('admin-strict-login-modal')?.classList.add('hidden');
+      document.getElementById('admin-view')?.classList.remove('hidden');
+      refreshAdminProfileButton();
+      loadAdminData();
+      if (!adminPollStarted) {
+        adminPollStarted = true;
+        setInterval(() => {
+          if (!document.hidden && currentUser?.role === 'admin') loadAdminData();
+        }, 4000);
+      }
+    }
+
+    async function submitStrictAdminLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('admin-login-email')?.value.trim() || '';
+      const password = document.getElementById('admin-login-password')?.value || '';
+      const adminKey = document.getElementById('admin-login-master-key')?.value.trim() || '';
+      const btn = document.getElementById('admin-login-submit');
+      const errBox = document.getElementById('admin-strict-error');
+
+      if (errBox) errBox.classList.add('hidden');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Verifying Admin...';
+      }
+
+      try {
+        const res = await fetch(`${API_URL}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, adminKey })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok || data?.user?.role !== 'admin') {
+          showStrictAdminModal(
+            data?.message || 'Strict admin verification failed. Check Admin Email, Password, and Master Key.'
+          );
+          return;
+        }
+
+        localStorage.setItem('hb_user', JSON.stringify(data.user));
+        if (data.token) localStorage.setItem('hb_token', data.token);
+        currentUser = data.user;
+        activateVerifiedAdminView();
+      } catch {
+        showStrictAdminModal('Could not reach server for admin verification.');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = 'Verify & Enter Admin Panel';
+        }
+      }
     }
 
     function switchToCustomerStorefront() {
@@ -216,7 +305,7 @@
     }
 
     function getUserId(user) {
-      return user?.id || user?._id || '';
+      return getDocId(user);
     }
 
     function escapeHtml(str = '') {
@@ -257,7 +346,7 @@
       const idToKey = new Map();
 
       for (const s of sellersList) {
-        const id = String(s?._id || s?.id || '').trim();
+        const id = getDocId(s);
         const rawShop = String(s?.shopName || s?.name || '').trim();
         const cleanShop = rawShop && rawShop.toLowerCase() !== 'campus kitchen' ? rawShop : '';
         if (!id && !cleanShop) continue;
@@ -365,7 +454,7 @@
         }
 
         wrap.innerHTML = marketItems.map(item => {
-          const id = String(item._id || '').trim();
+          const id = getDocId(item);
           const name = escapeHtml(item.name || item.title || 'Marketplace Item');
           const shop = escapeHtml(item.shopName || 'Seller');
           const college = escapeHtml(item.college || '');
@@ -636,7 +725,7 @@
     }
 
     function renderChatBox(order) {
-      const orderId = order._id;
+      const orderId = getDocId(order);
       const serverMsgs = Array.isArray(order.chat)
         ? order.chat
         : (Array.isArray(order.messages) ? order.messages : (Array.isArray(order.chatMessages) ? order.chatMessages : []));
@@ -704,6 +793,11 @@
         ]);
         const usersParsed = await parseJsonSafe(usersRes);
         const ordersParsed = await parseJsonSafe(ordersRes);
+        if (usersParsed.status === 401 || usersParsed.status === 403) {
+          showStrictAdminModal('Admin session expired or unauthorized. Enter Admin Email, Password, and Master Key.');
+          return;
+        }
+
         const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
         const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
 
@@ -714,7 +808,7 @@
 
         const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
         const onlinePoolTotal = onlineOrders
-          .filter(o => !settledPayouts[o._id])
+          .filter(o => !settledPayouts[getDocId(o)])
           .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
         document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
@@ -723,22 +817,25 @@
         renderSellerPerformanceSection(orders, allSellers);
         await loadAdminMarketplaceProducts();
 
-        const pendingHtml = pendingSellers.map(u => `
-          <div class="admin-user-card">
-            <div class="admin-user-meta">
-              <strong>${escapeHtml(u.shopName || u.name)}</strong>
-              <span class="role-chip pending">Pending Request</span><br>
-              <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+        const pendingHtml = pendingSellers.map(u => {
+          const uid = getDocId(u);
+          return `
+            <div class="admin-user-card">
+              <div class="admin-user-meta">
+                <strong>${escapeHtml(u.shopName || u.name)}</strong>
+                <span class="role-chip pending">Pending Request</span><br>
+                <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+              </div>
+              <div class="admin-action-group">
+                <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeHtml(uid)}')">Accept</button>
+                <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${escapeHtml(uid)}', '${escapeHtml(u.name)}')">Reject</button>
+              </div>
             </div>
-            <div class="admin-action-group">
-              <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${u._id}')">Accept</button>
-              <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${u._id}', '${escapeHtml(u.name)}')">Reject</button>
-            </div>
-          </div>
-        `).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
+          `;
+        }).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
 
         const activeSellersHtml = approvedSellers.map(u => {
-          const sid = String(u._id || u.id || '').trim();
+          const sid = getDocId(u);
           const sLabel = escapeHtml(u.shopName || u.name || 'Seller');
           const isOpen = openAdminSellerChatId === sid;
           return `
@@ -766,20 +863,23 @@
           `;
         }).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
 
-        const customersHtml = customers.map(u => `
-          <div class="admin-user-card">
-            <div class="admin-user-meta">
-              <strong>${escapeHtml(u.name)}</strong>
-              <span class="role-chip customer">Customer</span><br>
-              <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+        const customersHtml = customers.map(u => {
+          const uid = getDocId(u);
+          return `
+            <div class="admin-user-card">
+              <div class="admin-user-meta">
+                <strong>${escapeHtml(u.name)}</strong>
+                <span class="role-chip customer">Customer</span><br>
+                <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+              </div>
+              <div class="admin-action-group">
+                <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${escapeHtml(uid)}', '${escapeHtml(u.name)}')">
+                  Make Seller
+                </button>
+              </div>
             </div>
-            <div class="admin-action-group">
-              <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${u._id}', '${escapeHtml(u.name)}')">
-                Make Seller
-              </button>
-            </div>
-          </div>
-        `).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
+          `;
+        }).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
 
         document.getElementById('admin-users-list').innerHTML = `
           <div class="admin-group-title">Pending Seller Requests</div>
@@ -791,11 +891,12 @@
         `;
 
         document.getElementById('admin-orders-list').innerHTML = onlineOrders.map(o => {
-          const settled = Boolean(settledPayouts[o._id]);
+          const oid = getDocId(o);
+          const settled = Boolean(settledPayouts[oid]);
           return `
             <div class="order-card">
               <div class="order-top">
-                <span>Order #${o._id.slice(-5).toUpperCase()} · Online ₹${o.totalAmount}</span>
+                <span>Order #${oid.slice(-5).toUpperCase()} · Online ₹${o.totalAmount}</span>
                 <span class="status-tag ${settled ? 'badge-confirmed' : 'badge-pending'}">${settled ? 'Sent to Seller' : 'In Admin Account'}</span>
               </div>
               <p class="muted" style="font-size:0.82rem;">
@@ -804,12 +905,12 @@
               </p>
               ${!settled ? `
                 <div style="margin-top:8px;">
-                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${o._id}')">
+                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${escapeHtml(oid)}')">
                     Mark Paid to Seller
                   </button>
                 </div>
               ` : ''}
-              ${renderChatBox(o)}
+              ${renderChatBox({ ...o, _id: oid })}
             </div>
           `;
         }).join('') || '<p class="muted">No online payments recorded yet.</p>';
@@ -903,6 +1004,7 @@
     Object.assign(window, {
       switchToCustomerStorefront,
       adminLogout,
+      submitStrictAdminLogin,
       markPayoutSettled,
       acceptSellerRequest,
       rejectSellerRequest,
@@ -917,12 +1019,14 @@
       deleteInappropriateMarketplaceProduct
     });
 
-    if (currentUser && currentUser.role === 'admin') {
-      refreshAdminProfileButton();
-      loadAdminData();
-      setInterval(() => {
-        if (!document.hidden) loadAdminData();
-      }, 4000);
+    const token = localStorage.getItem('hb_token');
+    if (currentUser && currentUser.role === 'admin' && token) {
+      activateVerifiedAdminView();
+    } else if (currentUser && currentUser.role !== 'admin') {
+      sessionStorage.setItem('ocf_stay_storefront', '1');
+      window.location.replace('./index.html?stay=1');
+    } else {
+      showStrictAdminModal('');
     }
   </script>
 </body>

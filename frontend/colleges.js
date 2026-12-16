@@ -8,19 +8,40 @@ export const COLLEGES = [
 
 export const DEFAULT_COLLEGE = '';
 const STORAGE_KEY = 'ocf_selected_college';
+const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
+
+let memorySelectedCollege = DEFAULT_COLLEGE;
+
+function canPersistOptionalStorage() {
+  try {
+    const raw = localStorage.getItem(COOKIE_CONSENT_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw);
+    return parsed?.cookies !== false;
+  } catch {
+    return true;
+  }
+}
 
 export function getSelectedCollege(fallback = DEFAULT_COLLEGE) {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved !== null) return saved;
+    if (saved !== null) {
+      memorySelectedCollege = saved;
+      return saved;
+    }
   } catch {
     // Ignore storage access errors
   }
-  return fallback;
+  return memorySelectedCollege || fallback;
 }
 
 export function setSelectedCollege(college) {
   const clean = String(college || '').trim();
+  memorySelectedCollege = clean;
+  if (!canPersistOptionalStorage()) {
+    return clean;
+  }
   try {
     localStorage.setItem(STORAGE_KEY, clean);
   } catch {

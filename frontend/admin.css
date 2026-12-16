@@ -98,7 +98,7 @@
   background: var(--surface-warm);
 }
 
-/* Admin Profile Modal & Navbar Chip Alignment */
+/* Admin Profile Modal, Strict Access Modal & Navbar Chip Alignment */
 #admin-nav-actions {
   display: flex;
   align-items: center;
@@ -106,7 +106,12 @@
   flex-wrap: wrap;
 }
 
-#admin-profile-modal .modal-card {
+#admin-strict-login-modal {
+  z-index: 150;
+}
+
+#admin-profile-modal .modal-card,
+#admin-strict-login-modal .modal-card {
   max-width: 440px;
 }
 
@@ -118,9 +123,59 @@
   color: var(--ink-secondary);
 }
 
+#admin-profile-modal .profile-input-field {
+  margin-top: 8px;
+}
+
 #admin-profile-modal input,
-#admin-profile-modal select {
+#admin-profile-modal select,
+#admin-strict-login-modal input {
   margin-top: 10px;
+}
+
+#admin-profile-modal .profile-input-field input,
+#admin-profile-modal .profile-input-field select {
+  margin-top: 0;
+}
+
+/* Unified Clean Red Alert Text (No Box / No Background) */
+#admin-strict-error,
+#admin-error,
+#admin-profile-error,
+#admin-login-error,
+.admin-error,
+.form-error,
+.inline-error,
+.error-banner,
+.alert-error,
+[id$="-error"] {
+  display: block;
+  margin: 6px 0 4px;
+  padding: 2px 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #dc2626 !important;
+}
+
+#admin-strict-error:empty,
+#admin-error:empty,
+#admin-profile-error:empty,
+#admin-login-error:empty,
+.admin-error:empty,
+.form-error:empty,
+.inline-error:empty,
+.error-banner:empty,
+.alert-error:empty,
+[id$="-error"]:empty {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 .admin-panel .order-chat-box {

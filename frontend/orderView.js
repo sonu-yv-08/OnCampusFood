@@ -1,5 +1,13 @@
 const SUPPORT_FEEDBACK_EMAIL = 'oncampusfood14@gmail.com';
 
+const TERMINAL_ORDER_STATUSES = new Set([
+  'Delivered',
+  'Closed',
+  'Closed by Seller',
+  'Rejected by Seller',
+  'Cancelled by Customer'
+]);
+
 function escapeOrderHtml(str = '') {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -8,11 +16,22 @@ function escapeOrderHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function getOrderDocId(order = {}) {
+  return String(order?._id || order?.$id || '').trim();
+}
+
 function defaultStatusClass(status = '') {
   if (status === 'Pending Seller Approval') return 'badge-pending';
   if (status === 'Order Confirmed' || status === 'Delivered') return 'badge-confirmed';
   if (status === 'On the Way' || status === 'Preparing') return 'badge-way';
-  if (status === 'Rejected by Seller' || status === 'Cancelled by Customer') return 'badge-rejected';
+  if (
+    status === 'Rejected by Seller' ||
+    status === 'Cancelled by Customer' ||
+    status === 'Closed by Seller' ||
+    status === 'Closed'
+  ) {
+    return 'badge-rejected';
+  }
   return '';
 }
 
@@ -35,9 +54,9 @@ export function buildCustomerFeedbackMailto(user = null, college = '') {
 export function renderOrdersFeedbackBanner(user = null, college = '') {
   const mailHref = buildCustomerFeedbackMailto(user, college);
   return `
-    <div class="orders-feedback-bar" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; margin-bottom:12px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12);">
+    <div class="orders-feedback-bar">
       <span style="font-size:0.84rem;">
-        Have feedback or order help needed? Mail <strong>${SUPPORT_FEEDBACK_EMAIL}</strong>
+        Have feedback or order help needed? Mail <strong>${escapeOrderHtml(SUPPORT_FEEDBACK_EMAIL)}</strong>
       </span>
       <a href="${mailHref}" class="btn-outline nav-btn" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">
         Send Feedback Mail
@@ -54,30 +73,26 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
     maskUtr = defaultMaskUtr,
     renderChatBox = () => '',
     renderOrderStatusStepper = null,
-    viewerRole = 'customer',
-    currentUser = null,
-    activeCollege = ''
+    viewerRole = 'customer'
   } = helpers;
 
-  const feedbackBanner = renderOrdersFeedbackBanner(currentUser, activeCollege);
-
   if (!Array.isArray(orders) || !orders.length) {
-    return `${feedbackBanner}<p class="muted">No orders placed yet.</p>`;
+    return `<p class="muted">No orders placed yet.</p>`;
   }
 
-  const nonTerminal = (o) =>
-    !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
+  const nonTerminal = (o) => !TERMINAL_ORDER_STATUSES.has(String(o?.orderStatus || '').trim());
 
-  const cardsHtml = orders
+  return orders
     .map((o) => {
+      const orderId = getOrderDocId(o);
       const remMs = nonTerminal(o) ? Number(getRemainingCancelMs(o) || 0) : 0;
-      const canCancel = remMs > 0;
-      const orderShortId = escapeOrderHtml(String(o._id || '').slice(-5).toUpperCase());
+      const canCancel = remMs > 0 && Boolean(orderId);
+      const orderShortId = escapeOrderHtml(orderId.slice(-5).toUpperCase());
       const itemsText = Array.isArray(o.items)
-        ? o.items.map((i) => `${escapeOrderHtml(i.name)} × ${Number(i.quantity) || 1}`).join(', ')
+        ? o.items.map((i) => `${escapeOrderHtml(i.name)} × ${Number(i.quantity ?? i.qty) || 1}`).join(', ')
         : '';
       const stepperHtml = typeof renderOrderStatusStepper === 'function'
-        ? renderOrderStatusStepper(o)
+        ? renderOrderStatusStepper({ ...o, _id: orderId })
         : '';
 
       return `
@@ -95,18 +110,16 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
           </p>
           ${o.customerPhone ? `<p class="muted" style="margin-top:4px; font-size:0.8rem;">Phone: <strong>${escapeOrderHtml(o.customerPhone)}</strong></p>` : ''}
           ${canCancel ? `
-            <div class="cancel-window-box" data-cancel-order-id="${escapeOrderHtml(o._id)}">
+            <div class="cancel-window-box" data-cancel-order-id="${escapeOrderHtml(orderId)}">
               <span>Cancel window: <strong data-cancel-timer>${escapeOrderHtml(formatCountdown(remMs))}</strong> left</span>
-              <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${escapeOrderHtml(o._id)}')">Cancel Order</button>
+              <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${escapeOrderHtml(orderId)}')">Cancel Order</button>
             </div>
           ` : ''}
-          ${renderChatBox(o, true, viewerRole)}
+          ${renderChatBox({ ...o, _id: orderId }, true, viewerRole)}
         </div>
       `;
     })
     .join('');
-
-  return `${feedbackBanner}${cardsHtml}`;
 }
 
 export function openOrdersStatusView(options = {}) {

@@ -16,6 +16,14 @@ const VERIFIED_EMAIL_BROADCAST_KEY = 'ocf_verified_signup_event';
 const SIGNUP_DRAFT_KEY = 'ocf_signup_draft_v1';
 const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
 
+const TERMINAL_ORDER_STATUSES = new Set([
+  'Delivered',
+  'Closed',
+  'Closed by Seller',
+  'Rejected by Seller',
+  'Cancelled by Customer'
+]);
+
 let DEFAULT_COLLEGE = FALLBACK_DEFAULT_COLLEGE;
 let getSelectedCollege = (fb = FALLBACK_DEFAULT_COLLEGE) => {
   try {
@@ -45,6 +53,10 @@ let renderCollegeSelectOptions = (selectEl, selectedVal = FALLBACK_DEFAULT_COLLE
   selectEl.value = current && list.includes(current) ? current : '';
 };
 
+let renderOrdersCollectionHtmlMod = null;
+let openOrdersStatusViewMod = null;
+let closeOrdersStatusViewMod = null;
+
 let sendAppwriteEmailLink = async () => {
   throw new Error(FRIENDLY_ERROR_MSG);
 };
@@ -65,6 +77,21 @@ let getAppwriteMetaFn = () => ({
   endpoint: 'https://sgp.cloud.appwrite.io/v1',
   projectId: '6b1ee03500170d904dc6'
 });
+
+try {
+  const ordersViewMod = await import('./orderView.js');
+  if (typeof ordersViewMod.renderOrdersCollectionHtml === 'function') {
+    renderOrdersCollectionHtmlMod = ordersViewMod.renderOrdersCollectionHtml;
+  }
+  if (typeof ordersViewMod.openOrdersStatusView === 'function') {
+    openOrdersStatusViewMod = ordersViewMod.openOrdersStatusView;
+  }
+  if (typeof ordersViewMod.closeOrdersStatusView === 'function') {
+    closeOrdersStatusViewMod = ordersViewMod.closeOrdersStatusView;
+  }
+} catch (err) {
+  console.warn('orderView.js fallback active:', err?.message || err);
+}
 
 try {
   const collegesMod = await import('./colleges.js');
@@ -293,6 +320,7 @@ function showCookieConsentPopupIfNeeded() {
 
   const box = document.createElement('div');
   box.id = 'ocf-cookie-consent-modal';
+  box.className = 'ocf-cookie-banner';
   box.style.cssText = [
     'position:fixed',
     'left:50%',
@@ -685,71 +713,51 @@ function showQuotaOrAuthNotice(message, isQuota = false, isSuccess = false) {
     if (!modalNotice) {
       modalNotice = document.createElement('div');
       modalNotice.id = 'auth-inline-notice';
-      modalNotice.style.cssText = [
-        'margin:10px 0',
-        'padding:10px 12px',
-        'border-radius:10px',
-        'font-size:0.82rem',
-        'font-weight:700',
-        'line-height:1.45',
-        'border:1px solid transparent'
-      ].join(';');
       const formEl = document.getElementById('auth-form');
       if (formEl) {
         formEl.prepend(modalNotice);
       }
     }
-    if (isSuccess) {
-      modalNotice.style.background = 'rgba(21, 128, 61, 0.12)';
-      modalNotice.style.borderColor = 'rgba(21, 128, 61, 0.45)';
-      modalNotice.style.color = '#14532d';
-    } else if (isQuota) {
-      modalNotice.style.background = 'rgba(245, 158, 11, 0.14)';
-      modalNotice.style.borderColor = 'rgba(245, 158, 11, 0.45)';
-      modalNotice.style.color = '#92400e';
-    } else {
-      modalNotice.style.background = 'rgba(220, 38, 38, 0.12)';
-      modalNotice.style.borderColor = 'rgba(220, 38, 38, 0.4)';
-      modalNotice.style.color = '#991b1b';
-    }
-    modalNotice.innerText = cleanMsg;
+    modalNotice.style.cssText = [
+      'margin:4px 0 8px',
+      'padding:0',
+      'background:transparent',
+      'border:none',
+      'box-shadow:none',
+      'font-size:0.84rem',
+      'font-weight:600',
+      'line-height:1.4',
+      `color:${isSuccess ? '#15803d' : '#dc2626'}`
+    ].join(';');
+    modalNotice.innerText = isSuccess ? cleanMsg : `⚠ ${cleanMsg}`;
   }
 
   let banner = document.getElementById('ocf-nonblocking-notice');
   if (!banner) {
     banner = document.createElement('div');
     banner.id = 'ocf-nonblocking-notice';
-    banner.style.cssText = [
-      'position:fixed',
-      'top:14px',
-      'left:50%',
-      'transform:translateX(-50%)',
-      'max-width:min(92vw, 560px)',
-      'padding:11px 16px',
-      'border-radius:12px',
-      'font-size:0.84rem',
-      'font-weight:700',
-      'line-height:1.4',
-      'box-shadow:0 10px 24px rgba(0,0,0,0.22)',
-      'z-index:260',
-      'transition:opacity 0.2s ease'
-    ].join(';');
     document.body.appendChild(banner);
   }
-  if (isSuccess) {
-    banner.style.background = '#132a1c';
-    banner.style.color = '#bbf7d0';
-    banner.style.border = '1px solid rgba(34, 197, 94, 0.55)';
-  } else if (isQuota) {
-    banner.style.background = '#292012';
-    banner.style.color = '#fde68a';
-    banner.style.border = '1px solid rgba(245, 158, 11, 0.5)';
-  } else {
-    banner.style.background = '#2b1515';
-    banner.style.color = '#fecaca';
-    banner.style.border = '1px solid rgba(239, 68, 68, 0.5)';
-  }
-  banner.innerText = cleanMsg;
+  banner.style.cssText = [
+    'position:fixed',
+    'top:14px',
+    'left:50%',
+    'transform:translateX(-50%)',
+    'max-width:min(92vw, 560px)',
+    'padding:4px 8px',
+    'background:transparent',
+    'border:none',
+    'box-shadow:none',
+    'font-size:0.86rem',
+    'font-weight:700',
+    'line-height:1.4',
+    'text-align:center',
+    'pointer-events:none',
+    'z-index:260',
+    'transition:opacity 0.2s ease',
+    `color:${isSuccess ? '#15803d' : '#dc2626'}`
+  ].join(';');
+  banner.innerText = isSuccess ? cleanMsg : `⚠ ${cleanMsg}`;
   banner.style.opacity = '1';
 
   clearTimeout(banner._timer);
@@ -1848,6 +1856,143 @@ function handleCollegeChange(newCollege) {
   applyFoodFilters(true);
 }
 
+function isPasswordFacilityAllowedForUser(user = currentUser) {
+  const role = String(user?.role || '').trim().toLowerCase();
+  return role === 'customer' || role === 'seller';
+}
+
+function validateProfilePasswordLive() {
+  if (!isPasswordFacilityAllowedForUser(currentUser)) return true;
+
+  const p1El = document.getElementById('profile-new-password');
+  const p2El = document.getElementById('profile-confirm-password');
+  const errEl = document.getElementById('profile-password-error');
+  if (!p1El || !p2El || !errEl) return true;
+
+  const p1 = p1El.value;
+  const p2 = p2El.value;
+
+  if (!p1 && !p2) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+    return true;
+  }
+
+  if (p1.length > 0 && p1.length < 6) {
+    errEl.textContent = 'Password must be at least 6 characters long.';
+    errEl.classList.remove('hidden');
+    return false;
+  }
+
+  if (p2.length > 0 && p1 !== p2) {
+    errEl.textContent = 'Passwords do not match.';
+    errEl.classList.remove('hidden');
+    return false;
+  }
+
+  if (p2.length === 0 && p1.length >= 6) {
+    errEl.textContent = 'Please confirm your password.';
+    errEl.classList.remove('hidden');
+    return false;
+  }
+
+  errEl.textContent = '';
+  errEl.classList.add('hidden');
+  return true;
+}
+
+function ensureProfilePasswordFields() {
+  const formEl = document.getElementById('profile-edit-form') || document.getElementById('profile-form');
+  const saveBtn = document.getElementById('save-profile-btn');
+  if (!formEl || !saveBtn) return;
+
+  let section = document.getElementById('profile-password-section');
+  if (!isPasswordFacilityAllowedForUser(currentUser)) {
+    if (section) section.classList.add('hidden');
+    return;
+  }
+
+  if (!section) {
+    section = document.createElement('div');
+    section.id = 'profile-password-section';
+    section.style.cssText = 'margin-top:12px; padding-top:12px; border-top:1px solid rgba(0,0,0,0.08);';
+    section.innerHTML = `
+      <label id="profile-pass-heading" for="profile-new-password" class="field-label" style="display:flex; align-items:center; justify-content:space-between;">
+        <span>Create Password (for Email Login)</span>
+        <span id="profile-pass-badge" style="font-size:0.72rem; font-weight:700; color:#ea580c;">Optional</span>
+      </label>
+      <p id="profile-pass-hint" class="muted" style="font-size:0.78rem; margin:2px 0 8px;">
+        Signed in with Google? Set a password here so you can also log in directly using your email and password.
+      </p>
+      <div class="profile-input-field" id="profile-pass-wrap-1" style="margin-bottom:8px;">
+        <input type="password" id="profile-new-password" minlength="6" autocomplete="new-password" placeholder="Create Password (min 6 characters)" />
+      </div>
+      <div class="profile-input-field" id="profile-pass-wrap-2">
+        <input type="password" id="profile-confirm-password" minlength="6" autocomplete="new-password" placeholder="Confirm Password" />
+      </div>
+      <small id="profile-password-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.8rem; font-weight:600;"></small>
+    `;
+    formEl.insertBefore(section, saveBtn);
+  } else {
+    section.classList.remove('hidden');
+    if (!document.getElementById('profile-password-error')) {
+      const errEl = document.createElement('small');
+      errEl.id = 'profile-password-error';
+      errEl.className = 'hidden';
+      errEl.style.cssText = 'display:block; margin-top:6px; color:#dc2626; font-size:0.8rem; font-weight:600;';
+      const wrap2 = document.getElementById('profile-pass-wrap-2') || document.getElementById('profile-confirm-password')?.parentNode;
+      if (wrap2 && wrap2.parentNode) {
+        wrap2.parentNode.insertBefore(errEl, wrap2.nextSibling);
+      } else {
+        section.appendChild(errEl);
+      }
+    }
+  }
+
+  const p1 = document.getElementById('profile-new-password');
+  const p2 = document.getElementById('profile-confirm-password');
+
+  attachPasswordToggle(p1, document.getElementById('profile-pass-wrap-1') || p1?.parentNode);
+  attachPasswordToggle(p2, document.getElementById('profile-pass-wrap-2') || p2?.parentNode);
+
+  if (p1 && !p1._livePassBound) {
+    p1._livePassBound = true;
+    p1.addEventListener('input', validateProfilePasswordLive);
+    p1.addEventListener('blur', validateProfilePasswordLive);
+  }
+  if (p2 && !p2._livePassBound) {
+    p2._livePassBound = true;
+    p2.addEventListener('input', validateProfilePasswordLive);
+    p2.addEventListener('blur', validateProfilePasswordLive);
+  }
+
+  const heading = document.getElementById('profile-pass-heading')?.querySelector('span');
+  const badge = document.getElementById('profile-pass-badge');
+  const hint = document.getElementById('profile-pass-hint');
+  const errEl = document.getElementById('profile-password-error');
+
+  if (p1) p1.value = '';
+  if (p2) p2.value = '';
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+
+  const isGoogleOnly = String(currentUser?.authProvider || '').includes('google') && !currentUser?.hasPassword;
+  if (heading) {
+    heading.innerText = isGoogleOnly ? 'Create Password (Enable Email Login)' : 'Change / Set Password';
+  }
+  if (badge) {
+    badge.innerText = isGoogleOnly ? 'Recommended' : 'Optional';
+    badge.style.color = isGoogleOnly ? '#16a34a' : '#ea580c';
+  }
+  if (hint) {
+    hint.innerText = isGoogleOnly
+      ? 'You signed in with Google. Set a password here so you can log in with email & password anytime.'
+      : 'Leave blank to keep your current password, or enter a new password (min 6 characters).';
+  }
+}
+
 function openProfileModal() {
   if (!currentUser) return openAuthModal('login');
   decorateRequiredFieldStars();
@@ -1872,6 +2017,7 @@ function openProfileModal() {
   document.getElementById('profile-student-extra').classList.toggle('hidden', role !== 'customer');
   document.getElementById('profile-seller-extra').classList.toggle('hidden', role !== 'seller');
 
+  ensureProfilePasswordFields();
   syncProfileModalAvatarAndRole(role);
   modal.classList.remove('hidden');
 }
@@ -1883,13 +2029,25 @@ function closeProfileModal() {
 
 function openOrdersStatusView() {
   if (!currentUser) return openAuthModal('login');
-  const modal = document.getElementById('orders-status-modal');
-  if (modal) modal.classList.remove('hidden');
-  renderMyOrdersHistory(latestOrdersCache);
+  if (typeof openOrdersStatusViewMod === 'function') {
+    openOrdersStatusViewMod({
+      modalId: 'orders-status-modal',
+      sectionId: 'customer-orders-section',
+      onBeforeOpen: () => renderMyOrdersHistory(latestOrdersCache)
+    });
+  } else {
+    const modal = document.getElementById('orders-status-modal');
+    if (modal) modal.classList.remove('hidden');
+    renderMyOrdersHistory(latestOrdersCache);
+  }
   loadOrders();
 }
 
 function closeOrdersStatusView() {
+  if (typeof closeOrdersStatusViewMod === 'function') {
+    closeOrdersStatusViewMod('orders-status-modal');
+    return;
+  }
   const modal = document.getElementById('orders-status-modal');
   if (modal) modal.classList.add('hidden');
 }
@@ -1905,10 +2063,16 @@ async function saveUserProfile(e) {
   const hostelTower = document.getElementById('profile-tower').value.trim();
   const roomNumber = document.getElementById('profile-room').value.trim();
   const shopName = document.getElementById('profile-shop').value.trim();
+  const canSetPassword = isPasswordFacilityAllowedForUser(currentUser);
+  const newPassword = canSetPassword ? (document.getElementById('profile-new-password')?.value || '') : '';
+  const confirmPassword = canSetPassword ? (document.getElementById('profile-confirm-password')?.value || '') : '';
 
   if (!name) return showQuotaOrAuthNotice('Please enter your name.', false);
   if (rawPhone && !phone) {
     return showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number.', false);
+  }
+  if (canSetPassword && (newPassword || confirmPassword) && !validateProfilePasswordLive()) {
+    return;
   }
 
   const saveBtn = document.getElementById('save-profile-btn');
@@ -1933,6 +2097,10 @@ async function saveUserProfile(e) {
     profilePhoto: resolvedPhotoUrl
   };
 
+  if (canSetPassword && newPassword) {
+    updatedFields.newPassword = newPassword;
+  }
+
   try {
     if (uid) {
       const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
@@ -1941,13 +2109,19 @@ async function saveUserProfile(e) {
         body: JSON.stringify(updatedFields)
       });
       const { ok, data } = await parseJsonSafe(res);
-      if (ok && data?.user) {
-        currentUser = { ...currentUser, ...data.user, ...updatedFields };
-      } else {
-        currentUser = { ...currentUser, ...updatedFields };
+      if (!ok) {
+        return showQuotaOrAuthNotice(data?.message || 'Could not update profile.', false);
       }
+      const { newPassword: _omitPass, ...safeLocalFields } = updatedFields;
+      currentUser = {
+        ...currentUser,
+        ...data.user,
+        ...safeLocalFields,
+        hasPassword: newPassword ? true : Boolean(data?.user?.hasPassword ?? currentUser.hasPassword)
+      };
     } else {
-      currentUser = { ...currentUser, ...updatedFields };
+      const { newPassword: _omitPass, ...safeLocalFields } = updatedFields;
+      currentUser = { ...currentUser, ...safeLocalFields };
     }
 
     localStorage.setItem('hb_user', JSON.stringify(currentUser));
@@ -1957,17 +2131,15 @@ async function saveUserProfile(e) {
     syncDeliveryPhoneFromProfile(true);
     applyFoodFilters(true);
     closeProfileModal();
-    showQuotaOrAuthNotice('Profile updated!', false, true);
+    showQuotaOrAuthNotice(
+      newPassword
+        ? 'Profile & password saved! You can now log in with your email and password.'
+        : 'Profile updated!',
+      false,
+      true
+    );
   } catch {
-    currentUser = { ...currentUser, ...updatedFields };
-    localStorage.setItem('hb_user', JSON.stringify(currentUser));
-    activeCollege = college;
-    syncCollegeDropdownUI();
-    updateUIByRole();
-    syncDeliveryPhoneFromProfile(true);
-    applyFoodFilters(true);
-    closeProfileModal();
-    showQuotaOrAuthNotice('Profile saved locally.', false, true);
+    showQuotaOrAuthNotice('Could not save profile to server. Please try again.', false);
   } finally {
     saveBtn.disabled = false;
     saveBtn.innerText = 'Save Changes';
@@ -3568,7 +3740,14 @@ function getStatusBadgeClass(status) {
   if (status === 'Pending Seller Approval') return 'badge-pending';
   if (status === 'Order Confirmed' || status === 'Delivered') return 'badge-confirmed';
   if (status === 'On the Way' || status === 'Preparing') return 'badge-way';
-  if (status === 'Rejected by Seller' || status === 'Cancelled by Customer') return 'badge-rejected';
+  if (
+    status === 'Rejected by Seller' ||
+    status === 'Cancelled by Customer' ||
+    status === 'Closed by Seller' ||
+    status === 'Closed'
+  ) {
+    return 'badge-rejected';
+  }
   return '';
 }
 
@@ -3584,7 +3763,7 @@ function getOrderTrackStepIndex(orderStatus = '') {
 function renderOrderStatusStepper(order) {
   const status = String(order?.orderStatus || 'Pending Seller Approval');
   const activeIdx = getOrderTrackStepIndex(status);
-  const isRejectedOrCancelled = ['Rejected by Seller', 'Cancelled by Customer'].includes(status);
+  const isRejectedOrCancelled = ['Rejected by Seller', 'Cancelled by Customer', 'Closed by Seller', 'Closed'].includes(status);
 
   const stepsHtml = ORDER_TRACK_STEPS.map((step, idx) => {
     const isCompleted = !isRejectedOrCancelled && activeIdx >= idx;
@@ -3674,7 +3853,7 @@ function getDeliveredTimestampMs(order) {
 
 function isOrderCurrentlyLive(order) {
   if (!order) return false;
-  if (['Rejected by Seller', 'Cancelled by Customer'].includes(order.orderStatus)) {
+  if (['Rejected by Seller', 'Cancelled by Customer', 'Closed by Seller', 'Closed'].includes(order.orderStatus)) {
     return false;
   }
   if (order.orderStatus === 'Delivered') {
@@ -3701,7 +3880,7 @@ function updateLiveCancelCountdowns() {
   boxes.forEach(box => {
     const orderId = box.getAttribute('data-cancel-order-id');
     const order = latestOrdersCache.find(o => o._id === orderId);
-    if (!order || ['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(order.orderStatus)) {
+    if (!order || TERMINAL_ORDER_STATUSES.has(String(order.orderStatus || '').trim())) {
       box.remove();
       return;
     }
@@ -3917,34 +4096,51 @@ function renderCustomerOrders(orders) {
   });
 
   const liveOrders = (Array.isArray(orders) ? orders : []).filter(isOrderCurrentlyLive);
-  const nonTerminal = o => !['Delivered', 'Rejected by Seller', 'Cancelled by Customer'].includes(o.orderStatus);
+  const ordersContainer = document.getElementById('customer-orders-list');
 
-  document.getElementById('customer-orders-list').innerHTML = liveOrders.map(o => {
-    const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
-    const canCancel = remMs > 0;
-    return `
-      <div class="order-card">
-        <div class="order-top">
-          <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
-          <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
-        </div>
-        <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
-        ${renderOrderStatusStepper(o)}
-        <p style="margin-top:8px; font-size:0.84rem;">
-          Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
-          ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
-          · <span class="paid-tag">${o.paymentStatus}</span>
-        </p>
-        ${canCancel ? `
-          <div class="cancel-window-box" data-cancel-order-id="${o._id}">
-            <span>Cancel window: <strong data-cancel-timer>${formatCountdown(remMs)}</strong> left</span>
-            <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${o._id}')">Cancel Order</button>
+  if (ordersContainer) {
+    if (typeof renderOrdersCollectionHtmlMod === 'function') {
+      ordersContainer.innerHTML = renderOrdersCollectionHtmlMod(liveOrders, {
+        getRemainingCancelMs,
+        formatCountdown,
+        getStatusBadgeClass,
+        maskUtr,
+        renderChatBox,
+        renderOrderStatusStepper,
+        viewerRole: 'customer',
+        currentUser,
+        activeCollege
+      });
+    } else {
+      const nonTerminal = o => !TERMINAL_ORDER_STATUSES.has(String(o.orderStatus || '').trim());
+      ordersContainer.innerHTML = liveOrders.map(o => {
+        const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
+        const canCancel = remMs > 0;
+        return `
+          <div class="order-card">
+            <div class="order-top">
+              <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+            </div>
+            <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+            ${renderOrderStatusStepper(o)}
+            <p style="margin-top:8px; font-size:0.84rem;">
+              Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
+              ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+              · <span class="paid-tag">${o.paymentStatus}</span>
+            </p>
+            ${canCancel ? `
+              <div class="cancel-window-box" data-cancel-order-id="${o._id}">
+                <span>Cancel window: <strong data-cancel-timer>${formatCountdown(remMs)}</strong> left</span>
+                <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${o._id}')">Cancel Order</button>
+              </div>
+            ` : ''}
+            ${renderChatBox(o, true, 'customer')}
           </div>
-        ` : ''}
-        ${renderChatBox(o, true, 'customer')}
-      </div>
-    `;
-  }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
+        `;
+      }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
+    }
+  }
 
   document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
     const oid = listEl.id.replace('chat-list-', '');

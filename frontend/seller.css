@@ -23,6 +23,15 @@
   vertical-align: middle;
 }
 
+#sprof-password-section .field-label {
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+#sprof-password-section .profile-input-field {
+  margin-top: 0;
+}
+
 .seller-publish-panel,
 .seller-orders-panel {
   min-width: 0;
@@ -78,7 +87,7 @@
 }
 
 .seller-order-actions {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -153,4 +162,46 @@
   .seller-order-actions button {
     flex: 1 1 auto;
   }
+}
+
+/* ================= UNIFIED CLEAN RED ALERT TEXT (NO BOX / NO BACKGROUND) ================= */
+#sprof-password-error,
+#seller-error,
+#seller-profile-error,
+#dish-error,
+#food-error,
+.seller-error,
+.form-error,
+.inline-error,
+.error-banner,
+.alert-error,
+[id$="-error"] {
+  display: block;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  margin-top: 6px;
+  margin-bottom: 4px;
+  color: #dc2626 !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+#sprof-password-error:empty,
+#seller-error:empty,
+#seller-profile-error:empty,
+#dish-error:empty,
+#food-error:empty,
+.seller-error:empty,
+.form-error:empty,
+.inline-error:empty,
+.error-banner:empty,
+.alert-error:empty,
+[id$="-error"]:empty {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }

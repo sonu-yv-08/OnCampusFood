@@ -1,11 +1,24 @@
 import { Client, Account, ID, OAuthProvider } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
+const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
+
 let cachedClient = null;
 let cachedAccount = null;
 let cachedConfig = {
   endpoint: 'https://sgp.cloud.appwrite.io/v1',
   projectId: '6b1ee03500170d904dc6'
 };
+
+function hasAcceptedAllCookies() {
+  try {
+    const raw = localStorage.getItem(COOKIE_CONSENT_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw);
+    return parsed?.cookies !== false;
+  } catch {
+    return true;
+  }
+}
 
 function normalizeAuthError(err, fallbackMsg) {
   const rawMsg = String(err?.message || '').trim();
@@ -45,9 +58,15 @@ async function loadAppwriteConfig() {
     if (res.ok) {
       const data = await res.json();
       if (data?.appwrite?.endpoint && data?.appwrite?.projectId) {
+        const nextEndpoint = String(data.appwrite.endpoint).trim();
+        const nextProjectId = String(data.appwrite.projectId).trim();
+        if (nextEndpoint !== cachedConfig.endpoint || nextProjectId !== cachedConfig.projectId) {
+          cachedClient = null;
+          cachedAccount = null;
+        }
         cachedConfig = {
-          endpoint: String(data.appwrite.endpoint).trim(),
-          projectId: String(data.appwrite.projectId).trim()
+          endpoint: nextEndpoint,
+          projectId: nextProjectId
         };
       }
     }
@@ -189,6 +208,10 @@ export async function completePasswordResetFromUrl(newPassword) {
 
 export async function verifyAppwritePasswordLogin(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !password) {
+    return { verified: false, emailVerified: false };
+  }
+
   const account = await getAppwriteAccount();
 
   try {
@@ -277,10 +300,15 @@ export async function handleGoogleOAuthCallback() {
 
 export async function signInWithGoogleOAuth() {
   const account = await getAppwriteAccount();
-  const successUrl = `${window.location.origin}/index.html?oauth=google`;
+  const allCookies = hasAcceptedAllCookies();
+  const successUrl = `${window.location.origin}/index.html?oauth=google${allCookies ? '' : '&essentialOnly=1'}`;
   const failureUrl = `${window.location.origin}/index.html?oauth=failed`;
 
-  account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
+  try {
+    account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
+  } catch (err) {
+    throw normalizeAuthError(err, 'Could not start Google Sign-In.');
+  }
   return null;
 }
 

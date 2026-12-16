@@ -380,10 +380,7 @@ input:focus, select:focus {
 }
 
 .pass-toggle-btn {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  transform: translateY(-50%);
+  position: relative;
   width: 30px;
   height: 30px;
   min-height: 30px;
@@ -394,8 +391,16 @@ input:focus, select:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   border-bottom: none !important;
   box-shadow: none !important;
+}
+
+.auth-req-input-wrap .pass-toggle-btn {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
 }
 
 .pass-toggle-btn:hover:not(:disabled) {
@@ -403,7 +408,7 @@ input:focus, select:focus {
   background: var(--surface-warm);
 }
 
-.pass-toggle-btn:active:not(:disabled) {
+.auth-req-input-wrap .pass-toggle-btn:active:not(:disabled) {
   transform: translateY(-50%);
 }
 
@@ -756,14 +761,7 @@ input:focus, select:focus {
 }
 
 .profile-input-field {
-  .profile-input-field .auth-req-star {
-  display: none !important;
-}
-
-.profile-input-field > input,
-.profile-input-field > select {
-  padding-left: 0 !important;
-}
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -774,6 +772,19 @@ input:focus, select:focus {
   background: var(--surface);
   border: 1.5px solid var(--border);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.profile-input-field .auth-req-star {
+  display: none !important;
+}
+
+.profile-input-field > input,
+.profile-input-field > select {
+  padding-left: 0 !important;
+}
+
+.profile-input-field.has-pass-toggle > input {
+  padding-right: 36px !important;
 }
 
 .profile-input-field:focus-within:not(.is-locked) {
@@ -832,6 +843,73 @@ input:focus, select:focus {
   margin-top: 18px;
   min-height: 46px;
   border-radius: 12px;
+}
+
+/* Cookie Consent Banner (Website Native Style) */
+.ocf-cookie-banner,
+#ocf-cookie-consent-modal {
+  position: fixed !important;
+  left: 50% !important;
+  bottom: 18px !important;
+  transform: translateX(-50%) !important;
+  width: min(94vw, 560px) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 16px !important;
+  padding: 16px 18px !important;
+  box-shadow: var(--shadow-md) !important;
+  z-index: 300 !important;
+  font-family: inherit !important;
+}
+
+.ocf-cookie-banner strong,
+#ocf-cookie-consent-modal strong {
+  color: var(--ink) !important;
+  font-family: 'Fraunces', serif;
+  font-size: 1rem !important;
+}
+
+.ocf-cookie-banner p,
+#ocf-cookie-consent-modal p {
+  color: var(--ink-secondary) !important;
+  font-size: 0.83rem !important;
+}
+
+.ocf-cookie-banner a,
+#ocf-cookie-consent-modal a {
+  color: var(--brand-hover) !important;
+  font-weight: 700;
+}
+
+#ocf-decline-cookies-btn {
+  background: var(--surface-warm) !important;
+  border: 1.5px solid var(--border) !important;
+  color: var(--ink) !important;
+  border-radius: var(--radius-sm) !important;
+  padding: 8px 14px !important;
+  min-height: 36px;
+  font-weight: 700 !important;
+}
+
+#ocf-decline-cookies-btn:hover {
+  border-color: var(--espresso) !important;
+  background: #E9DEC9 !important;
+}
+
+#ocf-accept-all-cookies-btn {
+  background: var(--brand) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  border-bottom: 2px solid #B5310E !important;
+  border-radius: var(--radius-sm) !important;
+  padding: 8px 16px !important;
+  min-height: 36px;
+  font-weight: 700 !important;
+}
+
+#ocf-accept-all-cookies-btn:hover {
+  background: var(--brand-hover) !important;
 }
 
 /* Profile Photo Crop & Resize Modal */
@@ -1413,12 +1491,9 @@ input:focus, select:focus {
   gap: 6px;
   margin-top: 12px;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--brand-tint);
-  border: 1px solid #FDBA74;
-  color: var(--brand-hover);
+  color: black;
   font-size: 0.76rem;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -2368,6 +2443,11 @@ input:focus, select:focus {
     padding-bottom: 86px;
   }
 
+  .ocf-cookie-banner,
+  #ocf-cookie-consent-modal {
+    bottom: 76px !important;
+  }
+
   .mobile-cart-bar {
     position: fixed;
     left: 14px;
@@ -2573,4 +2653,58 @@ input:focus, select:focus {
   .food-grid {
     gap: 9px;
   }
+}
+
+/* ================= UNIFIED CLEAN RED ALERT TEXT (NO BOX / NO BACKGROUND) ================= */
+#profile-password-error,
+#auth-error,
+#login-error,
+#signup-error,
+#register-error,
+#forgot-error,
+#reset-error,
+#checkout-error,
+#admin-login-error,
+#admin-error,
+#seller-error,
+.auth-error,
+.form-error,
+.inline-error,
+.error-banner,
+.alert-error,
+[id$="-error"] {
+  display: block;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  margin-top: 6px;
+  margin-bottom: 4px;
+  color: #dc2626 !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+#profile-password-error:empty,
+#auth-error:empty,
+#login-error:empty,
+#signup-error:empty,
+#register-error:empty,
+#forgot-error:empty,
+#reset-error:empty,
+#checkout-error:empty,
+#admin-login-error:empty,
+#admin-error:empty,
+#seller-error:empty,
+.auth-error:empty,
+.form-error:empty,
+.inline-error:empty,
+.error-banner:empty,
+.alert-error:empty,
+[id$="-error"]:empty {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }

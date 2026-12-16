@@ -6,6 +6,16 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'oncampusfood_super_secret_key_2026';
 const TWO_MIN_CANCEL_MS = 2 * 60 * 1000;
 
+const TERMINAL_ORDER_STATUSES = new Set([
+  'Delivered',
+  'Closed',
+  'Closed by Seller',
+  'Rejected',
+  'Rejected by Seller',
+  'Cancelled',
+  'Cancelled by Customer'
+]);
+
 const ALLOWED_ORDER_STATUSES = new Set([
   'Pending Seller Approval',
   'Order Confirmed',
@@ -14,6 +24,8 @@ const ALLOWED_ORDER_STATUSES = new Set([
   'On the Way',
   'Out for Delivery',
   'Delivered',
+  'Closed',
+  'Closed by Seller',
   'Cancelled',
   'Cancelled by Customer',
   'Rejected',
@@ -24,8 +36,11 @@ const ALLOWED_PAYMENT_STATUSES = new Set([
   'Verification Pending',
   'COD Pending',
   'Paid',
+  'Verified & Paid',
   'Failed',
-  'Refunded'
+  'Rejected',
+  'Refunded',
+  'Cancelled'
 ]);
 
 function authenticate(req, res, next) {
@@ -50,6 +65,75 @@ async function getCallerUser(req) {
 
 function getDocId(doc) {
   return String(doc?._id || doc?.$id || '').trim();
+}
+
+function parseOrderSellerIds(order, parsedItems = []) {
+  const ids = new Set();
+  if (order?.sellerId) ids.add(String(order.sellerId).trim());
+  if (Array.isArray(order?.sellerIds)) {
+    order.sellerIds.forEach(id => id && ids.add(String(id).trim()));
+  } else if (typeof order?.sellerIds === 'string' && order.sellerIds.trim()) {
+    try {
+      const arr = JSON.parse(order.sellerIds);
+      if (Array.isArray(arr)) arr.forEach(id => id && ids.add(String(id).trim()));
+    } catch {
+      order.sellerIds.split(',').forEach(id => id.trim() && ids.add(id.trim()));
+    }
+  }
+  if (Array.isArray(parsedItems)) {
+    parsedItems.forEach(item => {
+      if (item?.sellerId) ids.add(String(item.sellerId).trim());
+    });
+  }
+  return Array.from(ids).filter(Boolean);
+}
+
+function isOrderForSeller(order, sellerSellerIds, caller) {
+  const callerId = getDocId(caller).toLowerCase();
+  const callerShop = String(caller?.shopName || '').trim().toLowerCase();
+  const primarySeller = String(order?.sellerId || '').trim().toLowerCase();
+
+  if (callerId && primarySeller === callerId) return true;
+  if (callerId && sellerSellerIds.some(id => String(id).toLowerCase() === callerId)) return true;
+  if (callerShop && primarySeller === callerShop) return true;
+  if (callerShop && sellerSellerIds.some(id => String(id).toLowerCase() === callerShop)) return true;
+  return false;
+}
+
+async function safeCreateOrderRow(orderDoc) {
+  const payload = { ...orderDoc };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return await createRow(TABLES.orders, payload);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const unknownAttrMatch = msg.match(/Unknown attribute:\s*"([^"]+)"/i);
+      if (unknownAttrMatch && unknownAttrMatch[1] && Object.prototype.hasOwnProperty.call(payload, unknownAttrMatch[1])) {
+        delete payload[unknownAttrMatch[1]];
+        continue;
+      }
+      throw err;
+    }
+  }
+  return createRow(TABLES.orders, payload);
+}
+
+async function safeUpdateOrderRow(orderId, updates) {
+  const payload = { ...updates };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return await updateRow(TABLES.orders, orderId, payload);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const unknownAttrMatch = msg.match(/Unknown attribute:\s*"([^"]+)"/i);
+      if (unknownAttrMatch && unknownAttrMatch[1] && Object.prototype.hasOwnProperty.call(payload, unknownAttrMatch[1])) {
+        delete payload[unknownAttrMatch[1]];
+        continue;
+      }
+      throw err;
+    }
+  }
+  return updateRow(TABLES.orders, orderId, payload);
 }
 
 // Generate Dynamic UPI QR Link
@@ -100,6 +184,7 @@ router.post('/place', authenticate, async (req, res) => {
       normalizedItems.push({
         ...rawItem,
         qty,
+        quantity: qty,
         price
       });
     }
@@ -112,6 +197,9 @@ router.post('/place', authenticate, async (req, res) => {
     const method = String(paymentMethod || 'COD').toUpperCase() === 'UPI_QR' ? 'UPI_QR' : 'COD';
     const cleanUtr = String(utrNumber || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
     const orderPlacedAt = Number(placedAt) > 0 ? Number(placedAt) : Date.now();
+    const resolvedSellerIds = Array.isArray(sellerIds) && sellerIds.length
+      ? sellerIds.map(id => String(id).trim()).filter(Boolean)
+      : parseOrderSellerIds({ sellerId: 'campus_store' }, normalizedItems);
 
     const orderDoc = {
       customerId: callerId,
@@ -120,7 +208,8 @@ router.post('/place', authenticate, async (req, res) => {
       college: String(college || caller.college || '').trim().slice(0, 150),
       deliveryAddress: String(deliveryAddress || '').trim().slice(0, 255),
       items: JSON.stringify(normalizedItems),
-      sellerId: Array.isArray(sellerIds) && sellerIds[0] ? String(sellerIds[0]).trim().slice(0, 100) : 'campus_store',
+      sellerId: resolvedSellerIds[0] ? String(resolvedSellerIds[0]).slice(0, 100) : 'campus_store',
+      sellerIds: JSON.stringify(resolvedSellerIds),
       totalAmount: computedTotal,
       paymentMethod: method,
       paymentStatus: method === 'UPI_QR' ? 'Verification Pending' : 'COD Pending',
@@ -130,10 +219,13 @@ router.post('/place', authenticate, async (req, res) => {
       placedAt: orderPlacedAt
     };
 
-    const created = await createRow(TABLES.orders, orderDoc);
+    const created = await safeCreateOrderRow(orderDoc);
+    const createdId = getDocId(created);
     res.status(201).json({
       ...created,
+      _id: createdId,
       items: normalizedItems,
+      sellerIds: resolvedSellerIds,
       chat: []
     });
   } catch (err) {
@@ -155,12 +247,19 @@ router.get('/', authenticate, async (req, res) => {
       let chat = [];
       try { items = typeof o.items === 'string' ? JSON.parse(o.items) : (o.items || []); } catch {}
       try { chat = typeof o.chat === 'string' ? JSON.parse(o.chat) : (o.chat || []); } catch {}
-      return { ...o, items, chat };
+      const sIds = parseOrderSellerIds(o, items);
+      return {
+        ...o,
+        _id: getDocId(o),
+        items,
+        sellerIds: sIds,
+        chat: Array.isArray(chat) ? chat : []
+      };
     });
 
     const filtered = parsed.filter(o => {
       if (caller.role === 'admin') return true;
-      if (caller.role === 'seller') return String(o.sellerId) === callerId;
+      if (caller.role === 'seller') return isOrderForSeller(o, o.sellerIds, caller);
       return String(o.customerId) === callerId;
     }).sort((a, b) => (Number(b.placedAt) || 0) - (Number(a.placedAt) || 0));
 
@@ -171,7 +270,7 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
-// Update Order Status (Order Customer cancelling within window, Order's Seller, or Admin)
+// Update Order Status (Customer 2-min cancel, Seller close/update until end, or Admin)
 router.put('/status/:id', authenticate, async (req, res) => {
   try {
     const caller = await getCallerUser(req);
@@ -182,7 +281,11 @@ router.put('/status/:id', authenticate, async (req, res) => {
 
     const callerId = getDocId(caller);
     const orderId = getDocId(order);
-    const isSellerOwner = caller.role === 'seller' && String(order.sellerId) === callerId;
+    let parsedItems = [];
+    try { parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []); } catch {}
+    const orderSellerIds = parseOrderSellerIds(order, parsedItems);
+
+    const isSellerOwner = caller.role === 'seller' && isOrderForSeller(order, orderSellerIds, caller);
     const isCustomerOwner = String(order.customerId) === callerId;
 
     const nextOrderStatus = req.body.orderStatus ? String(req.body.orderStatus).trim() : order.orderStatus;
@@ -194,20 +297,21 @@ router.put('/status/:id', authenticate, async (req, res) => {
       isCustomerOwner &&
       (nextOrderStatus === 'Cancelled by Customer' || nextOrderStatus === 'Cancelled');
 
+    const isSellerClosing =
+      (isSellerOwner || caller.role === 'admin') &&
+      (nextOrderStatus === 'Closed by Seller' || nextOrderStatus === 'Closed');
+
     if (isCustomerCancelling) {
-      const terminalStatuses = new Set([
-        'Delivered',
-        'Rejected',
-        'Rejected by Seller',
-        'Cancelled',
-        'Cancelled by Customer'
-      ]);
-      if (terminalStatuses.has(String(order.orderStatus || ''))) {
+      if (TERMINAL_ORDER_STATUSES.has(String(order.orderStatus || ''))) {
         return res.status(400).json({ message: 'This order can no longer be cancelled.' });
       }
       const placedMs = Number(order.placedAt) || Date.parse(order.createdAt || '') || 0;
       if (placedMs && (Date.now() - placedMs) > TWO_MIN_CANCEL_MS) {
         return res.status(400).json({ message: '2-minute cancellation window has expired.' });
+      }
+    } else if (isSellerClosing) {
+      if (TERMINAL_ORDER_STATUSES.has(String(order.orderStatus || ''))) {
+        return res.status(400).json({ message: 'Order is already closed or completed.' });
       }
     } else if (caller.role !== 'admin' && !isSellerOwner) {
       return res.status(403).json({ message: 'Forbidden: aap is order ka status update nahi kar sakte.' });
@@ -221,11 +325,16 @@ router.put('/status/:id', authenticate, async (req, res) => {
       }
       updates.paymentStatus = nextPaymentStatus;
     }
+    if (req.body.closeReason) {
+      updates.closeReason = String(req.body.closeReason).trim().slice(0, 200);
+    }
     if (nextOrderStatus === 'Delivered') {
       updates.deliveredAt = new Date().toISOString();
+    } else if (nextOrderStatus === 'Closed by Seller' || nextOrderStatus === 'Closed') {
+      updates.closedAt = new Date().toISOString();
     }
 
-    await updateRow(TABLES.orders, orderId, updates);
+    await safeUpdateOrderRow(orderId, updates);
     res.json({ message: 'Order status updated!', ...updates });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -233,7 +342,7 @@ router.put('/status/:id', authenticate, async (req, res) => {
 });
 
 // Add Chat Message to Order (Order customer, seller, or admin only)
-router.post('/:id/chat', authenticate, async (req, res) => {
+router.post(['/:id/chat', '/:id/messages'], authenticate, async (req, res) => {
   try {
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
@@ -243,8 +352,12 @@ router.post('/:id/chat', authenticate, async (req, res) => {
 
     const callerId = getDocId(caller);
     const orderId = getDocId(order);
+    let parsedItems = [];
+    try { parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []); } catch {}
+    const orderSellerIds = parseOrderSellerIds(order, parsedItems);
+
     const isCustomer = String(order.customerId) === callerId;
-    const isSeller = String(order.sellerId) === callerId;
+    const isSeller = isOrderForSeller(order, orderSellerIds, caller);
     if (caller.role !== 'admin' && !isCustomer && !isSeller) {
       return res.status(403).json({ message: 'Forbidden: aap is order ki chat mein message nahi bhej sakte.' });
     }
@@ -256,14 +369,16 @@ router.post('/:id/chat', authenticate, async (req, res) => {
 
     let chat = [];
     try { chat = typeof order.chat === 'string' ? JSON.parse(order.chat) : (order.chat || []); } catch {}
+    if (!Array.isArray(chat)) chat = [];
 
+    const senderName = String(req.body.sender || caller.shopName || caller.name || caller.role || 'User').slice(0, 80);
     chat.push({
-      sender: String(caller.name || caller.role || 'User').slice(0, 80),
+      sender: senderName,
       text: messageText,
       time: Date.now()
     });
 
-    await updateRow(TABLES.orders, orderId, { chat: JSON.stringify(chat) });
+    await safeUpdateOrderRow(orderId, { chat: JSON.stringify(chat) });
     res.json({ message: 'Sent', chat });
   } catch (err) {
     res.status(500).json({ message: err.message });

@@ -24,7 +24,7 @@ const tablesDB = new sdk.TablesDB(client);
 
 function normalizeDoc(doc) {
   if (!doc || typeof doc !== 'object') return null;
-  const id = doc.$id || doc._id || doc.id || '';
+  const id = String(doc.$id || doc._id || doc.id || '').trim();
   const clean = { ...doc };
   delete clean.$id;
   delete clean.$collectionId;
@@ -37,7 +37,12 @@ function normalizeDoc(doc) {
 
 async function listRows(collectionId, queries = []) {
   try {
-    const res = await tablesDB.listRows({ databaseId: DATABASE_ID, tableId: collectionId, queries }); return (res.rows || []).map(normalizeDoc);
+    const res = await tablesDB.listRows({
+      databaseId: DATABASE_ID,
+      tableId: collectionId,
+      queries
+    });
+    return (res.rows || []).map(normalizeDoc).filter(Boolean);
   } catch (err) {
     console.error(`Appwrite listRows [${collectionId}] Error:`, err.message);
     throw err;
@@ -45,8 +50,14 @@ async function listRows(collectionId, queries = []) {
 }
 
 async function getRow(collectionId, documentId) {
+  const cleanId = String(documentId || '').trim();
+  if (!cleanId) return null;
   try {
-    const doc = await tablesDB.getRow({ databaseId: DATABASE_ID, tableId: collectionId, rowId: documentId });
+    const doc = await tablesDB.getRow({
+      databaseId: DATABASE_ID,
+      tableId: collectionId,
+      rowId: cleanId
+    });
     return normalizeDoc(doc);
   } catch (err) {
     if (err.code === 404) return null;
@@ -55,8 +66,14 @@ async function getRow(collectionId, documentId) {
 }
 
 async function createRow(collectionId, data, documentId = sdk.ID.unique()) {
+  const cleanId = String(documentId || '').trim() || sdk.ID.unique();
   try {
-    const doc = await tablesDB.createRow({ databaseId: DATABASE_ID, tableId: collectionId, rowId: documentId, data });
+    const doc = await tablesDB.createRow({
+      databaseId: DATABASE_ID,
+      tableId: collectionId,
+      rowId: cleanId,
+      data
+    });
     return normalizeDoc(doc);
   } catch (err) {
     console.error(`Appwrite createRow [${collectionId}] Error:`, err.message);
@@ -65,8 +82,17 @@ async function createRow(collectionId, data, documentId = sdk.ID.unique()) {
 }
 
 async function updateRow(collectionId, documentId, data) {
+  const cleanId = String(documentId || '').trim();
+  if (!cleanId) {
+    throw new Error(`Missing documentId for updateRow [${collectionId}]`);
+  }
   try {
-    const doc = await tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: collectionId, rowId: documentId, data });
+    const doc = await tablesDB.updateRow({
+      databaseId: DATABASE_ID,
+      tableId: collectionId,
+      rowId: cleanId,
+      data
+    });
     return normalizeDoc(doc);
   } catch (err) {
     console.error(`Appwrite updateRow [${collectionId}] Error:`, err.message);
@@ -75,8 +101,16 @@ async function updateRow(collectionId, documentId, data) {
 }
 
 async function deleteRow(collectionId, documentId) {
+  const cleanId = String(documentId || '').trim();
+  if (!cleanId) {
+    throw new Error(`Missing documentId for deleteRow [${collectionId}]`);
+  }
   try {
-    await tablesDB.deleteRow({ databaseId: DATABASE_ID, tableId: collectionId, rowId: documentId });
+    await tablesDB.deleteRow({
+      databaseId: DATABASE_ID,
+      tableId: collectionId,
+      rowId: cleanId
+    });
     return true;
   } catch (err) {
     console.error(`Appwrite deleteRow [${collectionId}] Error:`, err.message);
@@ -96,4 +130,3 @@ module.exports = {
   updateRow,
   deleteRow
 };
-

@@ -72,7 +72,7 @@
                 <option value="Crispy Aloo Samosa (2 Pcs)|30|Snacks">15. Crispy Aloo Samosa (2 Pcs) — ₹30</option>
               </optgroup>
               <optgroup label="Custom Item">
-                <option value="OTHER">+ Other (Add Custom Product Name & Price)</option>
+                <option value="OTHER">+ Other (Add Custom Product Name &amp; Price)</option>
               </optgroup>
             </select>
 
@@ -86,16 +86,16 @@
 
             <label for="food-category" class="field-label">Category *</label>
             <select id="food-category" required onchange="syncMarketplacePhotoRequirement()">
-              <option value="Snacks">Snacks & Chips</option>
-              <option value="Biscuits">Biscuits & Cookies</option>
-              <option value="Meals">Meals & Rolls</option>
-              <option value="Beverages">Coffee & Drinks</option>
+              <option value="Snacks">Snacks &amp; Chips</option>
+              <option value="Biscuits">Biscuits &amp; Cookies</option>
+              <option value="Meals">Meals &amp; Rolls</option>
+              <option value="Beverages">Coffee &amp; Drinks</option>
               <option value="Marketplace">Marketplace</option>
             </select>
 
             <label class="availability-toggle">
               <input type="checkbox" id="food-available" checked />
-              <span>Mark as Available Now (Uncheck to list as Black & White / Unavailable)</span>
+              <span>Mark as Available Now (Uncheck to list as Black &amp; White / Unavailable)</span>
             </label>
 
             <div class="photo-upload-box">
@@ -103,7 +103,7 @@
                 <span class="file-picker-icon">📷</span>
                 <div>
                   <strong id="file-picker-title">Choose Product Photo from Device</strong>
-                  <span id="photo-req-hint" class="muted" style="display:block; font-size:0.76rem;">Optional for Snacks, Biscuits, Meals & Beverages • Mandatory for Marketplace</span>
+                  <span id="photo-req-hint" class="muted" style="display:block; font-size:0.76rem;">Optional for Snacks, Biscuits, Meals &amp; Beverages • Mandatory for Marketplace</span>
                 </div>
               </label>
               <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
@@ -123,7 +123,7 @@
           </form>
 
           <h3 class="seller-menu-heading">Your Listed Products</h3>
-          <p class="muted" style="font-size:0.8rem;">Toggle availability anytime — unavailable items turn black & white and cannot be ordered.</p>
+          <p class="muted" style="font-size:0.8rem;">Toggle availability anytime — unavailable items turn black &amp; white and cannot be ordered.</p>
           <div id="seller-menu-list" class="seller-menu-list"></div>
         </div>
 
@@ -131,7 +131,7 @@
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
             <div>
               <h3>Incoming Student Orders</h3>
-              <p class="muted">Accept or reject orders and chat directly with students.</p>
+              <p class="muted">Accept, manage, or close orders and chat directly with students.</p>
             </div>
             <a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>
           </div>
@@ -198,6 +198,23 @@
           <select id="sprof-college"></select>
         </div>
 
+        <div id="sprof-password-section" style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(0,0,0,0.08);">
+          <label id="sprof-pass-heading" for="sprof-new-password" class="field-label" style="display:flex; align-items:center; justify-content:space-between;">
+            <span>Create / Change Password (for Email Login)</span>
+            <span id="sprof-pass-badge" style="font-size:0.72rem; font-weight:700; color:#ea580c;">Optional</span>
+          </label>
+          <p id="sprof-pass-hint" class="muted" style="font-size:0.78rem; margin:2px 0 8px;">
+            Set a password here so you can also log in directly using your email and password.
+          </p>
+          <div class="profile-input-field" style="margin-bottom:8px;">
+            <input type="password" id="sprof-new-password" minlength="6" autocomplete="new-password" placeholder="Create Password (min 6 characters)" oninput="validateSellerPasswordLive()" onblur="validateSellerPasswordLive()" />
+          </div>
+          <div class="profile-input-field">
+            <input type="password" id="sprof-confirm-password" minlength="6" autocomplete="new-password" placeholder="Confirm Password" oninput="validateSellerPasswordLive()" onblur="validateSellerPasswordLive()" />
+          </div>
+          <small id="sprof-password-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.8rem; font-weight:600;"></small>
+        </div>
+
         <button type="submit" id="sprof-save-btn" class="btn-primary full profile-save-btn">Save Profile</button>
       </form>
     </div>
@@ -230,7 +247,7 @@
   <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-bottom">
-        <span>Designed & Developed by <strong>Sonu Kumar</strong></span>
+        <span>Designed &amp; Developed by <strong>Sonu Kumar</strong></span>
         <span class="footer-dot">•</span>
         <span>© 2026 OnCampusFood. All rights reserved.</span>
       </div>
@@ -247,6 +264,13 @@
     ];
     const FALLBACK_DEFAULT = '';
     const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
+    const TERMINAL_ORDER_STATUSES = new Set([
+      'Delivered',
+      'Closed',
+      'Closed by Seller',
+      'Rejected by Seller',
+      'Cancelled by Customer'
+    ]);
 
     let DEFAULT_COLLEGE = FALLBACK_DEFAULT;
     let getSelectedCollege = (fb = FALLBACK_DEFAULT) => {
@@ -292,10 +316,10 @@
     const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 
     const DEFAULT_CATEGORY_OPTIONS_HTML = `
-      <option value="Snacks">Snacks & Chips</option>
-      <option value="Biscuits">Biscuits & Cookies</option>
-      <option value="Meals">Meals & Rolls</option>
-      <option value="Beverages">Coffee & Drinks</option>
+      <option value="Snacks">Snacks &amp; Chips</option>
+      <option value="Biscuits">Biscuits &amp; Cookies</option>
+      <option value="Meals">Meals &amp; Rolls</option>
+      <option value="Beverages">Coffee &amp; Drinks</option>
       <option value="Marketplace">Marketplace</option>
     `;
 
@@ -579,6 +603,44 @@
       }
     }
 
+    function validateSellerPasswordLive() {
+      const p1El = document.getElementById('sprof-new-password');
+      const p2El = document.getElementById('sprof-confirm-password');
+      const errEl = document.getElementById('sprof-password-error');
+      if (!p1El || !p2El || !errEl) return true;
+
+      const p1 = p1El.value;
+      const p2 = p2El.value;
+
+      if (!p1 && !p2) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+        return true;
+      }
+
+      if (p1.length > 0 && p1.length < 6) {
+        errEl.textContent = 'Password must be at least 6 characters long.';
+        errEl.classList.remove('hidden');
+        return false;
+      }
+
+      if (p2.length > 0 && p1 !== p2) {
+        errEl.textContent = 'Passwords do not match.';
+        errEl.classList.remove('hidden');
+        return false;
+      }
+
+      if (p2.length === 0 && p1.length >= 6) {
+        errEl.textContent = 'Please confirm your password.';
+        errEl.classList.remove('hidden');
+        return false;
+      }
+
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+      return true;
+    }
+
     function openSellerProfileModal() {
       if (!currentUser) return;
       sellerProfilePhotoDataUrl = currentUser.profilePhoto || '';
@@ -591,6 +653,29 @@
         document.getElementById('sprof-college'),
         getSelectedCollege(currentUser.college || DEFAULT_COLLEGE)
       );
+
+      const p1 = document.getElementById('sprof-new-password');
+      const p2 = document.getElementById('sprof-confirm-password');
+      const errEl = document.getElementById('sprof-password-error');
+      const badge = document.getElementById('sprof-pass-badge');
+      const hint = document.getElementById('sprof-pass-hint');
+      if (p1) p1.value = '';
+      if (p2) p2.value = '';
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+
+      const isGoogleOnly = String(currentUser?.authProvider || '').includes('google') && !currentUser?.hasPassword;
+      if (badge) {
+        badge.innerText = isGoogleOnly ? 'Recommended' : 'Optional';
+        badge.style.color = isGoogleOnly ? '#16a34a' : '#ea580c';
+      }
+      if (hint) {
+        hint.innerText = isGoogleOnly
+          ? 'You signed in with Google. Set a password here so you can also log in directly using your email and password.'
+          : 'Leave blank to keep your current password, or enter a new password (min 6 characters).';
+      }
 
       const wrap = document.getElementById('sprof-preview-wrap');
       const imgEl = document.getElementById('sprof-preview-img');
@@ -617,10 +702,15 @@
       const phone = document.getElementById('sprof-phone').value.trim();
       const college = setSelectedCollege(document.getElementById('sprof-college').value);
       const hasFaceConfirmed = Boolean(sellerProfilePhotoDataUrl && document.getElementById('sprof-face-confirm')?.checked);
+      const newPassword = document.getElementById('sprof-new-password')?.value || '';
+      const confirmPassword = document.getElementById('sprof-confirm-password')?.value || '';
 
       if (!name || !shopName) return alert('Name and Shop Name are required.');
       if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
         return alert('Enter a valid 10-digit Indian mobile number.');
+      }
+      if ((newPassword || confirmPassword) && !validateSellerPasswordLive()) {
+        return;
       }
 
       const btn = document.getElementById('sprof-save-btn');
@@ -635,6 +725,10 @@
         profilePhoto: sellerProfilePhotoDataUrl || '',
         hasHumanFace: hasFaceConfirmed
       };
+      if (newPassword) {
+        updated.newPassword = newPassword;
+      }
+
       try {
         const uid = getUserId(currentUser);
         if (uid) {
@@ -644,13 +738,19 @@
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
-          if (ok && data?.user) {
-            currentUser = { ...currentUser, ...data.user, ...updated };
-          } else {
-            currentUser = { ...currentUser, ...updated };
+          if (!ok) {
+            return alert(data?.message || 'Could not update profile.');
           }
+          const { newPassword: _omitPass, ...safeLocal } = updated;
+          currentUser = {
+            ...currentUser,
+            ...(data?.user || {}),
+            ...safeLocal,
+            hasPassword: newPassword ? true : Boolean(data?.user?.hasPassword ?? currentUser.hasPassword)
+          };
         } else {
-          currentUser = { ...currentUser, ...updated };
+          const { newPassword: _omitPass, ...safeLocal } = updated;
+          currentUser = { ...currentUser, ...safeLocal };
         }
         localStorage.setItem('hb_user', JSON.stringify(currentUser));
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
@@ -658,13 +758,9 @@
         syncSellerVerificationUI();
         syncSellerMailLink();
         closeSellerProfileModal();
-        alert('Seller profile updated!');
+        alert(newPassword ? 'Seller profile & password saved! You can now log in with email & password too.' : 'Seller profile updated!');
       } catch {
-        currentUser = { ...currentUser, ...updated };
-        localStorage.setItem('hb_user', JSON.stringify(currentUser));
-        refreshSellerProfileButton();
-        syncSellerVerificationUI();
-        closeSellerProfileModal();
+        alert('Could not save profile to server. Please try again.');
       } finally {
         btn.disabled = false;
         btn.innerText = 'Save Profile';
@@ -902,12 +998,19 @@
       if (status === 'Pending Seller Approval') return 'badge-pending';
       if (status === 'Order Confirmed' || status === 'Delivered') return 'badge-confirmed';
       if (status === 'On the Way' || status === 'Preparing') return 'badge-way';
-      if (status === 'Rejected by Seller' || status === 'Cancelled by Customer') return 'badge-rejected';
+      if (
+        status === 'Rejected by Seller' ||
+        status === 'Cancelled by Customer' ||
+        status === 'Closed by Seller' ||
+        status === 'Closed'
+      ) {
+        return 'badge-rejected';
+      }
       return '';
     }
 
     function isSellerOrderCompleted(order) {
-      return order.orderStatus === 'Delivered' || order.paymentStatus === 'Verified & Paid';
+      return order.orderStatus === 'Delivered' || order.paymentStatus === 'Paid' || order.paymentStatus === 'Verified & Paid';
     }
 
     function getOrderSellerAmount(order, sellerId) {
@@ -1186,6 +1289,11 @@
       loadSellerOrders();
     }
 
+    async function closeOrderBySeller(orderId) {
+      if (!confirm('Are you sure you want to close this order?')) return;
+      await updateOrder(orderId, 'Closed by Seller');
+    }
+
     function renderSellerOrders(orders) {
       const activeEl = document.activeElement;
       const activeChatId = activeEl && activeEl.id && activeEl.id.startsWith('chat-input-') ? activeEl.id : null;
@@ -1204,39 +1312,49 @@
         };
       });
 
-      document.getElementById('seller-orders-list').innerHTML = orders.map(o => `
-        <div class="order-card">
-          <div class="order-top">
-            <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
-            <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+      document.getElementById('seller-orders-list').innerHTML = orders.map(o => {
+        const canCloseOrder = !TERMINAL_ORDER_STATUSES.has(String(o.orderStatus || '').trim());
+        return `
+          <div class="order-card">
+            <div class="order-top">
+              <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
+              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
+            </div>
+            <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
+            <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+            <p style="margin-top:6px; font-size:0.85rem;">
+              Mode: <strong>${o.paymentMethod}</strong> ·
+              ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
+              <span class="paid-tag">${o.paymentStatus}</span>
+            </p>
+            ${o.orderStatus === 'Pending Seller Approval' ? `
+              <div class="seller-order-actions">
+                <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Paid' : 'COD Pending'}')">
+                  Accept Order
+                </button>
+                <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Failed')">
+                  Reject Order
+                </button>
+              </div>
+            ` : ''}
+            ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
+              <div class="seller-order-actions">
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
+                <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
+                <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
+              </div>
+            ` : ''}
+            ${canCloseOrder ? `
+              <div class="seller-order-actions" style="margin-top:8px;">
+                <button type="button" class="btn-reject-order" onclick="closeOrderBySeller('${o._id}')">
+                  Close Order
+                </button>
+              </div>
+            ` : ''}
+            ${renderChatBox(o)}
           </div>
-          <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
-          <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
-          <p style="margin-top:6px; font-size:0.85rem;">
-            Mode: <strong>${o.paymentMethod}</strong> ·
-            ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
-            <span class="paid-tag">${o.paymentStatus}</span>
-          </p>
-          ${o.orderStatus === 'Pending Seller Approval' ? `
-            <div class="seller-order-actions">
-              <button type="button" class="btn-accept-order" onclick="updateOrder('${o._id}', 'Order Confirmed', '${o.paymentMethod === 'UPI_QR' ? 'Verified & Paid' : 'COD Pending'}')">
-                Accept Order
-              </button>
-              <button type="button" class="btn-reject-order" onclick="updateOrder('${o._id}', 'Rejected by Seller', 'Rejected')">
-                Reject Order
-              </button>
-            </div>
-          ` : ''}
-          ${['Order Confirmed', 'Preparing', 'On the Way'].includes(o.orderStatus) ? `
-            <div class="seller-order-actions">
-              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'Preparing')">Preparing</button>
-              <button type="button" class="btn-sm" onclick="updateOrder('${o._id}', 'On the Way')">On the Way</button>
-              <button type="button" class="btn-dark" style="padding:6px 12px; font-size:0.8rem;" onclick="updateOrder('${o._id}', 'Delivered')">Mark Delivered</button>
-            </div>
-          ` : ''}
-          ${renderChatBox(o)}
-        </div>
-      `).join('') || '<p class="muted">No incoming orders yet.</p>';
+        `;
+      }).join('') || '<p class="muted">No incoming orders yet.</p>';
 
       document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
         const oid = listEl.id.replace('chat-list-', '');
@@ -1314,9 +1432,11 @@
       sendOrderChat,
       openWhatsappForOrder,
       updateOrder,
+      closeOrderBySeller,
       loadSellerOrders,
       openSellerProfileModal,
       closeSellerProfileModal,
+      validateSellerPasswordLive,
       saveSellerProfile,
       openSellerLiveCamera,
       clearSellerProfilePhoto,
