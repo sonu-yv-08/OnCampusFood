@@ -3,4 +3,4 @@ Allow: /
 Disallow: /seller.html
 Disallow: /admin.html
 
-Sitemap: https://oncampusfood.onrender.com/sitemap.xml
+Sitemap: https://oncampusfood.me/sitemap.xml
