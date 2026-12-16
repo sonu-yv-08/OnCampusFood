@@ -2,7 +2,7 @@
 
 **On Campus Food** (also styled as **OnCampusFood**) is a campus food and snacks delivery web application built to deliver snacks, biscuits, beverages, meals, and late-night cravings directly to hostel blocks and rooms with free floor delivery.
 
-- **Live Demo:** [https://hostelbites-owo4.onrender.com](https://hostelbites-owo4.onrender.com)
+- **Live Demo:** .[https://oncampusfood.onrender.com]_(https://oncampusfood.onrender.com)
 - **Repository:** [https://github.com/sonu-yv-08/oncampusfood](https://github.com/sonu-yv-08/oncampusfood)
 
 ---
