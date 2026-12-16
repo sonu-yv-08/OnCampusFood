@@ -6,7 +6,12 @@ const { TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite'
 const { sendMail } = require('../mailer');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'oncampusfood_super_secret_key_2026';
+
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+if (!JWT_SECRET) {
+  throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET environment variable is missing!');
+}
+
 const ADMIN_MASTER_KEY = String(process.env.ADMIN_MASTER_KEY || '').trim();
 const DEFAULT_USER_ROLE = 'customer';
 
@@ -282,26 +287,25 @@ router.post('/send-verification', async (req, res) => {
     });
   } catch (err) {
     console.error('Send Verification Error:', err.message);
-    res.status(500).json({ message: 'Verification email bhejne mein error aaya: ' + err.message });
+    res.status(500).json({ message: 'Verification email bhejne mein error aaya.' });
   }
 });
 
 router.get('/verify-email-link', async (req, res) => {
   try {
     const token = String(req.query.token || '').trim();
-    const emailQuery = validateEmail(req.query.email);
     const record = pendingEmailVerifications.get(token);
 
-    const targetEmail = record?.email || emailQuery;
-    if (!targetEmail) {
+    if (!token || !record) {
       return res.redirect('/index.html?verifyError=invalid_link');
     }
 
-    if (record && Date.now() > record.expiresAt) {
+    if (Date.now() > record.expiresAt) {
       pendingEmailVerifications.delete(token);
       return res.redirect('/index.html?verifyError=expired');
     }
 
+    const targetEmail = record.email;
     verifiedEmailsSet.add(targetEmail);
     pendingEmailVerifications.delete(token);
 
@@ -392,7 +396,7 @@ router.post('/register', async (req, res) => {
     });
   } catch (err) {
     console.error('Register Error:', err.message);
-    res.status(500).json({ message: 'Registration failed: ' + err.message });
+    res.status(500).json({ message: 'Registration failed.' });
   }
 });
 
@@ -436,31 +440,35 @@ router.post('/forgot-password', async (req, res) => {
     res.json({ message: `Password reset link ${cleanEmail} par bhej diya gaya hai!` });
   } catch (err) {
     console.error('Forgot Password Error:', err.message);
-    res.status(500).json({ message: 'Reset email bhejne mein dikkat aayi: ' + err.message });
+    res.status(500).json({ message: 'Reset email bhejne mein dikkat aayi.' });
   }
 });
 
+// Strict token-verified password reset (cannot reset without valid JWT secret)
 router.post('/reset-password', async (req, res) => {
   try {
-    const { secret, email, newPassword } = req.body;
+    const { secret, newPassword } = req.body;
     if (!newPassword || String(newPassword).length < 6) {
       return res.status(400).json({ message: 'Naya password kam se kam 6 characters ka hona chahiye!' });
     }
-
-    let targetEmail = validateEmail(email);
-    if (secret) {
-      try {
-        const decoded = jwt.verify(String(secret), JWT_SECRET);
-        if (decoded?.purpose === 'password_reset' && decoded?.email) {
-          targetEmail = decoded.email;
-        }
-      } catch {
-        return res.status(400).json({ message: 'Password reset link invalid ya expire ho chuka hai!' });
-      }
+    if (!secret) {
+      return res.status(400).json({ message: 'Password reset token missing hai!' });
     }
 
+    let decoded;
+    try {
+      decoded = jwt.verify(String(secret), JWT_SECRET);
+    } catch {
+      return res.status(400).json({ message: 'Password reset link invalid ya expire ho chuka hai!' });
+    }
+
+    if (decoded?.purpose !== 'password_reset' || !decoded?.email) {
+      return res.status(400).json({ message: 'Invalid password reset token.' });
+    }
+
+    const targetEmail = validateEmail(decoded.email);
     if (!targetEmail) {
-      return res.status(400).json({ message: 'Valid email ya reset token missing hai!' });
+      return res.status(400).json({ message: 'Token mein valid email nahi mila.' });
     }
 
     if (isDesignatedAdmin(targetEmail)) {
@@ -482,7 +490,7 @@ router.post('/reset-password', async (req, res) => {
     res.json({ message: 'Password successfully reset ho gaya! Ab naye password se login karein.' });
   } catch (err) {
     console.error('Reset Password Error:', err.message);
-    res.status(500).json({ message: 'Password reset failed: ' + err.message });
+    res.status(500).json({ message: 'Password reset failed.' });
   }
 });
 
@@ -555,6 +563,56 @@ router.post('/sync-password-reset', async (req, res) => {
   }
 });
 
+// Sync password after Appwrite native recovery link (verified via Appwrite session JWT)
+router.post('/sync-appwrite-password', async (req, res) => {
+  try {
+    const cleanEmail = validateEmail(req.body.email);
+    const appwriteJwt = String(req.body.appwriteJwt || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!cleanEmail || !appwriteJwt || newPassword.length < 6 || newPassword.length > 100) {
+      return res.status(400).json({ message: 'Valid email, session token, and min 6 char password required.' });
+    }
+
+    if (isDesignatedAdmin(cleanEmail)) {
+      return res.status(403).json({ message: 'Admin password reset via token is not allowed.' });
+    }
+
+    const endpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
+    const projectId = process.env.APPWRITE_PROJECT_ID || '';
+    const verifyRes = await fetch(`${endpoint}/account`, {
+      headers: {
+        'X-Appwrite-Project': projectId,
+        'X-Appwrite-JWT': appwriteJwt
+      }
+    });
+
+    if (!verifyRes.ok) {
+      return res.status(401).json({ message: 'Appwrite session verification failed.' });
+    }
+
+    const verifiedAccount = await verifyRes.json();
+    if (validateEmail(verifiedAccount?.email) !== cleanEmail) {
+      return res.status(403).json({ message: 'Email mismatch with verified session.' });
+    }
+
+    const user = await findUserByEmail(cleanEmail);
+    if (!user) return res.status(404).json({ message: 'User not found.' });
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await safeUpdateUserRow(getDocId(user), {
+      password: hashedPassword,
+      passwordSetByUser: true,
+      isEmailVerified: true
+    });
+
+    return res.json({ message: 'Password synced with backend!' });
+  } catch (err) {
+    console.error('Sync Appwrite Password Error:', err.message);
+    return res.status(500).json({ message: 'Password sync failed.' });
+  }
+});
+
 router.post('/login', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
@@ -590,21 +648,43 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     console.error('Login Error:', err.message);
-    res.status(500).json({ message: 'Login error: ' + err.message });
+    res.status(500).json({ message: 'Login error.' });
   }
 });
 
-// Continue with Google: never assigns 'admin' role; defaults to 'customer'
+// Continue with Google: verifies Appwrite JWT on backend; never assigns 'admin' role
 router.post('/google', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
-    if (!cleanEmail) return res.status(400).json({ message: 'Valid email required!' });
+    const appwriteJwt = String(req.body.appwriteJwt || '').trim();
+
+    if (!cleanEmail || !appwriteJwt) {
+      return res.status(400).json({ message: 'Valid email and Appwrite session JWT required!' });
+    }
+
+    const endpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
+    const projectId = process.env.APPWRITE_PROJECT_ID || '';
+    const verifyRes = await fetch(`${endpoint}/account`, {
+      headers: {
+        'X-Appwrite-Project': projectId,
+        'X-Appwrite-JWT': appwriteJwt
+      }
+    });
+
+    if (!verifyRes.ok) {
+      return res.status(401).json({ message: 'Google session verification failed.' });
+    }
+
+    const verifiedAccount = await verifyRes.json();
+    if (validateEmail(verifiedAccount?.email) !== cleanEmail) {
+      return res.status(403).json({ message: 'Email mismatch with verified Google account.' });
+    }
 
     let user = await findUserByEmail(cleanEmail);
     if (!user) {
       const randomPass = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
       const newUser = {
-        name: String(req.body.name || cleanEmail.split('@')[0]).trim().slice(0, 150),
+        name: String(verifiedAccount.name || req.body.name || cleanEmail.split('@')[0]).trim().slice(0, 150),
         email: cleanEmail,
         password: randomPass,
         phone: '',
@@ -635,7 +715,7 @@ router.post('/google', async (req, res) => {
     });
   } catch (err) {
     console.error('Google Login Error:', err?.message || err);
-    res.status(500).json({ message: 'Google login error: ' + err.message });
+    res.status(500).json({ message: 'Google login error.' });
   }
 });
 
@@ -739,7 +819,7 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
       user: serializeUser(updated, DEFAULT_USER_ROLE)
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: 'Could not submit seller request.' });
   }
 });
 
@@ -750,13 +830,10 @@ router.get('/users', authenticate, async (req, res) => {
     }
     const users = await listRows(TABLES.users);
     res.json(
-      users.map(u => {
-        const { password: _pwd, ...safeUser } = u;
-        return { ...safeUser, id: getDocId(u) };
-      })
+      users.map(u => serializeUser(u))
     );
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: 'Could not load users.' });
   }
 });
 
@@ -780,7 +857,7 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
       user: serializeUser(updated, 'seller')
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: 'Could not update seller status.' });
   }
 });
 
@@ -824,7 +901,7 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
       user: serializeUser(updated, nextRole)
     });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Could not update role.' });
+    res.status(500).json({ message: 'Could not update role.' });
   }
 });
 

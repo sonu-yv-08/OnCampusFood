@@ -123,7 +123,7 @@ try {
   } else if (typeof authMod.completePasswordResetFromUrl === 'function') {
     completeAppwritePasswordRecovery = async (newPassword, emailFromUrl = '') => {
       const res = await authMod.completePasswordResetFromUrl(newPassword);
-      return { recovered: Boolean(res?.completed), email: emailFromUrl };
+      return { recovered: Boolean(res?.completed || res?.recovered), email: res?.email || emailFromUrl };
     };
   }
 
@@ -210,7 +210,6 @@ const API_URL = isLocalHost
   ? 'http://localhost:5000/api'
   : '/api';
 
-const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 const TWO_MIN_MS = 2 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
 const MAX_OLD_ORDERS = 10;
@@ -523,6 +522,7 @@ function syncAuthFieldStarVisibility() {
   }
 }
 
+// Never persist plaintext password inside localStorage signup drafts
 function saveSignupDraftFields() {
   try {
     const draft = {
@@ -533,7 +533,6 @@ function saveSignupDraftFields() {
       room: document.getElementById('auth-room')?.value || '',
       shop: document.getElementById('auth-shop')?.value || '',
       email: document.getElementById('auth-email')?.value || '',
-      password: document.getElementById('auth-password')?.value || '',
       agreedToTerms: Boolean(document.getElementById('auth-terms-agree')?.checked),
       updatedAt: Date.now()
     };
@@ -574,8 +573,6 @@ function restoreSignupDraftFields(overrideEmail = '') {
       }
     }
 
-    setFieldValue('auth-password', draft.password);
-
     const termsCb = document.getElementById('auth-terms-agree');
     if (termsCb && typeof draft.agreedToTerms === 'boolean') {
       termsCb.checked = draft.agreedToTerms;
@@ -598,7 +595,6 @@ function bindSignupDraftAutoSave() {
     'auth-room',
     'auth-shop',
     'auth-email',
-    'auth-password',
     'auth-terms-agree'
   ];
 
@@ -1101,13 +1097,6 @@ function getFallbackImageByName(name = '', category = '') {
 }
 
 let openverseCache = JSON.parse(localStorage.getItem('hb_openverse_cache')) || {};
-const inflightOpenverse = new Map();
-
-function saveOpenverseCache() {
-  try {
-    localStorage.setItem('hb_openverse_cache', JSON.stringify(openverseCache));
-  } catch {}
-}
 
 function buildSearchQuery(name = '', category = '') {
   const cleanName = String(name || '')
@@ -2383,6 +2372,12 @@ async function completeOAuthLoginIfReturned() {
     const googleUser = await handleGoogleOAuthCallback();
     if (!googleUser || !googleUser.email) return;
 
+    if (!googleUser.appwriteJwt) {
+      window.history.replaceState({}, '', './index.html');
+      showQuotaOrAuthNotice('Google session token missing. Please try signing in again.', false);
+      return;
+    }
+
     const res = await fetch(`${API_URL}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2392,7 +2387,7 @@ async function completeOAuthLoginIfReturned() {
         email: googleUser.email,
         appwriteUserId: googleUser.uid,
         firebaseUid: googleUser.uid,
-        appwriteJwt: googleUser.appwriteJwt || '',
+        appwriteJwt: googleUser.appwriteJwt,
         role: 'customer',
         college: activeCollege
       })

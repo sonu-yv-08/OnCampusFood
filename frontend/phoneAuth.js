@@ -86,6 +86,18 @@ export async function getAppwriteAccount() {
   return cachedAccount;
 }
 
+async function createSafeJwt(account) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const jwtRes = await account.createJWT();
+      if (jwtRes?.jwt) return jwtRes.jwt;
+    } catch {
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+  return '';
+}
+
 export async function sendAppwriteEmailLink(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -125,14 +137,7 @@ export async function completeEmailLinkFromUrl() {
     const me = await account.get();
     const resolvedEmail = String(me?.email || emailFromUrl).trim().toLowerCase();
     const isVerified = Boolean(resolvedEmail);
-
-    let jwtToken = '';
-    try {
-      const jwtRes = await account.createJWT();
-      jwtToken = jwtRes?.jwt || '';
-    } catch {
-      jwtToken = '';
-    }
+    const jwtToken = await createSafeJwt(account);
 
     return {
       completed: true,
@@ -192,15 +197,44 @@ export async function completePasswordResetFromUrl(newPassword) {
   const params = new URLSearchParams(window.location.search);
   const userId = (params.get('userId') || '').trim();
   const secret = (params.get('secret') || '').trim();
+  const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
 
   if (!userId || !secret) {
-    return { completed: false };
+    return { completed: false, email: emailFromUrl };
   }
 
   const account = await getAppwriteAccount();
   try {
     await account.updateRecovery(userId, secret, newPassword);
-    return { completed: true };
+
+    let resolvedEmail = emailFromUrl;
+    let appwriteJwt = '';
+    try {
+      try {
+        await account.deleteSession('current');
+      } catch {}
+      if (resolvedEmail) {
+        await account.createEmailPasswordSession(resolvedEmail, newPassword);
+        const me = await account.get();
+        resolvedEmail = String(me?.email || resolvedEmail).trim().toLowerCase();
+        appwriteJwt = await createSafeJwt(account);
+      }
+    } catch {}
+
+    // Sync new password hash into backend users table if Appwrite session JWT is active
+    if (resolvedEmail && appwriteJwt) {
+      await fetch('/api/auth/sync-appwrite-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: resolvedEmail,
+          newPassword,
+          appwriteJwt
+        })
+      }).catch(() => {});
+    }
+
+    return { completed: true, recovered: true, email: resolvedEmail };
   } catch (err) {
     throw normalizeAuthError(err, 'Password reset link is invalid or expired.');
   }
@@ -222,14 +256,7 @@ export async function verifyAppwritePasswordLogin(email, password) {
     }
     await account.createEmailPasswordSession(cleanEmail, password);
     const me = await account.get();
-
-    let jwtToken = '';
-    try {
-      const jwtRes = await account.createJWT();
-      jwtToken = jwtRes?.jwt || '';
-    } catch {
-      jwtToken = '';
-    }
+    const jwtToken = await createSafeJwt(account);
 
     return {
       verified: true,
@@ -281,12 +308,9 @@ export async function handleGoogleOAuthCallback() {
     throw new Error('Google account email was not returned by Appwrite.');
   }
 
-  let jwtToken = '';
-  try {
-    const jwtRes = await account.createJWT();
-    jwtToken = jwtRes?.jwt || '';
-  } catch {
-    jwtToken = '';
+  const jwtToken = await createSafeJwt(account);
+  if (!jwtToken) {
+    throw new Error('Could not generate session verification token. Please try Google Sign-In again.');
   }
 
   return {

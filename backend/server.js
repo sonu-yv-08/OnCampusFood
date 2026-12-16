@@ -59,10 +59,10 @@ app.use(express.urlencoded({ limit: '5mb', extended: true }));
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 30,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: FRIENDLY_ERROR_MSG }
+  message: { message: 'Too many requests. Please wait 15 minutes and try again.' }
 });
 
 const apiLimiter = rateLimit({
@@ -75,6 +75,7 @@ const apiLimiter = rateLimit({
 
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/send-verification', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
 app.use('/api', apiLimiter);
@@ -107,21 +108,23 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/test-sentry', async (req, res) => {
-  const testErr = new Error('OnCampusFood Sentry verification test error');
-  let eventId = null;
-  if (process.env.SENTRY_DSN) {
-    eventId = Sentry.captureException(testErr);
-    if (typeof Sentry.flush === 'function') {
-      await Sentry.flush(2000).catch(() => {});
+if (!isProd) {
+  app.get('/api/test-sentry', async (req, res) => {
+    const testErr = new Error('OnCampusFood Sentry verification test error');
+    let eventId = null;
+    if (process.env.SENTRY_DSN) {
+      eventId = Sentry.captureException(testErr);
+      if (typeof Sentry.flush === 'function') {
+        await Sentry.flush(2000).catch(() => {});
+      }
     }
-  }
-  return res.status(500).json({
-    message: FRIENDLY_ERROR_MSG,
-    sentrySent: Boolean(process.env.SENTRY_DSN),
-    eventId
+    return res.status(500).json({
+      message: FRIENDLY_ERROR_MSG,
+      sentrySent: Boolean(process.env.SENTRY_DSN),
+      eventId
+    });
   });
-});
+}
 
 app.use('/api/auth', authRoutes);
 app.use('/api/food', foodRoutes);

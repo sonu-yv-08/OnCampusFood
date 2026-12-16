@@ -3,7 +3,11 @@ const jwt = require('jsonwebtoken');
 const { TABLES, listRows, getRow, createRow, updateRow, deleteRow } = require('../appwrite');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'oncampusfood_super_secret_key_2026';
+
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+if (!JWT_SECRET) {
+  throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET environment variable is missing!');
+}
 
 function authenticate(req, res, next) {
   const header = String(req.headers.authorization || '');
@@ -175,7 +179,8 @@ router.post('/add', authenticate, async (req, res) => {
       _id: getDocId(created)
     });
   } catch (err) {
-    res.status(500).json({ message: 'Item add nahi ho paya: ' + err.message });
+    console.error('POST /api/food/add error:', err.message);
+    res.status(500).json({ message: 'Item add nahi ho paya. Dobara try karein.' });
   }
 });
 
@@ -197,7 +202,8 @@ router.put('/toggle/:id', authenticate, async (req, res) => {
     await safeUpdateFoodRow(itemId, { inStock });
     res.json({ _id: itemId, inStock });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('PUT /api/food/toggle error:', err.message);
+    res.status(500).json({ message: 'Stock update nahi ho paya.' });
   }
 });
 
@@ -216,7 +222,8 @@ router.delete('/marketplace/:id', authenticate, async (req, res) => {
     await deleteRow(TABLES.foodItems, getDocId(item));
     res.json({ message: 'Marketplace item deleted', reason: req.body?.reason || 'Inappropriate Product' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('DELETE /api/food/marketplace error:', err.message);
+    res.status(500).json({ message: 'Marketplace item delete nahi ho paya.' });
   }
 });
 
@@ -237,7 +244,8 @@ router.delete('/:id', authenticate, async (req, res) => {
     await deleteRow(TABLES.foodItems, itemId);
     res.json({ message: 'Item deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('DELETE /api/food error:', err.message);
+    res.status(500).json({ message: 'Item delete nahi ho paya.' });
   }
 });
 

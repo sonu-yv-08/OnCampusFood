@@ -3,7 +3,12 @@ const jwt = require('jsonwebtoken');
 const { TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'oncampusfood_super_secret_key_2026';
+
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+if (!JWT_SECRET) {
+  throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET environment variable is missing!');
+}
+
 const TWO_MIN_CANCEL_MS = 2 * 60 * 1000;
 
 const TERMINAL_ORDER_STATUSES = new Set([
@@ -149,7 +154,7 @@ router.post('/generate-upi', authenticate, (req, res) => {
   res.json({ upiId, amount: amount.toFixed(2), upiLink });
 });
 
-// Place New Order
+// Place New Order (Server-side price verification against DB foodItems)
 router.post('/place', authenticate, async (req, res) => {
   try {
     const caller = await getCallerUser(req);
@@ -172,20 +177,53 @@ router.post('/place', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Cart empty hai ya items limit exceed hui hai!' });
     }
 
+    const dbFoodRows = await listRows(TABLES.foodItems).catch(() => []);
+    const foodById = new Map();
+    const foodByName = new Map();
+    for (const f of dbFoodRows) {
+      const fid = getDocId(f);
+      if (fid) foodById.set(fid, f);
+      const fname = String(f?.name || '').trim().toLowerCase();
+      if (fname && !foodByName.has(fname)) foodByName.set(fname, f);
+    }
+
     let computedTotal = 0;
     const normalizedItems = [];
+    const verifiedSellerIds = new Set();
+
     for (const rawItem of items) {
       const qty = Number(rawItem?.qty ?? rawItem?.quantity ?? 1);
-      const price = Number(rawItem?.price);
-      if (!Number.isInteger(qty) || qty <= 0 || qty > 50 || !Number.isFinite(price) || price < 0 || price > 100000) {
-        return res.status(400).json({ message: 'Cart mein invalid item quantity ya price hai.' });
+      if (!Number.isInteger(qty) || qty <= 0 || qty > 50) {
+        return res.status(400).json({ message: 'Cart mein invalid item quantity hai.' });
       }
-      computedTotal += price * qty;
+
+      const rawId = String(rawItem?.foodId || rawItem?._id || '').trim();
+      const rawName = String(rawItem?.name || '').trim();
+      const matchedFood = (rawId && foodById.get(rawId)) || (rawName && foodByName.get(rawName.toLowerCase())) || null;
+
+      if (matchedFood && matchedFood.inStock === false) {
+        return res.status(400).json({ message: `"${matchedFood.name}" abhi out of stock hai.` });
+      }
+
+      const verifiedPrice = matchedFood
+        ? Number(matchedFood.price)
+        : Number(rawItem?.price);
+
+      if (!Number.isFinite(verifiedPrice) || verifiedPrice <= 0 || verifiedPrice > 100000) {
+        return res.status(400).json({ message: 'Cart mein invalid item price hai.' });
+      }
+
+      const itemSellerId = String(matchedFood?.sellerId || rawItem?.sellerId || '').trim();
+      if (itemSellerId) verifiedSellerIds.add(itemSellerId);
+
+      computedTotal += verifiedPrice * qty;
       normalizedItems.push({
-        ...rawItem,
+        foodId: matchedFood ? getDocId(matchedFood) : rawId.slice(0, 100),
+        name: String(matchedFood?.name || rawName || 'Item').slice(0, 150),
         qty,
         quantity: qty,
-        price
+        price: Math.round(verifiedPrice * 100) / 100,
+        sellerId: itemSellerId.slice(0, 100)
       });
     }
 
@@ -196,10 +234,16 @@ router.post('/place', authenticate, async (req, res) => {
 
     const method = String(paymentMethod || 'COD').toUpperCase() === 'UPI_QR' ? 'UPI_QR' : 'COD';
     const cleanUtr = String(utrNumber || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
+    if (method === 'UPI_QR' && !/^\d{12}$/.test(cleanUtr)) {
+      return res.status(400).json({ message: 'Valid 12-digit UPI UTR number required.' });
+    }
+
     const orderPlacedAt = Number(placedAt) > 0 ? Number(placedAt) : Date.now();
-    const resolvedSellerIds = Array.isArray(sellerIds) && sellerIds.length
-      ? sellerIds.map(id => String(id).trim()).filter(Boolean)
-      : parseOrderSellerIds({ sellerId: 'campus_store' }, normalizedItems);
+    const resolvedSellerIds = verifiedSellerIds.size > 0
+      ? Array.from(verifiedSellerIds)
+      : (Array.isArray(sellerIds) && sellerIds.length
+          ? sellerIds.map(id => String(id).trim()).filter(Boolean)
+          : parseOrderSellerIds({ sellerId: 'campus_store' }, normalizedItems));
 
     const orderDoc = {
       customerId: callerId,
@@ -230,7 +274,7 @@ router.post('/place', authenticate, async (req, res) => {
     });
   } catch (err) {
     console.error('Place Order Error:', err.message);
-    res.status(500).json({ message: 'Order place nahi ho paya: ' + err.message });
+    res.status(500).json({ message: 'Order place nahi ho paya. Dobara try karein.' });
   }
 });
 
@@ -337,7 +381,8 @@ router.put('/status/:id', authenticate, async (req, res) => {
     await safeUpdateOrderRow(orderId, updates);
     res.json({ message: 'Order status updated!', ...updates });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('Update Order Status Error:', err.message);
+    res.status(500).json({ message: 'Order status update nahi ho paya.' });
   }
 });
 
@@ -381,7 +426,8 @@ router.post(['/:id/chat', '/:id/messages'], authenticate, async (req, res) => {
     await safeUpdateOrderRow(orderId, { chat: JSON.stringify(chat) });
     res.json({ message: 'Sent', chat });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('Order Chat Error:', err.message);
+    res.status(500).json({ message: 'Message send nahi ho paya.' });
   }
 });
 
