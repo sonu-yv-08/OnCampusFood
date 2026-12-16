@@ -16,7 +16,7 @@ const orderRoutes = require('./routes/orderRoutes');
 
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
-const FRIENDLY_ERROR_MSG = 'Oops! Kuch galat ho gaya. Dobara try karo';
+const FRIENDLY_ERROR_MSG = 'Oops! Somethings Went Wrong try again or try after sometime.';
 
 app.disable('x-powered-by');
 

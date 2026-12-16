@@ -174,7 +174,7 @@ router.post('/place', authenticate, async (req, res) => {
     } = req.body;
 
     if (!Array.isArray(items) || !items.length || items.length > 50) {
-      return res.status(400).json({ message: 'Cart empty hai ya items limit exceed hui hai!' });
+      return res.status(400).json({ message: 'Your cart is empty or the item limit has been exceeded!' });
     }
 
     const dbFoodRows = await listRows(TABLES.foodItems).catch(() => []);
@@ -194,7 +194,7 @@ router.post('/place', authenticate, async (req, res) => {
     for (const rawItem of items) {
       const qty = Number(rawItem?.qty ?? rawItem?.quantity ?? 1);
       if (!Number.isInteger(qty) || qty <= 0 || qty > 50) {
-        return res.status(400).json({ message: 'Cart mein invalid item quantity hai.' });
+        return res.status(400).json({ message: 'Invalid item quantity in the cart.' });
       }
 
       const rawId = String(rawItem?.foodId || rawItem?._id || '').trim();
@@ -202,7 +202,7 @@ router.post('/place', authenticate, async (req, res) => {
       const matchedFood = (rawId && foodById.get(rawId)) || (rawName && foodByName.get(rawName.toLowerCase())) || null;
 
       if (matchedFood && matchedFood.inStock === false) {
-        return res.status(400).json({ message: `"${matchedFood.name}" abhi out of stock hai.` });
+        return res.status(400).json({ message: `"${matchedFood.name}" is currently out of stock.` });
       }
 
       const verifiedPrice = matchedFood
@@ -210,7 +210,7 @@ router.post('/place', authenticate, async (req, res) => {
         : Number(rawItem?.price);
 
       if (!Number.isFinite(verifiedPrice) || verifiedPrice <= 0 || verifiedPrice > 100000) {
-        return res.status(400).json({ message: 'Cart mein invalid item price hai.' });
+        return res.status(400).json({ message: 'Invalid item price in the cart.' });
       }
 
       const itemSellerId = String(matchedFood?.sellerId || rawItem?.sellerId || '').trim();
@@ -229,7 +229,7 @@ router.post('/place', authenticate, async (req, res) => {
 
     computedTotal = Math.round(computedTotal * 100) / 100;
     if (computedTotal <= 0) {
-      return res.status(400).json({ message: 'Order total zero se zyada hona chahiye.' });
+      return res.status(400).json({ message: 'Order total must be greater than zero.' });
     }
 
     const method = String(paymentMethod || 'COD').toUpperCase() === 'UPI_QR' ? 'UPI_QR' : 'COD';
@@ -274,7 +274,7 @@ router.post('/place', authenticate, async (req, res) => {
     });
   } catch (err) {
     console.error('Place Order Error:', err.message);
-    res.status(500).json({ message: 'Order place nahi ho paya. Dobara try karein.' });
+    res.status(500).json({ message: 'Could not place the order. Please try again.' });
   }
 });
 
@@ -310,7 +310,7 @@ router.get('/', authenticate, async (req, res) => {
     res.json(filtered);
   } catch (err) {
     console.error('Get Orders Error:', err.message);
-    res.status(500).json({ message: 'Orders load nahi ho sake.' });
+    res.status(500).json({ message: 'Could not load orders.' });
   }
 });
 
@@ -358,7 +358,7 @@ router.put('/status/:id', authenticate, async (req, res) => {
         return res.status(400).json({ message: 'Order is already closed or completed.' });
       }
     } else if (caller.role !== 'admin' && !isSellerOwner) {
-      return res.status(403).json({ message: 'Forbidden: aap is order ka status update nahi kar sakte.' });
+      return res.status(403).json({ message: 'Forbidden: You cannot update the status of this order.' });
     }
 
     const updates = { orderStatus: nextOrderStatus };
@@ -382,7 +382,7 @@ router.put('/status/:id', authenticate, async (req, res) => {
     res.json({ message: 'Order status updated!', ...updates });
   } catch (err) {
     console.error('Update Order Status Error:', err.message);
-    res.status(500).json({ message: 'Order status update nahi ho paya.' });
+    res.status(500).json({ message: 'Could not update order status.' });
   }
 });
 
@@ -404,12 +404,12 @@ router.post(['/:id/chat', '/:id/messages'], authenticate, async (req, res) => {
     const isCustomer = String(order.customerId) === callerId;
     const isSeller = isOrderForSeller(order, orderSellerIds, caller);
     if (caller.role !== 'admin' && !isCustomer && !isSeller) {
-      return res.status(403).json({ message: 'Forbidden: aap is order ki chat mein message nahi bhej sakte.' });
+      return res.status(403).json({ message: 'Forbidden: You cannot send messages in this order chat.' });
     }
 
     const messageText = String(req.body.text || req.body.message || '').trim().slice(0, 500);
     if (!messageText) {
-      return res.status(400).json({ message: 'Message empty nahi ho sakta.' });
+      return res.status(400).json({ message: 'Message cannot be empty.' });
     }
 
     let chat = [];
@@ -427,7 +427,7 @@ router.post(['/:id/chat', '/:id/messages'], authenticate, async (req, res) => {
     res.json({ message: 'Sent', chat });
   } catch (err) {
     console.error('Order Chat Error:', err.message);
-    res.status(500).json({ message: 'Message send nahi ho paya.' });
+    res.status(500).json({ message: 'Could not send the message.' });
   }
 });
 

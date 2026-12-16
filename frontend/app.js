@@ -1,13 +1,14 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
-const FRIENDLY_ERROR_MSG = 'Oops! Kuch galat ho gaya. Dobara try karo';
+const FRIENDLY_ERROR_MSG = 'Oops! Somethings Went Wrong try again or try after sometime.';
 
 const FALLBACK_COLLEGES = [
   'SRM University-AP',
   'VIT-AP University',
   'KL University',
   'Andhra University',
-  'JNTUK Kakinada'
+  'JNTUK Kakinada',
+  'IIT Bombay'
 ];
 const FALLBACK_DEFAULT_COLLEGE = '';
 
@@ -661,11 +662,21 @@ function formatSpecificAuthOrAppError(rawMessage = '', fallback = FRIENDLY_ERROR
   if (lower.includes('already') && (lower.includes('exist') || lower.includes('register'))) {
     return 'This email is already registered. Please log in to your account.';
   }
-  if (lower.includes('invalid credentials') || lower.includes('invalid email or password') || lower.includes('wrong password')) {
+  if (lower.includes('google sign-in') || lower.includes('uses google')) {
+    return 'This account uses Google Sign-In. Click "Continue with Google" or reset your password first.';
+  }
+  if (lower.includes('incorrect password') || lower.includes('wrong password')) {
+    return 'Incorrect password! Please check your password and try again.';
+  }
+  if (
+    lower.includes('invalid credentials') ||
+    lower.includes('invalid email or password') ||
+    lower.includes('invalid email ya password')
+  ) {
     return 'Incorrect email or password. Please check and try again.';
   }
   if (lower.includes('user not found') || lower.includes('no account') || lower.includes('not registered')) {
-    return 'No account found with this email. Please sign up first.';
+    return 'No account found with this email. Please sign up first!';
   }
   if (lower.includes('valid email')) {
     return 'Please enter a valid email address.';
@@ -3975,7 +3986,7 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
   return `
     <div class="order-chat-box">
       <div class="chat-header-row">
-        <span class="chat-title">💬 Order Chat</span>
+        <span class="chat-title">Order Chat</span>
         <span class="chat-live-pill">Realtime</span>
       </div>
       <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId, viewerRole)}</div>

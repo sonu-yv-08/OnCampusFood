@@ -133,7 +133,7 @@
               <h3>Incoming Student Orders</h3>
               <p class="muted">Accept, manage, or close orders and chat directly with students.</p>
             </div>
-            <a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>
+            <!--<a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>-->
           </div>
           <div id="seller-earnings-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin:12px 0;">
             <div class="stat-pill">Completed Orders: <strong>0</strong></div>
@@ -246,9 +246,52 @@
 
   <footer class="site-footer">
     <div class="footer-container">
+      <div class="footer-socials">
+        <a href="https://www.instagram.com/oncampusfood14?knvt=NGhjOHhzcWtmdnM3" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Instagram" title="Instagram">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+          </svg>
+        </a>
+        <!--
+        <a href="" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Facebook" title="Facebook">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
+          </svg>
+        </a>-->
+
+        <a href="https://www.linkedin.com/in/oncampusfood/" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"></path>
+            <rect x="2" y="9" width="4" height="12"></rect>
+            <circle cx="4" cy="4" r="2"></circle>
+          </svg>
+        </a>
+
+        <a href="mailto:oncampusfood14@gmail.com" class="social-icon" aria-label="Email" title="Email Support & Feedback (oncampusfood14@gmail.com)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+          </svg>
+        </a>
+      </div>
+
+      <nav class="footer-legal-links" aria-label="Legal & Policies">
+        <a href="./privacy.html">Privacy Policy</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <a href="./terms.html">Terms &amp; Conditions</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <a href="./refund-policy.html">Refund &amp; Cancellation Policy</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <a href="mailto:oncampusfood14@gmail.com">Support/Query: oncampusfood14@gmail.com</a>
+      </nav>
+
+      <div class="footer-divider"></div>
+
       <div class="footer-bottom">
         <span>Designed &amp; Developed by <strong>Sonu Kumar</strong></span>
-        <span class="footer-dot">•</span>
+        <span class="footer-dot" aria-hidden="true">•</span>
         <span>© 2026 OnCampusFood. All rights reserved.</span>
       </div>
     </div>
@@ -260,7 +303,8 @@
       'VIT-AP University',
       'KL University',
       'Andhra University',
-      'JNTUK Kakinada'
+      'JNTUK Kakinada',
+      'IIT Bombay'
     ];
     const FALLBACK_DEFAULT = '';
     const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
@@ -1096,7 +1140,7 @@
       return `
         <div class="order-chat-box">
           <div class="chat-header-row">
-            <span class="chat-title">💬 Order Chat</span>
+            <span class="chat-title">Order Chat</span>
             <span class="chat-live-pill">Realtime</span>
           </div>
           <div class="chat-messages" id="chat-list-${orderId}">${formatSellerChatMessagesHtml(orderId)}</div>
@@ -1228,7 +1272,7 @@
         wrap.innerHTML = `
           <div class="order-chat-box">
             <div class="chat-header-row">
-              <span class="chat-title">💬 Admin Chat</span>
+              <span class="chat-title">Admin Chat</span>
               <span class="chat-live-pill">Realtime</span>
             </div>
             <div class="chat-messages" id="seller-admin-chat-list">${formatAdminDirectMessagesHtml(uid)}</div>

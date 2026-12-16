@@ -3,7 +3,8 @@ export const COLLEGES = [
   'VIT-AP University',
   'KL University',
   'Andhra University',
-  'JNTUK Kakinada'
+  'JNTUK Kakinada',
+  'IIT Bombay'
 ];
 
 export const DEFAULT_COLLEGE = '';

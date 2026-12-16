@@ -132,16 +132,16 @@ router.post('/add', authenticate, async (req, res) => {
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
     if (caller.role !== 'seller' && caller.role !== 'admin') {
-      return res.status(403).json({ message: 'Sirf approved seller ya admin hi item add kar sakte hain.' });
+      return res.status(403).json({ message: 'Only approved sellers or admins can add items.' });
     }
     if (caller.role === 'seller' && caller.isApproved === false) {
-      return res.status(403).json({ message: 'Aapka seller account abhi admin approval ka wait kar raha hai.' });
+      return res.status(403).json({ message: 'Your seller account is still awaiting admin approval.' });
     }
 
     const name = String(req.body.name || '').trim();
     const price = Number(req.body.price);
     if (!name || !Number.isFinite(price) || price <= 0 || price > 100000) {
-      return res.status(400).json({ message: 'Valid product name aur price (1 se 100000 ke beech) enter karein.' });
+      return res.status(400).json({ message: 'Please enter a valid product name and price (between 1 and 100000).' });
     }
 
     const sellerId =
@@ -180,7 +180,7 @@ router.post('/add', authenticate, async (req, res) => {
     });
   } catch (err) {
     console.error('POST /api/food/add error:', err.message);
-    res.status(500).json({ message: 'Item add nahi ho paya. Dobara try karein.' });
+    res.status(500).json({ message: 'Could not add the item. Please try again.' });
   }
 });
 
@@ -191,11 +191,11 @@ router.put('/toggle/:id', authenticate, async (req, res) => {
     if (!caller) return res.status(401).json({ message: 'User not found.' });
 
     const item = await getRow(TABLES.foodItems, req.params.id);
-    if (!item) return res.status(404).json({ message: 'Item not found' });
+    if (!item) return res.status(404).json({ message: 'Item not found.' });
 
     const itemId = getDocId(item);
     if (caller.role !== 'admin' && !isItemOwner(item, caller)) {
-      return res.status(403).json({ message: 'Forbidden: aap sirf apne items ka stock toggle kar sakte hain.' });
+      return res.status(403).json({ message: 'Forbidden: You can only toggle stock for your own items.' });
     }
 
     const inStock = item.inStock === false;
@@ -203,7 +203,7 @@ router.put('/toggle/:id', authenticate, async (req, res) => {
     res.json({ _id: itemId, inStock });
   } catch (err) {
     console.error('PUT /api/food/toggle error:', err.message);
-    res.status(500).json({ message: 'Stock update nahi ho paya.' });
+    res.status(500).json({ message: 'Could not update stock status.' });
   }
 });
 
@@ -217,13 +217,13 @@ router.delete('/marketplace/:id', authenticate, async (req, res) => {
     }
 
     const item = await getRow(TABLES.foodItems, req.params.id);
-    if (!item) return res.status(404).json({ message: 'Item not found' });
+    if (!item) return res.status(404).json({ message: 'Item not found.' });
 
     await deleteRow(TABLES.foodItems, getDocId(item));
-    res.json({ message: 'Marketplace item deleted', reason: req.body?.reason || 'Inappropriate Product' });
+    res.json({ message: 'Marketplace item deleted.', reason: req.body?.reason || 'Inappropriate Product' });
   } catch (err) {
     console.error('DELETE /api/food/marketplace error:', err.message);
-    res.status(500).json({ message: 'Marketplace item delete nahi ho paya.' });
+    res.status(500).json({ message: 'Could not delete the marketplace item.' });
   }
 });
 
@@ -234,18 +234,18 @@ router.delete('/:id', authenticate, async (req, res) => {
     if (!caller) return res.status(401).json({ message: 'User not found.' });
 
     const item = await getRow(TABLES.foodItems, req.params.id);
-    if (!item) return res.status(404).json({ message: 'Item not found' });
+    if (!item) return res.status(404).json({ message: 'Item not found.' });
 
     const itemId = getDocId(item);
     if (caller.role !== 'admin' && !isItemOwner(item, caller)) {
-      return res.status(403).json({ message: 'Forbidden: aap sirf apne items delete kar sakte hain.' });
+      return res.status(403).json({ message: 'Forbidden: You can only delete your own items.' });
     }
 
     await deleteRow(TABLES.foodItems, itemId);
-    res.json({ message: 'Item deleted' });
+    res.json({ message: 'Item deleted.' });
   } catch (err) {
     console.error('DELETE /api/food error:', err.message);
-    res.status(500).json({ message: 'Item delete nahi ho paya.' });
+    res.status(500).json({ message: 'Could not delete the item.' });
   }
 });
 

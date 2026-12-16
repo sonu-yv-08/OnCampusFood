@@ -252,12 +252,12 @@ router.post('/send-verification', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
     if (!cleanEmail) {
-      return res.status(400).json({ message: 'Valid email address enter karein!' });
+      return res.status(400).json({ message: 'Please enter a valid email address!' });
     }
 
     const existing = await findUserByEmail(cleanEmail);
     if (existing) {
-      return res.status(409).json({ message: 'Yeh Email pehle se registered hai! Kripya login karein.' });
+      return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
     const token = crypto.randomBytes(24).toString('hex');
@@ -274,7 +274,7 @@ router.post('/send-verification', async (req, res) => {
       html: `
         <div style="font-family:sans-serif;max-width:500px;margin:auto;padding:20px;border:1px solid #eee;border-radius:10px;">
           <h2 style="color:#ea580c;">OnCampusFood Email Verification</h2>
-          <p>Apna account verify karne ke liye neeche diye gaye button par click karein:</p>
+          <p>Click the button below to verify your email address:</p>
           <a href="${verifyUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Verify My Email</a>
           <p style="margin-top:16px;font-size:12px;color:#666;">Link: ${verifyUrl}</p>
         </div>
@@ -282,12 +282,12 @@ router.post('/send-verification', async (req, res) => {
     });
 
     res.json({
-      message: `Verification link ${cleanEmail} par bhej diya gaya hai!`,
+      message: `Verification link has been sent to ${cleanEmail}!`,
       emailVerified: false
     });
   } catch (err) {
     console.error('Send Verification Error:', err.message);
-    res.status(500).json({ message: 'Verification email bhejne mein error aaya.' });
+    res.status(500).json({ message: 'Failed to send verification email.' });
   }
 });
 
@@ -348,18 +348,18 @@ router.post('/register', async (req, res) => {
     const { name, email, password, phone, role, college, hostelTower, roomNumber, shopName } = req.body;
 
     const cleanEmail = validateEmail(email);
-    if (!cleanEmail) return res.status(400).json({ message: 'Valid Email Address enter karein!' });
-    if (!String(name || '').trim()) return res.status(400).json({ message: 'Full Name required hai!' });
+    if (!cleanEmail) return res.status(400).json({ message: 'Please enter a valid email address!' });
+    if (!String(name || '').trim()) return res.status(400).json({ message: 'Full Name is required!' });
 
     const cleanPhone = normalizePhone(phone);
-    if (!cleanPhone) return res.status(400).json({ message: 'Valid 10-digit Indian mobile number enter karein!' });
+    if (!cleanPhone) return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number!' });
     if (!password || String(password).length < 6) {
-      return res.status(400).json({ message: 'Password kam se kam 6 characters ka hona chahiye!' });
+      return res.status(400).json({ message: 'Password must be at least 6 characters long!' });
     }
 
     const existingUser = await findUserByEmail(cleanEmail);
     if (existingUser) {
-      return res.status(409).json({ message: 'Yeh Email pehle se registered hai!' });
+      return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
     const requestedRole = String(role || DEFAULT_USER_ROLE).trim().toLowerCase();
@@ -391,8 +391,8 @@ router.post('/register', async (req, res) => {
     await safeCreateUserRow(newUser);
     res.status(201).json({
       message: finalRole === 'seller'
-        ? 'Seller account ban gaya! Admin approval ke baad Seller Dashboard open hoga.'
-        : 'Account successfully ban gaya! Ab aap Login kar sakte hain.'
+        ? 'Seller account created! The Seller Dashboard will open after admin approval.'
+        : 'Account created successfully! You can now log in.'
     });
   } catch (err) {
     console.error('Register Error:', err.message);
@@ -404,12 +404,12 @@ router.post('/forgot-password', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
     if (!cleanEmail) {
-      return res.status(400).json({ message: 'Apna registered Email Address enter karein!' });
+      return res.status(400).json({ message: 'Please enter your registered email address!' });
     }
 
     const user = await findUserByEmail(cleanEmail);
     if (!user) {
-      return res.status(404).json({ message: 'Is email se koi account nahi mila!' });
+      return res.status(404).json({ message: 'No account found with this email!' });
     }
 
     if (isDesignatedAdmin(cleanEmail)) {
@@ -430,17 +430,17 @@ router.post('/forgot-password', async (req, res) => {
       html: `
         <div style="font-family:sans-serif;max-width:500px;margin:auto;padding:20px;border:1px solid #eee;border-radius:10px;">
           <h2 style="color:#ea580c;">Password Reset Request</h2>
-          <p>Naya password set karne ke liye neeche diye gaye button par click karein (Link 20 minutes tak valid hai):</p>
+          <p>Click the button below to set a new password (this link is valid for 20 minutes):</p>
           <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Reset Password</a>
           <p style="margin-top:16px;font-size:12px;color:#666;">Link: ${resetUrl}</p>
         </div>
       `
     });
 
-    res.json({ message: `Password reset link ${cleanEmail} par bhej diya gaya hai!` });
+    res.json({ message: `Password reset link has been sent to ${cleanEmail}!` });
   } catch (err) {
     console.error('Forgot Password Error:', err.message);
-    res.status(500).json({ message: 'Reset email bhejne mein dikkat aayi.' });
+    res.status(500).json({ message: 'Failed to send password reset email.' });
   }
 });
 
@@ -449,17 +449,17 @@ router.post('/reset-password', async (req, res) => {
   try {
     const { secret, newPassword } = req.body;
     if (!newPassword || String(newPassword).length < 6) {
-      return res.status(400).json({ message: 'Naya password kam se kam 6 characters ka hona chahiye!' });
+      return res.status(400).json({ message: 'New password must be at least 6 characters long!' });
     }
     if (!secret) {
-      return res.status(400).json({ message: 'Password reset token missing hai!' });
+      return res.status(400).json({ message: 'Password reset token is missing!' });
     }
 
     let decoded;
     try {
       decoded = jwt.verify(String(secret), JWT_SECRET);
     } catch {
-      return res.status(400).json({ message: 'Password reset link invalid ya expire ho chuka hai!' });
+      return res.status(400).json({ message: 'Password reset link is invalid or has expired!' });
     }
 
     if (decoded?.purpose !== 'password_reset' || !decoded?.email) {
@@ -468,7 +468,7 @@ router.post('/reset-password', async (req, res) => {
 
     const targetEmail = validateEmail(decoded.email);
     if (!targetEmail) {
-      return res.status(400).json({ message: 'Token mein valid email nahi mila.' });
+      return res.status(400).json({ message: 'Invalid email in reset token.' });
     }
 
     if (isDesignatedAdmin(targetEmail)) {
@@ -477,7 +477,7 @@ router.post('/reset-password', async (req, res) => {
 
     const user = await findUserByEmail(targetEmail);
     if (!user) {
-      return res.status(404).json({ message: 'User nahi mila!' });
+      return res.status(404).json({ message: 'User not found!' });
     }
 
     const hashedPassword = await bcrypt.hash(String(newPassword), 10);
@@ -487,7 +487,7 @@ router.post('/reset-password', async (req, res) => {
       isEmailVerified: true
     });
 
-    res.json({ message: 'Password successfully reset ho gaya! Ab naye password se login karein.' });
+    res.json({ message: 'Password reset successfully! Please log in with your new password.' });
   } catch (err) {
     console.error('Reset Password Error:', err.message);
     res.status(500).json({ message: 'Password reset failed.' });
@@ -506,7 +506,7 @@ router.post('/sync-email-verified', authenticate, async (req, res) => {
     }
 
     const targetUser = await findUserByEmail(requestedEmail);
-    if (!targetUser) return res.status(404).json({ message: 'User not found' });
+    if (!targetUser) return res.status(404).json({ message: 'User not found.' });
 
     verifiedEmailsSet.add(requestedEmail);
     await safeUpdateUserRow(getDocId(targetUser), { isEmailVerified: true });
@@ -535,7 +535,7 @@ router.post('/sync-password-reset', async (req, res) => {
     try {
       decoded = jwt.verify(secret, JWT_SECRET);
     } catch {
-      return res.status(400).json({ message: 'Password reset link invalid ya expire ho chuka hai!' });
+      return res.status(400).json({ message: 'Password reset link is invalid or has expired!' });
     }
 
     if (
@@ -547,7 +547,7 @@ router.post('/sync-password-reset', async (req, res) => {
 
     const user = await findUserByEmail(cleanEmail);
     if (!user || (decoded?.id && getDocId(user) !== String(decoded.id))) {
-      return res.status(404).json({ message: 'User not found' });
+      return res.status(404).json({ message: 'User not found.' });
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
@@ -613,23 +613,33 @@ router.post('/sync-appwrite-password', async (req, res) => {
   }
 });
 
+// Login with specific error feedback for unregistered email, Google-only account, or wrong password
 router.post('/login', async (req, res) => {
   try {
     const cleanEmail = validateEmail(req.body.email);
     const password = String(req.body.password || '');
 
-    if (!cleanEmail || !password) {
-      return res.status(400).json({ message: 'Email aur Password dono enter karein!' });
+    if (!cleanEmail) {
+      return res.status(400).json({ message: 'Please enter a valid email address!' });
+    }
+    if (!password) {
+      return res.status(400).json({ message: 'Please enter your password!' });
     }
 
     const user = await findUserByEmail(cleanEmail);
-    if (!user || !user.password) {
-      return res.status(400).json({ message: 'Invalid email ya password!' });
+    if (!user) {
+      return res.status(404).json({ message: 'No account found with this email. Please sign up first!' });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    if (String(user.authProvider || '').includes('google') && user.passwordSetByUser === false) {
+      return res.status(400).json({
+        message: 'This account uses Google Sign-In. Click "Continue with Google" or reset your password first.'
+      });
+    }
+
+    const isMatch = await bcrypt.compare(password, String(user.password || ''));
     if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid email ya password!' });
+      return res.status(401).json({ message: 'Incorrect password! Please check your password and try again.' });
     }
 
     const role = resolveRoleForUser(user, user.role, true);
@@ -648,7 +658,7 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     console.error('Login Error:', err.message);
-    res.status(500).json({ message: 'Login error.' });
+    res.status(500).json({ message: 'Login error. Please try again.' });
   }
 });
 
@@ -722,7 +732,7 @@ router.post('/google', async (req, res) => {
 router.put('/profile/:id', authenticate, async (req, res) => {
   try {
     const existing = await getRow(TABLES.users, req.params.id);
-    if (!existing) return res.status(404).json({ message: 'User not found' });
+    if (!existing) return res.status(404).json({ message: 'User not found.' });
 
     const targetId = getDocId(existing);
     const callerRole = String(req.auth?.role || '').trim().toLowerCase();
@@ -788,7 +798,7 @@ router.put('/profile/:id', authenticate, async (req, res) => {
 router.post('/request-seller/:id', authenticate, async (req, res) => {
   try {
     const existing = await getRow(TABLES.users, req.params.id);
-    if (!existing) return res.status(404).json({ message: 'User not found' });
+    if (!existing) return res.status(404).json({ message: 'User not found.' });
 
     const targetId = getDocId(existing);
     if (String(req.auth?.id) !== targetId && String(req.auth?.role || '').toLowerCase() !== 'admin') {
@@ -796,13 +806,13 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     }
 
     if (resolveRoleForUser(existing, existing.role, true) === 'admin') {
-      return res.status(400).json({ message: 'Admin account ko seller request mein convert nahi kiya ja sakta.' });
+      return res.status(400).json({ message: 'Admin accounts cannot be converted into seller requests.' });
     }
 
     const shopName = String(req.body.shopName || '').trim();
     const phone = normalizePhone(req.body.phone || existing.phone);
     if (!shopName || !phone) {
-      return res.status(400).json({ message: 'Shop Name aur valid 10-digit mobile number zaroori hai!' });
+      return res.status(400).json({ message: 'Shop Name and a valid 10-digit mobile number are required!' });
     }
 
     const updated = await safeUpdateUserRow(targetId, {
@@ -815,7 +825,7 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     });
 
     res.json({
-      message: 'Seller request submit ho gayi! Admin approval tak aap normal customer ke roop mein continue kar sakte hain.',
+      message: 'Seller request submitted! You can continue as a normal customer until admin approval.',
       user: serializeUser(updated, DEFAULT_USER_ROLE)
     });
   } catch (err) {
@@ -843,7 +853,7 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
       return res.status(403).json({ message: 'Admin only' });
     }
     const user = await getRow(TABLES.users, req.params.id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ message: 'User not found.' });
     const targetId = getDocId(user);
     const nextStatus = typeof req.body.isApproved === 'boolean' ? req.body.isApproved : !user.isApproved;
     const updated = await safeUpdateUserRow(targetId, {
@@ -868,7 +878,7 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
       return res.status(403).json({ message: 'Admin only' });
     }
     const user = await getRow(TABLES.users, req.params.id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ message: 'User not found.' });
 
     const targetId = getDocId(user);
     const requestedRole = String(req.body?.role || DEFAULT_USER_ROLE).trim().toLowerCase();
