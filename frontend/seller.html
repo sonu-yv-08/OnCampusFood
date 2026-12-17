@@ -945,6 +945,21 @@
     async function fetchFoodImageFallback(name, category) {
       const lower = String(name || '').toLowerCase();
       if (lower.includes('kurkure') || lower.includes('kurekure')) return '/kurekure.jpg';
+      if (lower.includes('cold coffee') || lower.includes('coffee')) {
+        return 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80';
+      }
+      if (lower.includes('sting') || lower.includes('cola') || lower.includes('sprite') || lower.includes('drink') || category === 'Beverages') {
+        return 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=600&q=80';
+      }
+      if (lower.includes('oreo') || lower.includes('biscuit') || lower.includes('parle') || category === 'Biscuits') {
+        return 'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&w=600&q=80';
+      }
+      if (lower.includes('roll') || category === 'Meals') {
+        return 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?auto=format&fit=crop&w=600&q=80';
+      }
+      if (lower.includes('maggi') || lower.includes('noodle')) {
+        return 'https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?auto=format&fit=crop&w=600&q=80';
+      }
       try {
         const res = await fetch(`${OPENVERSE_API_URL}?q=${encodeURIComponent(`${name} ${category}`)}&page_size=3&mature=false`);
         if (res.ok) {
