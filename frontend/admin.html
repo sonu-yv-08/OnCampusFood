@@ -119,7 +119,7 @@
     </div>
   </div>
 
- <footer class="site-footer">
+  <footer class="site-footer">
     <div class="footer-container">
       <div class="footer-socials">
         <a href="https://www.instagram.com/oncampusfood14?knvt=NGhjOHhzcWtmdnM3" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Instagram" title="Instagram">
@@ -129,12 +129,6 @@
             <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
           </svg>
         </a>
-        <!--
-        <a href="" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Facebook" title="Facebook">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
-          </svg>
-        </a>-->
 
         <a href="https://www.linkedin.com/in/oncampusfood/" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -254,9 +248,26 @@
 
     let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
     let adminPollStarted = false;
+    let isLoadingAdminData = false;
 
     function getDocId(doc) {
       return String(doc?._id || doc?.$id || doc?.id || '').trim();
+    }
+
+    function escapeHtml(str = '') {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeJsArg(str = '') {
+      return String(str)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\r?\n/g, ' ');
     }
 
     function showStrictAdminModal(errorMsg = '') {
@@ -281,9 +292,17 @@
       loadAdminData();
       if (!adminPollStarted) {
         adminPollStarted = true;
+        // Increased interval & skipped when user is typing in chat to keep UI snappy
         setInterval(() => {
-          if (!document.hidden && currentUser?.role === 'admin') loadAdminData();
-        }, 4000);
+          if (document.hidden || currentUser?.role !== 'admin') return;
+          const active = document.activeElement;
+          const typingInChat = active && active.id && active.id.startsWith('admin-seller-chat-input-');
+          if (typingInChat && openAdminSellerChatId) {
+            syncAdminSellerChat(openAdminSellerChatId, false);
+            return;
+          }
+          loadAdminData();
+        }, 7000);
       }
     }
 
@@ -352,14 +371,6 @@
       return getDocId(user);
     }
 
-    function escapeHtml(str = '') {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
     async function parseJsonSafe(res) {
       const rawText = await res.text();
       if (!rawText) return { ok: res.ok, status: res.status, data: {} };
@@ -373,6 +384,19 @@
     function isUserNearChatBottom(listEl, threshold = 70) {
       if (!listEl) return true;
       return (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) <= threshold;
+    }
+
+    function isTruthyApproved(val) {
+      return val === true || String(val).toLowerCase() === 'true' || val === 1;
+    }
+
+    function isPendingSellerUser(u) {
+      const role = String(u?.role || '').trim().toLowerCase();
+      const reqStatus = String(u?.sellerRequestStatus || u?.sellerStatus || u?.status || '').trim().toLowerCase();
+      if (role === 'seller' && !isTruthyApproved(u?.isApproved)) return true;
+      if (reqStatus === 'pending' || reqStatus === 'requested') return true;
+      if (u?.isSellerRequestPending === true || String(u?.isSellerRequestPending).toLowerCase() === 'true') return true;
+      return false;
     }
 
     function getOrderSellerAmount(order, sellerId) {
@@ -499,7 +523,8 @@
 
         wrap.innerHTML = marketItems.map(item => {
           const id = getDocId(item);
-          const name = escapeHtml(item.name || item.title || 'Marketplace Item');
+          const rawName = String(item.name || item.title || 'Marketplace Item');
+          const name = escapeHtml(rawName);
           const shop = escapeHtml(item.shopName || 'Seller');
           const college = escapeHtml(item.college || '');
           const price = Number(item.price) || 0;
@@ -521,7 +546,7 @@
                 <button
                   type="button"
                   class="btn-action reject"
-                  onclick="deleteInappropriateMarketplaceProduct('${escapeHtml(id)}', '${name}')"
+                  onclick="deleteInappropriateMarketplaceProduct('${escapeJsArg(id)}', '${escapeJsArg(rawName)}')"
                 >
                   Delete (Inappropriate Product)
                 </button>
@@ -535,7 +560,7 @@
     }
 
     async function deleteInappropriateMarketplaceProduct(productId, productName) {
-      if (!productId) return;
+      if (!productId) return alert('Invalid product ID.');
       if (!confirm(`Mark "${productName}" as Inappropriate Product and delete it from the market?`)) {
         return;
       }
@@ -547,23 +572,23 @@
           body: JSON.stringify({ reason: 'Inappropriate Product' })
         });
 
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 405) {
           res = await fetch(`${API_URL}/food/${encodeURIComponent(productId)}`, {
             method: 'DELETE',
             headers: getAuthHeaders(false)
           });
         }
 
-        const { ok, data } = await parseJsonSafe(res);
+        const { ok, data, status } = await parseJsonSafe(res);
         if (!ok) {
-          return alert(data.message || 'Could not delete product.');
+          return alert(data?.message || `Could not delete product (HTTP ${status}).`);
         }
 
-        alert(`"${productName}" deleted from market (Inappropriate Product).`);
+        alert(`"${productName}" deleted from market.`);
         await loadAdminMarketplaceProducts();
         await loadAdminData();
       } catch (err) {
-        alert('Delete error: ' + err.message);
+        alert('Delete error: ' + (err?.message || 'Network error'));
       }
     }
 
@@ -677,8 +702,8 @@
           </div>
           <div class="chat-messages" id="admin-seller-chat-list-${escapeHtml(sellerId)}">${formatAdminSellerChatHtml(sellerId)}</div>
           <div class="chat-input-row">
-            <input type="text" id="admin-seller-chat-input-${escapeHtml(sellerId)}" placeholder="Message seller..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendAdminSellerChat('${escapeHtml(sellerId)}');}" />
-            <button type="button" class="btn-primary chat-send-btn" onclick="sendAdminSellerChat('${escapeHtml(sellerId)}')">Send</button>
+            <input type="text" id="admin-seller-chat-input-${escapeHtml(sellerId)}" placeholder="Message seller..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendAdminSellerChat('${escapeJsArg(sellerId)}');}" />
+            <button type="button" class="btn-primary chat-send-btn" onclick="sendAdminSellerChat('${escapeJsArg(sellerId)}')">Send</button>
           </div>
         </div>
       `;
@@ -716,9 +741,11 @@
             localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
           }
           refreshAdminSellerChatDom(sellerId, forceBottom || hasNew);
+        } else if (!ok) {
+          console.warn('Admin-seller chat sync failed:', res.status, data?.message || '');
         }
-      } catch {
-        // Keep cached chat
+      } catch (err) {
+        console.warn('Admin-seller chat sync network error:', err?.message || err);
       }
     }
 
@@ -757,14 +784,19 @@
       refreshAdminSellerChatDom(sellerId, true);
 
       try {
-        await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(sellerId)}`, {
+        const res = await fetch(`${API_URL}/orders/admin-seller-chat/${encodeURIComponent(sellerId)}`, {
           method: 'POST',
           headers: getAuthHeaders(true),
           body: JSON.stringify({ sender: senderLabel, role: 'admin', text })
         });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          console.error('Admin-seller chat save failed:', res.status, data?.message || '');
+          return;
+        }
         await syncAdminSellerChat(sellerId, true);
-      } catch {
-        // Local message kept
+      } catch (err) {
+        console.error('Admin-seller chat send error:', err?.message || err);
       }
     }
 
@@ -812,6 +844,8 @@
     }
 
     async function loadAdminData() {
+      if (isLoadingAdminData) return;
+      isLoadingAdminData = true;
       try {
         const activeEl = document.activeElement;
         const activeChatInputId = activeEl && activeEl.id && activeEl.id.startsWith('admin-seller-chat-input-')
@@ -845,10 +879,11 @@
         const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
         const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
 
-        const pendingSellers = users.filter(u => u.role === 'seller' && !u.isApproved);
-        const approvedSellers = users.filter(u => u.role === 'seller' && u.isApproved);
-        const customers = users.filter(u => u.role === 'customer');
-        const allSellers = users.filter(u => u.role === 'seller');
+        // Normalized matching so pending requests never disappear due to string/boolean mismatch
+        const pendingSellers = users.filter(isPendingSellerUser);
+        const approvedSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller' && isTruthyApproved(u?.isApproved));
+        const customers = users.filter(u => String(u?.role || '').toLowerCase() === 'customer' && !isPendingSellerUser(u));
+        const allSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller');
 
         const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
         const onlinePoolTotal = onlineOrders
@@ -863,16 +898,17 @@
 
         const pendingHtml = pendingSellers.map(u => {
           const uid = getDocId(u);
+          const rawName = String(u.name || 'User');
           return `
             <div class="admin-user-card">
               <div class="admin-user-meta">
-                <strong>${escapeHtml(u.shopName || u.name)}</strong>
+                <strong>${escapeHtml(u.shopName || rawName)}</strong>
                 <span class="role-chip pending">Pending Request</span><br>
-                <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
               </div>
               <div class="admin-action-group">
-                <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeHtml(uid)}')">Accept</button>
-                <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${escapeHtml(uid)}', '${escapeHtml(u.name)}')">Reject</button>
+                <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeJsArg(uid)}')">Accept</button>
+                <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${escapeJsArg(uid)}', '${escapeJsArg(rawName)}')">Reject</button>
               </div>
             </div>
           `;
@@ -880,28 +916,29 @@
 
         const activeSellersHtml = approvedSellers.map(u => {
           const sid = getDocId(u);
-          const sLabel = escapeHtml(u.shopName || u.name || 'Seller');
+          const rawName = String(u.name || 'Seller');
+          const rawShop = String(u.shopName || rawName || 'Seller');
           const isOpen = openAdminSellerChatId === sid;
           return `
             <div class="admin-user-card" style="flex-wrap:wrap;">
               <div class="admin-user-meta">
-                <strong>${escapeHtml(u.shopName || u.name)}</strong>
+                <strong>${escapeHtml(rawShop)}</strong>
                 <span class="role-chip active-seller">Active Seller</span><br>
-                <small class="muted">${escapeHtml(u.name)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
               </div>
               <div class="admin-action-group">
-                <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeHtml(sid)}', '${sLabel}')">
+                <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeJsArg(sid)}', '${escapeJsArg(rawShop)}')">
                   ${isOpen ? 'Close Chat' : 'Open Chat'}
                 </button>
-                <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${escapeHtml(sid)}', true)" title="Temporarily pause seller & mark menu unavailable">
+                <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${escapeJsArg(sid)}', true)" title="Temporarily pause seller & mark menu unavailable">
                   Suspend
                 </button>
-                <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${escapeHtml(sid)}', '${escapeHtml(u.name)}')" title="Switch user role back to Customer">
+                <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${escapeJsArg(sid)}', '${escapeJsArg(rawName)}')" title="Switch user role back to Customer">
                   Make Customer
                 </button>
               </div>
               <div id="admin-seller-chat-box-${escapeHtml(sid)}" class="${isOpen ? '' : 'hidden'}" style="flex-basis:100%;">
-                ${isOpen ? renderAdminSellerChatBoxHtml(sid, openAdminSellerChatLabel || u.shopName || u.name || 'Seller') : ''}
+                ${isOpen ? renderAdminSellerChatBoxHtml(sid, openAdminSellerChatLabel || rawShop) : ''}
               </div>
             </div>
           `;
@@ -909,15 +946,16 @@
 
         const customersHtml = customers.map(u => {
           const uid = getDocId(u);
+          const rawName = String(u.name || 'Customer');
           return `
             <div class="admin-user-card">
               <div class="admin-user-meta">
-                <strong>${escapeHtml(u.name)}</strong>
+                <strong>${escapeHtml(rawName)}</strong>
                 <span class="role-chip customer">Customer</span><br>
                 <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
               </div>
               <div class="admin-action-group">
-                <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${escapeHtml(uid)}', '${escapeHtml(u.name)}')">
+                <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${escapeJsArg(uid)}', '${escapeJsArg(rawName)}')">
                   Make Seller
                 </button>
               </div>
@@ -949,7 +987,7 @@
               </p>
               ${!settled ? `
                 <div style="margin-top:8px;">
-                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${escapeHtml(oid)}')">
+                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${escapeJsArg(oid)}')">
                     Mark Paid to Seller
                   </button>
                 </div>
@@ -987,35 +1025,57 @@
         }
       } catch (err) {
         console.error('Admin load error:', err);
+      } finally {
+        isLoadingAdminData = false;
       }
     }
 
     async function acceptSellerRequest(id) {
-      await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({ isApproved: true })
-      });
-      loadAdminData();
+      try {
+        const res = await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ isApproved: true })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data?.message || 'Could not accept seller request.');
+        }
+        await loadAdminData();
+      } catch (err) {
+        alert('Error accepting seller: ' + (err?.message || 'Network error'));
+      }
     }
 
     async function rejectSellerRequest(id, name) {
       if (!confirm(`Reject seller request for ${name}? They will remain an active Customer.`)) return;
-      await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({ role: 'customer', reason: 'rejected' })
-      });
-      loadAdminData();
+      try {
+        const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ role: 'customer', reason: 'rejected' })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data?.message || 'Could not reject seller request.');
+        await loadAdminData();
+      } catch (err) {
+        alert('Error rejecting seller: ' + (err?.message || 'Network error'));
+      }
     }
 
     async function toggleSellerSuspend(id, suspend) {
-      await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({ isApproved: !suspend })
-      });
-      loadAdminData();
+      try {
+        const res = await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ isApproved: !suspend })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data?.message || 'Could not update seller status.');
+        await loadAdminData();
+      } catch (err) {
+        alert('Error updating seller status: ' + (err?.message || 'Network error'));
+      }
     }
 
     async function removeSellerToCustomer(id, name) {

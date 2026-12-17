@@ -1236,6 +1236,11 @@ function syncSellerPhotoRequirement() {
 function onSellerPhotoInputChange(e) {
   const file = e?.target?.files?.[0];
   if (!file || !file.type.startsWith('image/')) return;
+  if (file.size > 2 * 1024 * 1024) {
+    showQuotaOrAuthNotice('Image size must be 2 MB or less.', false);
+    e.target.value = '';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     uploadedDishPhotoDataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -3409,7 +3414,10 @@ async function fetchFood() {
     .map(sItem => {
       const cleanName = String(sItem?.name || sItem?.title || '').trim();
       if (!cleanName) return null;
-      const isAvail = sItem.inStock !== false;
+      const stockQty = Number.isFinite(Number(sItem.stockQuantity))
+        ? Number(sItem.stockQuantity)
+        : (sItem.inStock === false ? 0 : null);
+      const isAvail = sItem.inStock !== false && (stockQty === null || stockQty > 0);
       const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
       const normCat = normalizeCategoryName(
         sItem.category,
@@ -3425,6 +3433,7 @@ async function fetchFood() {
         category: normCat,
         college: itemCol,
         sellerId: sItem.sellerId || 'campus_store',
+        stockQuantity: stockQty,
         inStock: isAvail,
         isSellerAdded: true,
         canOrder: isAvail,
@@ -3532,6 +3541,9 @@ function renderFoodGrid(items) {
         <div class="food-info">
           <div class="shop-label">${escapeHtml(item.shopName)}</div>
           <h4>${escapeHtml(item.name)}</h4>
+          ${Number.isFinite(Number(item.stockQuantity)) && item.stockQuantity > 0
+            ? `<div class="muted" style="font-size:0.75rem;">${item.stockQuantity} in stock</div>`
+            : ''}
           <div class="food-bottom">
             <span class="price">₹${item.price}</span>
             ${canOrder
@@ -3559,6 +3571,10 @@ function addToCart(id) {
   }
 
   const existing = cart.find(c => c.foodId === id);
+  const maxStock = Number.isFinite(Number(item.stockQuantity)) ? Number(item.stockQuantity) : Infinity;
+  if (existing && existing.quantity >= maxStock) {
+    return showQuotaOrAuthNotice(`Only ${maxStock} left in stock for this item.`, false);
+  }
   if (existing) {
     existing.quantity += 1;
   } else {
@@ -3575,6 +3591,13 @@ function addToCart(id) {
 }
 
 function updateQty(index, delta) {
+  if (delta > 0) {
+    const matched = allFood.find(f => f._id === cart[index].foodId);
+    const maxStock = Number.isFinite(Number(matched?.stockQuantity)) ? Number(matched.stockQuantity) : Infinity;
+    if (cart[index].quantity >= maxStock) {
+      return showQuotaOrAuthNotice(`Only ${maxStock} left in stock for this item.`, false);
+    }
+  }
   cart[index].quantity += delta;
   if (cart[index].quantity <= 0) cart.splice(index, 1);
   renderCart();
@@ -3973,7 +3996,7 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
 
   if (serverMsgs.length > 0) {
     const existingLocal = orderChats[orderId] || [];
-    if (serverMsgs.length > existingLocal.length) {
+    if (serverMsgs.length >= existingLocal.length) {
       orderChats[orderId] = serverMsgs.map(m => ({
         sender: m.sender || m.senderName || m.role || 'User',
         text: m.text || m.message || '',

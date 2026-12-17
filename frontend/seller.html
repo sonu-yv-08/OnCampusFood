@@ -45,7 +45,7 @@
       <div class="dash-split">
         <div class="panel seller-publish-panel">
           <h3>Publish Product / Dish</h3>
-          <p class="muted">Fill all required product details. Photo upload is mandatory only for Marketplace items.</p>
+          <p class="muted">Fill all required product details. Photo is mandatory for Marketplace / + Other items (max 2 MB or image link).</p>
 
           <form id="add-food-form" onsubmit="addFoodItem(event)">
             <label for="seller-product-college" class="field-label">Target College * (Only this college sees this product)</label>
@@ -82,6 +82,9 @@
 
               <label for="food-price" class="field-label">Price in ₹ *</label>
               <input type="number" id="food-price" min="1" placeholder="Price in ₹ (e.g. 50)" required />
+
+              <label for="food-stock-qty" class="field-label">Available Stock Quantity *</label>
+              <input type="number" id="food-stock-qty" min="0" value="10" placeholder="Stock Quantity (e.g. 10)" required />
             </div>
 
             <label for="food-category" class="field-label">Category *</label>
@@ -103,13 +106,13 @@
                 <span class="file-picker-icon">📷</span>
                 <div>
                   <strong id="file-picker-title">Choose Product Photo from Device</strong>
-                  <span id="photo-req-hint" class="muted" style="display:block; font-size:0.76rem;">Optional for Snacks, Biscuits, Meals &amp; Beverages • Mandatory for Marketplace</span>
+                  <span id="photo-req-hint" class="muted" style="display:block; font-size:0.76rem;">Max file size: 2 MB • Mandatory for Marketplace</span>
                 </div>
               </label>
               <input type="file" id="food-file" accept="image/*" class="hidden" onchange="handleDishPhotoSelect(event)" />
 
-              <div class="muted" style="font-size:0.74rem; margin-top:8px; line-height:1.45;">
-                <strong>Photo Guide:</strong> Clean/plain background • 4:3 or 1:1 ratio (e.g. 600×450px or 800×800px, min 400×300px) • Keep file under 2 MB (auto-resized up to 480px on upload).
+              <div class="muted" style="font-size:0.74rem; margin-top:6px;">
+                <strong>Max Size:</strong> 2 MB only.
               </div>
 
               <div id="dish-preview-wrap" class="dish-preview-wrap hidden">
@@ -118,12 +121,15 @@
               </div>
             </div>
 
-            <input type="url" id="food-image" placeholder="Or paste Photo URL (Required for Marketplace if no photo chosen)" oninput="handleDishUrlInput()" />
+            <div id="food-image-url-wrap" class="hidden" style="margin-top:8px;">
+              <input type="url" id="food-image" placeholder="Or paste Google / direct image link (Required for Marketplace if no photo uploaded)" oninput="handleDishUrlInput()" />
+            </div>
+
             <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
           </form>
 
           <h3 class="seller-menu-heading">Your Listed Products</h3>
-          <p class="muted" style="font-size:0.8rem;">Toggle availability anytime — unavailable items turn black &amp; white and cannot be ordered.</p>
+          <p class="muted" style="font-size:0.8rem;">Toggle availability or update stock quantity anytime — unavailable / 0 stock items turn black &amp; white and cannot be ordered.</p>
           <div id="seller-menu-list" class="seller-menu-list"></div>
         </div>
 
@@ -133,7 +139,6 @@
               <h3>Incoming Student Orders</h3>
               <p class="muted">Accept, manage, or close orders and chat directly with students.</p>
             </div>
-            <!--<a href="mailto:oncampusfood14@gmail.com?subject=Seller%20Query%20-%20OnCampusFood" class="btn-outline" style="text-decoration:none; padding:6px 12px; font-size:0.82rem;">Contact Admin (oncampusfood14@gmail.com)</a>-->
           </div>
           <div id="seller-earnings-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin:12px 0;">
             <div class="stat-pill">Completed Orders: <strong>0</strong></div>
@@ -254,12 +259,6 @@
             <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
           </svg>
         </a>
-        <!--
-        <a href="" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Facebook" title="Facebook">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
-          </svg>
-        </a>-->
 
         <a href="https://www.linkedin.com/in/oncampusfood/" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -308,6 +307,7 @@
     ];
     const FALLBACK_DEFAULT = '';
     const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
+    const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
     const TERMINAL_ORDER_STATUSES = new Set([
       'Delivered',
       'Closed',
@@ -623,17 +623,24 @@
     function syncMarketplacePhotoRequirement() {
       const isMarket = isMarketplaceCategorySelected();
       const hintEl = document.getElementById('photo-req-hint');
+      const urlWrap = document.getElementById('food-image-url-wrap');
       const urlInput = document.getElementById('food-image');
+
       if (hintEl) {
         hintEl.innerText = isMarket
-          ? 'Required for Marketplace * (Upload photo or paste image URL)'
-          : 'Optional for Snacks, Biscuits, Meals & Beverages • Required for Marketplace';
+          ? 'Required for Marketplace * (Max 2 MB file upload or Google image link)'
+          : 'Optional • Max file size: 2 MB';
         hintEl.style.color = isMarket ? 'var(--crimson, #b91c1c)' : '';
       }
-      if (urlInput) {
-        urlInput.placeholder = isMarket
-          ? 'Or paste Photo URL * (Required for Marketplace if no photo uploaded)'
-          : 'Or paste Photo URL (Optional)';
+
+      if (urlWrap) {
+        urlWrap.classList.toggle('hidden', !isMarket);
+      }
+      if (!isMarket && urlInput) {
+        urlInput.value = '';
+        if (!uploadedDishDataUrl) {
+          document.getElementById('dish-preview-wrap')?.classList.add('hidden');
+        }
       }
     }
 
@@ -871,8 +878,20 @@
     function handleDishPhotoSelect(event) {
       const file = event.target.files?.[0];
       if (!file || !file.type.startsWith('image/')) return;
+
+      if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+        alert('Image size must be 2 MB or less!');
+        event.target.value = '';
+        uploadedDishDataUrl = '';
+        document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
+        document.getElementById('dish-preview-wrap').classList.add('hidden');
+        return;
+      }
+
       document.getElementById('file-picker-title').innerText = file.name;
-      document.getElementById('food-image').value = '';
+      const urlEl = document.getElementById('food-image');
+      if (urlEl) urlEl.value = '';
+
       const reader = new FileReader();
       reader.onload = (e) => {
         const img = new Image();
@@ -917,7 +936,8 @@
     function clearDishPhoto() {
       uploadedDishDataUrl = '';
       document.getElementById('food-file').value = '';
-      document.getElementById('food-image').value = '';
+      const urlEl = document.getElementById('food-image');
+      if (urlEl) urlEl.value = '';
       document.getElementById('file-picker-title').innerText = 'Choose Product Photo from Device';
       document.getElementById('dish-preview-wrap').classList.add('hidden');
     }
@@ -946,19 +966,23 @@
       const targetCollege = String(document.getElementById('seller-product-college').value || '').trim();
       const dishName = document.getElementById('food-name').value.trim();
       const dishPrice = Number(document.getElementById('food-price').value);
+      const rawStockQty = Number(document.getElementById('food-stock-qty')?.value);
+      const stockQuantity = Number.isFinite(rawStockQty) && rawStockQty >= 0 ? Math.floor(rawStockQty) : 0;
       const dishCategory = isOther ? 'Marketplace' : String(document.getElementById('food-category').value || '').trim();
-      const isAvailable = document.getElementById('food-available').checked;
-      const manualImageUrl = document.getElementById('food-image').value.trim();
+      const isAvailableChecked = document.getElementById('food-available').checked;
+      const isAvailable = Boolean(isAvailableChecked) && stockQuantity > 0;
+      const isMarketplace = isOther || dishCategory.toLowerCase() === 'marketplace';
+      const manualImageUrl = isMarketplace ? (document.getElementById('food-image')?.value.trim() || '') : '';
 
       if (!targetCollege) return alert('Please select a Target College!');
       if (!presetVal) return alert('Please choose a product option or "+ Other"!');
       if (!dishName) return alert('Please enter a valid Product / Dish Name!');
       if (!Number.isFinite(dishPrice) || dishPrice <= 0) return alert('Please enter a valid Price greater than ₹0!');
+      if (!Number.isFinite(rawStockQty) || rawStockQty < 0) return alert('Please enter a valid Stock Quantity (0 or more)!');
       if (!dishCategory) return alert('Please select a Category!');
 
-      const isMarketplace = isOther || dishCategory.toLowerCase() === 'marketplace';
       if (isMarketplace && !uploadedDishDataUrl && !manualImageUrl) {
-        return alert('Photo upload or Photo URL is mandatory for Marketplace products!');
+        return alert('Photo upload (max 2 MB) or Google image link is mandatory for Marketplace products!');
       }
 
       btn.disabled = true;
@@ -976,9 +1000,10 @@
             college: targetCollege,
             name: dishName,
             price: dishPrice,
+            stockQuantity,
             category: dishCategory,
             isCustom: isMarketplace,
-            inStock: Boolean(isAvailable),
+            inStock: isAvailable,
             image
           })
         });
@@ -987,6 +1012,8 @@
         e.target.reset();
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), targetCollege);
         syncCategoryDropdownForPreset(false, 'Snacks');
+        const stockEl = document.getElementById('food-stock-qty');
+        if (stockEl) stockEl.value = '10';
         document.getElementById('food-available').checked = true;
         clearDishPhoto();
         loadSellerMenu();
@@ -1005,21 +1032,43 @@
         if (!ok || !Array.isArray(data)) return;
         const uid = getUserId(currentUser);
         const myItems = data.filter(f => f.sellerId === uid);
-        document.getElementById('seller-menu-list').innerHTML = myItems.map(item => `
-          <div class="cart-row" style="${item.inStock === false ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
-            <div>
-              <strong>${escapeHtml(item.name)}</strong>
-              <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || 'Select College')}</span>
+        document.getElementById('seller-menu-list').innerHTML = myItems.map(item => {
+          const qty = Number.isFinite(Number(item.stockQuantity)) ? Number(item.stockQuantity) : (item.inStock === false ? 0 : 10);
+          const isOut = item.inStock === false || qty <= 0;
+          return `
+            <div class="cart-row" style="${isOut ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
+              <div>
+                <strong>${escapeHtml(item.name)}</strong>
+                <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || 'Select College')}</span>
+                <div class="muted" style="font-size:0.78rem; margin-top:2px;">Stock Qty: <strong>${qty}</strong></div>
+              </div>
+              <div class="seller-menu-actions">
+                <button type="button" class="btn-sm" title="Decrease stock" onclick="updateFoodStockQty('${item._id}', ${Math.max(0, qty - 1)})">−</button>
+                <span style="min-width:24px; text-align:center; font-size:0.84rem; font-weight:700;">${qty}</span>
+                <button type="button" class="btn-sm" title="Increase stock" onclick="updateFoodStockQty('${item._id}', ${qty + 1})">+</button>
+                <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${!isOut ? 'Available' : 'Unavailable'}</button>
+                <button type="button" class="btn-sm" onclick="deleteFood('${item._id}')">Delete</button>
+              </div>
             </div>
-            <div class="seller-menu-actions">
-              <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${item.inStock !== false ? 'Available' : 'Unavailable'}</button>
-              <button type="button" class="btn-sm" onclick="deleteFood('${item._id}')">Delete</button>
-            </div>
-          </div>
-        `).join('') || '<p class="muted">No products added yet.</p>';
+          `;
+        }).join('') || '<p class="muted">No products added yet.</p>';
       } catch (err) {
         console.error('Seller menu error:', err);
       }
+    }
+
+    async function updateFoodStockQty(id, nextQty) {
+      const cleanQty = Math.max(0, Math.floor(Number(nextQty) || 0));
+      try {
+        await fetch(`${API_URL}/food/stock/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ stockQuantity: cleanQty, inStock: cleanQty > 0 })
+        });
+      } catch {
+        // Fallback silently and reload
+      }
+      loadSellerMenu();
     }
 
     async function toggleStock(id) {
@@ -1471,6 +1520,7 @@
       handleDishUrlInput,
       clearDishPhoto,
       addFoodItem,
+      updateFoodStockQty,
       toggleStock,
       deleteFood,
       sendOrderChat,

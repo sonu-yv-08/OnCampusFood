@@ -83,6 +83,7 @@
 
 .admin-user-meta {
   min-width: 0;
+  flex: 1 1 200px;
 }
 
 .admin-action-group {
@@ -138,17 +139,17 @@
   margin-top: 0;
 }
 
-/* Unified Clean Red Alert Text (No Box / No Background) */
-#admin-strict-error,
-#admin-error,
-#admin-profile-error,
-#admin-login-error,
-.admin-error,
-.form-error,
-.inline-error,
-.error-banner,
-.alert-error,
-[id$="-error"] {
+/* Unified Clean Red Alert Text (respects .hidden class) */
+#admin-strict-error:not(.hidden),
+#admin-error:not(.hidden),
+#admin-profile-error:not(.hidden),
+#admin-login-error:not(.hidden),
+.admin-error:not(.hidden),
+.form-error:not(.hidden),
+.inline-error:not(.hidden),
+.error-banner:not(.hidden),
+.alert-error:not(.hidden),
+[id$="-error"]:not(.hidden) {
   display: block;
   margin: 6px 0 4px;
   padding: 2px 0 !important;
@@ -163,6 +164,7 @@
   color: #dc2626 !important;
 }
 
+.hidden,
 #admin-strict-error:empty,
 #admin-error:empty,
 #admin-profile-error:empty,
@@ -174,18 +176,19 @@
 .alert-error:empty,
 [id$="-error"]:empty {
   display: none !important;
-  margin: 0 !important;
-  padding: 0 !important;
 }
 
+/* Admin ↔ Seller & Order Chat Box */
 .admin-panel .order-chat-box {
   margin-top: 12px;
+  width: 100%;
 }
 
 .admin-panel .chat-messages {
-  max-height: 150px;
+  max-height: 220px;
   overflow-y: auto;
   overflow-anchor: auto;
+  scroll-behavior: smooth;
 }
 
 @media (max-width: 600px) {

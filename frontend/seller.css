@@ -65,6 +65,19 @@
   margin: 12px 0;
 }
 
+#food-stock-qty {
+  width: 100%;
+  margin-top: 4px;
+}
+
+#food-image-url-wrap {
+  margin-top: 8px;
+}
+
+#food-image-url-wrap.hidden {
+  display: none !important;
+}
+
 .seller-menu-heading {
   margin-top: 26px;
   font-family: 'Fraunces', serif;
@@ -78,12 +91,24 @@
   gap: 8px;
 }
 
+.seller-menu-list .cart-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .seller-menu-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   flex-shrink: 0;
+}
+
+.seller-menu-actions .btn-sm {
+  min-height: 30px;
+  padding: 4px 10px;
 }
 
 .seller-order-actions {
@@ -164,18 +189,18 @@
   }
 }
 
-/* ================= UNIFIED CLEAN RED ALERT TEXT (NO BOX / NO BACKGROUND) ================= */
-#sprof-password-error,
-#seller-error,
-#seller-profile-error,
-#dish-error,
-#food-error,
-.seller-error,
-.form-error,
-.inline-error,
-.error-banner,
-.alert-error,
-[id$="-error"] {
+/* ================= UNIFIED CLEAN RED ALERT TEXT (RESPECTS .hidden) ================= */
+#sprof-password-error:not(.hidden),
+#seller-error:not(.hidden),
+#seller-profile-error:not(.hidden),
+#dish-error:not(.hidden),
+#food-error:not(.hidden),
+.seller-error:not(.hidden),
+.form-error:not(.hidden),
+.inline-error:not(.hidden),
+.error-banner:not(.hidden),
+.alert-error:not(.hidden),
+[id$="-error"]:not(.hidden) {
   display: block;
   background: transparent !important;
   background-color: transparent !important;
@@ -190,6 +215,7 @@
   line-height: 1.4;
 }
 
+.hidden,
 #sprof-password-error:empty,
 #seller-error:empty,
 #seller-profile-error:empty,
