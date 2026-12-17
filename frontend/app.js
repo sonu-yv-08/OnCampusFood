@@ -1164,16 +1164,22 @@ function buildSearchQuery(name = '', category = '') {
 }
 
 function resolveProductImage(name = '', category = '', explicitImage = '') {
-  if (isKurkureItem(name)) {
+  const n = String(name || '').toLowerCase();
+  if (isKurkureItem(n)) {
     return IMG_POOL.kurkure;
   }
+  const cleanExplicit = String(explicitImage || '').trim();
+  const isWrongChipsFallback = cleanExplicit.includes('photo-1613919113640-25732ec5e61f');
+  const isChipsItem = n.includes("lay's") || n.includes('lays') || n.includes('chip') || n.includes('uncle chipps');
+
   if (
-    explicitImage &&
-    (explicitImage.startsWith('data:image/') ||
-      explicitImage.startsWith('http') ||
-      explicitImage.startsWith('/'))
+    cleanExplicit &&
+    !(isWrongChipsFallback && !isChipsItem) &&
+    (cleanExplicit.startsWith('data:image/') ||
+      cleanExplicit.startsWith('http') ||
+      cleanExplicit.startsWith('/'))
   ) {
-    return explicitImage;
+    return cleanExplicit;
   }
   const query = buildSearchQuery(name, category);
   if (query && openverseCache[query]) {
@@ -3389,12 +3395,12 @@ async function fetchFood() {
   const activeSellerNames = new Set(
     sellerItems
       .filter(s => s && s.inStock !== false && String(s?.name || s?.title || '').trim())
-      .map(s => String(s?.name || s?.title || '').trim().toLowerCase())
+      .map(s => String(s?.name || s?.title || '').trim().replace(/\s+/g, ' ').toLowerCase())
   );
 
   const syncedCatalog = baseCatalog.map(catItem => {
     const cleanName = String(catItem.name || '').trim();
-    const isAvail = activeSellerNames.has(cleanName.toLowerCase());
+    const isAvail = activeSellerNames.has(cleanName.replace(/\s+/g, ' ').toLowerCase());
     const normCat = normalizeCategoryName(catItem.category);
     const itemCol = getItemCollege(catItem, false);
     return {
@@ -3445,7 +3451,7 @@ async function fetchFood() {
   const seenNames = new Set();
   const merged = [];
   for (const item of [...markedSellerItems, ...syncedCatalog]) {
-    const key = String(item.name || '').trim().toLowerCase();
+    const key = String(item.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (!key || seenNames.has(key)) continue;
     seenNames.add(key);
     merged.push(item);
