@@ -31,6 +31,81 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
+  <style>
+    .cust-notif-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .cust-notif-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .cust-notif-badge {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #dc2626;
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+    }
+    .cust-notif-dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: min(92vw, 310px);
+      background: #fff;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 14px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.14);
+      padding: 10px;
+      z-index: 250;
+      text-align: left;
+    }
+    .cust-notif-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    }
+    .cust-notif-list {
+      max-height: 250px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cust-notif-item {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f9fafb;
+      font-size: 0.8rem;
+      line-height: 1.35;
+      color: #1f2937;
+    }
+    .cust-notif-item.unread {
+      background: #fff7ed;
+      border-left: 3px solid #ea580c;
+    }
+  </style>
 
   <script type="application/ld+json">
   {
@@ -85,6 +160,26 @@
           <option value="JNTUK Kakinada">JNTUK Kakinada</option>
           <option value="IIT Bombay">IIT Bombay</option>
         </select>
+
+        <div class="cust-notif-wrap" id="customer-notif-wrap">
+          <button type="button" class="btn-outline cust-notif-btn" aria-label="Campus Notifications" title="Campus Notifications" onclick="toggleCustomerNotifMenu(event)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+          </button>
+          <span id="customer-notif-badge" class="cust-notif-badge hidden">0</span>
+          <div id="customer-notif-dropdown" class="cust-notif-dropdown hidden">
+            <div class="cust-notif-header">
+              <strong style="font-size:0.86rem;">Campus Updates</strong>
+              <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+            </div>
+            <div id="customer-notif-list" class="cust-notif-list">
+              <div class="muted" style="font-size:0.8rem; text-align:center; padding:12px 0;">No new products in your campus yet.</div>
+            </div>
+          </div>
+        </div>
+
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
       </nav>
@@ -224,12 +319,6 @@
             <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
           </svg>
         </a>
-        <!--
-        <a href="" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Facebook" title="Facebook">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
-          </svg>
-        </a>-->
 
         <a href="https://www.linkedin.com/in/oncampusfood/" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -645,6 +734,140 @@
         toast.remove();
       });
     };
+
+    (function () {
+      var NOTIF_KEY = 'ocf_cust_campus_notifs_v1';
+      var SEEN_KEY = 'ocf_cust_seen_items_v1';
+      var ONE_HOUR_MS = 60 * 60 * 1000;
+
+      function pruneExpiredNotifs(list) {
+        var now = Date.now();
+        return (Array.isArray(list) ? list : []).filter(function (n) {
+          var ts = Number(n && n.createdAt ? n.createdAt : 0);
+          return ts > 0 && (now - ts) < ONE_HOUR_MS;
+        });
+      }
+
+      function readNotifs() {
+        try {
+          var parsed = JSON.parse(localStorage.getItem(NOTIF_KEY)) || [];
+          var fresh = pruneExpiredNotifs(parsed);
+          if (fresh.length !== parsed.length) {
+            localStorage.setItem(NOTIF_KEY, JSON.stringify(fresh));
+          }
+          return fresh;
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function writeNotifs(list) {
+        try {
+          localStorage.setItem(NOTIF_KEY, JSON.stringify(pruneExpiredNotifs(list).slice(0, 20)));
+        } catch (e) {}
+      }
+
+      function esc(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      window.renderCustomerNotifs = function () {
+        var listEl = document.getElementById('customer-notif-list');
+        var badgeEl = document.getElementById('customer-notif-badge');
+        var notifs = readNotifs();
+        var unread = notifs.filter(function (n) { return !n.read; }).length;
+        if (badgeEl) {
+          badgeEl.innerText = unread > 9 ? '9+' : String(unread);
+          badgeEl.classList.toggle('hidden', unread === 0);
+        }
+        if (!listEl) return;
+        if (!notifs.length) {
+          listEl.innerHTML = '<div class="muted" style="font-size:0.8rem;text-align:center;padding:12px 0;">No new products in your campus yet.</div>';
+          return;
+        }
+        listEl.innerHTML = notifs.map(function (n) {
+          return '<div class="cust-notif-item ' + (n.read ? '' : 'unread') + '">' +
+            '<strong>' + esc(n.title || 'New Product') + '</strong>' +
+            '<div>' + esc(n.body || '') + '</div>' +
+            '<small class="muted" style="font-size:0.7rem;">' + esc(n.college || '') + '</small>' +
+          '</div>';
+        }).join('');
+      };
+
+      window.toggleCustomerNotifMenu = function (e) {
+        if (e) e.stopPropagation();
+        var dd = document.getElementById('customer-notif-dropdown');
+        if (!dd) return;
+        var willOpen = dd.classList.contains('hidden');
+        document.querySelectorAll('.profile-dropdown-menu').forEach(function (m) { m.classList.add('hidden'); });
+        dd.classList.toggle('hidden', !willOpen);
+        if (willOpen) window.renderCustomerNotifs();
+      };
+
+      window.markAllCustomerNotifsRead = function () {
+        var updated = readNotifs().map(function (n) {
+          n.read = true;
+          return n;
+        });
+        writeNotifs(updated);
+        window.renderCustomerNotifs();
+      };
+
+      window.syncCustomerCampusNotifications = function (items) {
+        if (!Array.isArray(items)) return;
+        var col = '';
+        try { col = String(localStorage.getItem('ocf_selected_college') || '').trim(); } catch (e) {}
+        var scoped = col
+          ? items.filter(function (i) { return String(i.college || '').trim() === col; })
+          : items;
+        var seen = null;
+        try {
+          var raw = localStorage.getItem(SEEN_KEY);
+          if (raw) seen = new Set(JSON.parse(raw));
+        } catch (e) {}
+
+        var ids = scoped.map(function (i) { return String(i._id || i.id || i.name || ''); }).filter(Boolean);
+        if (!seen) {
+          try { localStorage.setItem(SEEN_KEY, JSON.stringify(ids)); } catch (e) {}
+          window.renderCustomerNotifs();
+          return;
+        }
+
+        var now = Date.now();
+        var added = scoped.filter(function (i) {
+          var k = String(i._id || i.id || i.name || '');
+          return k && !seen.has(k);
+        });
+        if (added.length) {
+          var existing = readNotifs();
+          added.forEach(function (item) {
+            var k = String(item._id || item.id || item.name || '');
+            existing.unshift({
+              id: k || String(now),
+              title: 'New on ' + (item.shopName || 'Campus'),
+              body: (item.name || 'Item') + ' added for ₹' + (item.price || ''),
+              college: item.college || col || 'Campus',
+              read: false,
+              createdAt: now
+            });
+            if (k) seen.add(k);
+          });
+          writeNotifs(existing);
+          try { localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(seen))); } catch (e) {}
+        }
+        window.renderCustomerNotifs();
+      };
+
+      document.addEventListener('DOMContentLoaded', function () {
+        window.renderCustomerNotifs();
+        setInterval(window.renderCustomerNotifs, 60000);
+      });
+      document.addEventListener('click', function (e) {
+        if (!e.target.closest('#customer-notif-wrap')) {
+          document.getElementById('customer-notif-dropdown')?.classList.add('hidden');
+        }
+      });
+    })();
 
     window.handleCollegeChange = window.handleCollegeChange || function (val) {
       try { localStorage.setItem('ocf_selected_college', val); } catch (e) {}

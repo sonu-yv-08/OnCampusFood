@@ -16,6 +16,7 @@ const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
 const VERIFIED_EMAIL_BROADCAST_KEY = 'ocf_verified_signup_event';
 const SIGNUP_DRAFT_KEY = 'ocf_signup_draft_v1';
 const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
+const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
 
 const TERMINAL_ORDER_STATUSES = new Set([
   'Delivered',
@@ -201,6 +202,25 @@ async function uploadProfilePhotoToAppwriteBucket(dataUrlOrUrl, uid = 'user') {
     console.warn('Appwrite bucket upload fallback to cropped image:', err?.message || err);
     return clean;
   }
+}
+
+async function uploadProductPhotoToAppwriteBucket(dataUrlOrUrl, sellerId = 'seller') {
+  const clean = String(dataUrlOrUrl || '').trim();
+  if (!clean) return '';
+  if (!clean.startsWith('data:image/')) {
+    return clean;
+  }
+
+  const storage = await getAppwriteStorage();
+  const safeId = String(sellerId || 'seller').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'seller';
+  const fileId = `prod_${safeId}_${Date.now()}`.slice(0, 36);
+  const fileObj = await dataUrlToFile(clean, `${fileId}.jpg`);
+  const created = await storage.createFile(PRODUCT_PHOTO_BUCKET_ID, fileId, fileObj);
+  const meta = getAppwriteMetaFn() || {
+    endpoint: 'https://sgp.cloud.appwrite.io/v1',
+    projectId: '6b1ee03500170d904dc6'
+  };
+  return `${meta.endpoint}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${meta.projectId}`;
 }
 
 const isLocalHost =
@@ -1259,7 +1279,7 @@ function onSellerPhotoInputChange(e) {
   reader.readAsDataURL(file);
 }
 
-function prepareSellerProductSubmission(rawProduct = {}) {
+async function prepareSellerProductSubmission(rawProduct = {}) {
   const cleanName = String(rawProduct.name || rawProduct.title || '').trim();
   const numPrice = Number(rawProduct.price);
   const rawCategory = String(rawProduct.category || '').trim();
@@ -1294,10 +1314,12 @@ function prepareSellerProductSubmission(rawProduct = {}) {
     isMarketplace
   );
 
-  const finalImage =
-    uploadedPhoto ||
-    providedImage ||
-    getFallbackImageByName(cleanName, normalizedCategory);
+  let finalImage = providedImage || getFallbackImageByName(cleanName, normalizedCategory);
+  if (uploadedPhoto) {
+    finalImage = await uploadProductPhotoToAppwriteBucket(uploadedPhoto, getUserId(currentUser));
+  } else if (providedImage && providedImage.startsWith('data:image/')) {
+    finalImage = await uploadProductPhotoToAppwriteBucket(providedImage, getUserId(currentUser));
+  }
 
   return {
     ...rawProduct,
@@ -2685,6 +2707,29 @@ function renderProfileChipHtml() {
   `;
 }
 
+function renderCustomerNotifBellHtml() {
+  return `
+    <div class="cust-notif-wrap" id="customer-notif-wrap">
+      <button type="button" class="btn-outline cust-notif-btn" aria-label="Campus Notifications" title="Campus Notifications" onclick="toggleCustomerNotifMenu(event)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+      </button>
+      <span id="customer-notif-badge" class="cust-notif-badge hidden">0</span>
+      <div id="customer-notif-dropdown" class="cust-notif-dropdown hidden">
+        <div class="cust-notif-header">
+          <strong style="font-size:0.86rem;">Campus Updates</strong>
+          <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+        </div>
+        <div id="customer-notif-list" class="cust-notif-list">
+          <div class="muted" style="font-size:0.8rem;text-align:center;padding:12px 0;">No new products in your campus yet.</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function updateUIByRole() {
   if (redirectByRoleIfNeeded()) return;
 
@@ -2697,12 +2742,14 @@ function updateUIByRole() {
   if (!currentUser) {
     nav.innerHTML = `
       <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+      ${renderCustomerNotifBellHtml()}
       <div class="nav-action-group">
         <button type="button" class="btn-outline nav-btn" onclick="openAuthModal('login')">Login</button>
         <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
       </div>
     `;
     syncCollegeDropdownUI();
+    if (typeof window.renderCustomerNotifs === 'function') window.renderCustomerNotifs();
     custView.classList.remove('hidden');
     document.getElementById('customer-orders-section').classList.add('hidden');
     updateMobileBar();
@@ -2720,12 +2767,14 @@ function updateUIByRole() {
 
   nav.innerHTML = `
     <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+    ${renderCustomerNotifBellHtml()}
     <div class="nav-action-group">
       ${roleExtraBtn}
       ${renderProfileChipHtml()}
     </div>
   `;
   syncCollegeDropdownUI();
+  if (typeof window.renderCustomerNotifs === 'function') window.renderCustomerNotifs();
 
   custView.classList.remove('hidden');
   document.getElementById('delivery-address').value = `${currentUser.hostelTower || ''} ${currentUser.roomNumber || ''}`.trim();
@@ -3447,6 +3496,10 @@ async function fetchFood() {
       };
     })
     .filter(Boolean);
+
+  if (typeof window.syncCustomerCampusNotifications === 'function') {
+    window.syncCustomerCampusNotifications(markedSellerItems);
+  }
 
   const seenNames = new Set();
   const merged = [];
@@ -4264,6 +4317,7 @@ Object.assign(window, {
   syncSellerPhotoRequirement,
   onSellerPhotoInputChange,
   prepareSellerProductSubmission,
+  uploadProductPhotoToAppwriteBucket,
   handleCollegeChange,
   openProfileModal,
   closeProfileModal,
