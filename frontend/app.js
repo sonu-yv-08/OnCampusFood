@@ -15,6 +15,7 @@ const FALLBACK_DEFAULT_COLLEGE = '';
 const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
 const VERIFIED_EMAIL_BROADCAST_KEY = 'ocf_verified_signup_event';
 const SIGNUP_DRAFT_KEY = 'ocf_signup_draft_v1';
+const RECENT_LIVE_ORDERS_KEY = 'ocf_recent_live_orders_v1';
 const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
 const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
 
@@ -543,7 +544,6 @@ function syncAuthFieldStarVisibility() {
   }
 }
 
-// Never persist plaintext password inside localStorage signup drafts
 function saveSignupDraftFields() {
   try {
     const draft = {
@@ -1004,7 +1004,7 @@ function resolveOrderPhoneForWhatsapp(order) {
 
 function resolveWhatsappUrlForOrder(order) {
   const waNum = resolveOrderPhoneForWhatsapp(order);
-  const shortId = String(order?._id || '').slice(-5).toUpperCase();
+  const shortId = String(getOrderId(order)).slice(-5).toUpperCase();
   const text = encodeURIComponent(
     `Hello regarding OnCampusFood Order #${shortId}.`
   );
@@ -1015,7 +1015,7 @@ function resolveWhatsappUrlForOrder(order) {
 
 function openWhatsappForOrder(orderId) {
   const order =
-    latestOrdersCache.find(o => String(o?._id) === String(orderId)) || { _id: orderId };
+    latestOrdersCache.find(o => String(getOrderId(o)) === String(orderId)) || { _id: orderId };
   const url = resolveWhatsappUrlForOrder(order);
 
   const popup = window.open(url, '_blank', 'noopener,noreferrer');
@@ -1372,8 +1372,67 @@ function saveLocalState() {
   localStorage.setItem('hb_order_delivered_at', JSON.stringify(orderDeliveredTimes));
 }
 
+function getOrderId(order) {
+  return String(order?._id || order?.$id || order?.id || '').trim();
+}
+
+function normalizeOrderRecord(order = {}) {
+  const oid = getOrderId(order) || `ord_${Date.now()}`;
+  const rawStatus = String(order?.orderStatus || order?.status || '').trim();
+  const normalizedStatus = rawStatus || 'Pending Seller Approval';
+  const normalizedItems = Array.isArray(order?.items)
+    ? order.items
+    : (Array.isArray(order?.orderItems) ? order.orderItems : []);
+  const normalizedAmount = Number.isFinite(Number(order?.totalAmount))
+    ? Number(order.totalAmount)
+    : normalizedItems.reduce((s, i) => s + (Number(i?.price) || 0) * (Number(i?.quantity) || 1), 0);
+
+  return {
+    ...order,
+    _id: oid,
+    customerId: String(order?.customerId || order?.userId || getUserId(currentUser) || ''),
+    customerName: String(order?.customerName || currentUser?.name || 'Student'),
+    customerPhone: String(order?.customerPhone || order?.phone || ''),
+    college: String(order?.college || getSelectedCollege(activeCollege) || ''),
+    deliveryAddress: String(order?.deliveryAddress || ''),
+    items: normalizedItems,
+    totalAmount: normalizedAmount,
+    paymentMethod: order?.paymentMethod || 'COD',
+    utrNumber: order?.utrNumber || null,
+    paymentStatus: order?.paymentStatus || (order?.paymentMethod === 'UPI_QR' ? 'UTR Submitted' : 'COD Pending'),
+    orderStatus: normalizedStatus,
+    placedAt: Number(order?.placedAt) || Date.parse(order?.createdAt || '') || Date.now()
+  };
+}
+
+function getStoredRecentLiveOrders(uid = '') {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_LIVE_ORDERS_KEY)) || [];
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map(normalizeOrderRecord)
+      .filter(o => {
+        if (uid && o.customerId && String(o.customerId) !== String(uid)) return false;
+        return isOrderCurrentlyLive(o);
+      })
+      .slice(0, MAX_OLD_ORDERS);
+  } catch {
+    return [];
+  }
+}
+
+function persistRecentLiveOrders(ordersList = []) {
+  try {
+    const liveOnly = (Array.isArray(ordersList) ? ordersList : [])
+      .map(normalizeOrderRecord)
+      .filter(isOrderCurrentlyLive)
+      .slice(0, MAX_OLD_ORDERS);
+    localStorage.setItem(RECENT_LIVE_ORDERS_KEY, JSON.stringify(liveOnly));
+  } catch {}
+}
+
 function getUserId(user) {
-  return user?.id || user?._id || '';
+  return user?.id || user?._id || user?.$id || '';
 }
 
 function isSellerRequestPendingForUser(user) {
@@ -2038,7 +2097,11 @@ function openProfileModal() {
   const role = currentUser.role || 'customer';
 
   document.getElementById('profile-name').value = currentUser.name || '';
-  document.getElementById('profile-email').value = currentUser.email || '';
+  const emailEl = document.getElementById('profile-email');
+  if (emailEl) {
+    emailEl.setAttribute('autocomplete', 'username');
+    emailEl.value = currentUser.email || '';
+  }
   document.getElementById('profile-role').value = role.toUpperCase();
   document.getElementById('profile-phone').value = getProfilePhoneNumber(currentUser);
   renderCollegeSelectOptions(document.getElementById('profile-college'), userCollege);
@@ -2150,6 +2213,10 @@ async function saveUserProfile(e) {
         ...currentUser,
         ...data.user,
         ...safeLocalFields,
+        sellerUpiHolderName: data?.user?.sellerUpiHolderName ?? currentUser.sellerUpiHolderName ?? '',
+        upiHolderName: data?.user?.upiHolderName ?? currentUser.upiHolderName ?? '',
+        sellerUpiId: data?.user?.sellerUpiId ?? currentUser.sellerUpiId ?? '',
+        upiId: data?.user?.upiId ?? currentUser.upiId ?? '',
         hasPassword: newPassword ? true : Boolean(data?.user?.hasPassword ?? currentUser.hasPassword)
       };
     } else {
@@ -2781,6 +2848,11 @@ function updateUIByRole() {
   syncDeliveryPhoneFromProfile(false);
   if (currentUser.role === 'customer' || currentUser.role === 'seller') {
     document.getElementById('customer-orders-section').classList.remove('hidden');
+    const cachedRecent = getStoredRecentLiveOrders(getUserId(currentUser));
+    if (cachedRecent.length) {
+      latestOrdersCache = cachedRecent;
+      renderCustomerOrders(cachedRecent);
+    }
     loadOrders();
   } else {
     document.getElementById('customer-orders-section').classList.add('hidden');
@@ -3443,7 +3515,12 @@ async function fetchFood() {
 
   const activeSellerNames = new Set(
     sellerItems
-      .filter(s => s && s.inStock !== false && String(s?.name || s?.title || '').trim())
+      .filter(s => {
+        if (!s || s.inStock === false || !String(s?.name || s?.title || '').trim()) return false;
+        const qty = Number(s.stockQuantity);
+        if (Number.isFinite(qty) && qty <= 0) return false;
+        return true;
+      })
       .map(s => String(s?.name || s?.title || '').trim().replace(/\s+/g, ' ').toLowerCase())
   );
 
@@ -3773,6 +3850,7 @@ async function submitOrderToBackend(paymentMethod, utrNumber, validatedPhone = '
   if (!customerPhone) return;
 
   const nowMs = Date.now();
+  const orderTotal = Number(pendingTotal) || 0;
   const cleanItems = cart.map(c => ({
     foodId: String(c.foodId || ''),
     name: String(c.name || 'Item'),
@@ -3782,40 +3860,63 @@ async function submitOrderToBackend(paymentMethod, utrNumber, validatedPhone = '
     college: String(c.college || getSelectedCollege(activeCollege))
   }));
   const sellerIds = [...new Set(cleanItems.map(i => i.sellerId).filter(Boolean))];
+  const uid = getUserId(currentUser) || 'guest_customer';
+
+  const orderPayload = {
+    customerId: uid,
+    customerName: currentUser.name || 'Student',
+    customerPhone,
+    phone: customerPhone,
+    whatsappNumber: customerPhone,
+    college: getSelectedCollege(activeCollege),
+    deliveryAddress: address,
+    items: cleanItems,
+    sellerIds: sellerIds.length ? sellerIds : ['campus_store'],
+    totalAmount: orderTotal,
+    paymentMethod,
+    utrNumber: utrNumber || null,
+    placedAt: nowMs
+  };
 
   try {
     const res = await fetch(`${API_URL}/orders/place`, {
       method: 'POST',
       headers: getAuthHeaders(true),
-      body: JSON.stringify({
-        customerId: getUserId(currentUser) || 'guest_customer',
-        customerName: currentUser.name || 'Student',
-        customerPhone,
-        phone: customerPhone,
-        whatsappNumber: customerPhone,
-        college: getSelectedCollege(activeCollege),
-        deliveryAddress: address,
-        items: cleanItems,
-        sellerIds: sellerIds.length ? sellerIds : ['campus_store'],
-        totalAmount: Number(pendingTotal) || 0,
-        paymentMethod,
-        utrNumber: utrNumber || null,
-        placedAt: nowMs
-      })
+      body: JSON.stringify(orderPayload)
     });
     const { ok, status, data } = await parseJsonSafe(res);
 
     if (ok) {
-      const createdId = data?._id || data?.order?._id;
-      if (createdId) {
-        orderStartTimes[createdId] = nowMs;
-        saveLocalState();
-      }
+      const serverDoc = data?.order && typeof data.order === 'object' ? data.order : data;
+      const createdId = getOrderId(serverDoc) || `ord_${nowMs}`;
+      const optimisticOrder = normalizeOrderRecord({
+        ...orderPayload,
+        ...(typeof serverDoc === 'object' && serverDoc ? serverDoc : {}),
+        _id: createdId,
+        customerId: serverDoc?.customerId || uid,
+        orderStatus: serverDoc?.orderStatus || 'Pending Seller Approval',
+        placedAt: Number(serverDoc?.placedAt) || nowMs
+      });
+
+      orderStartTimes[createdId] = optimisticOrder.placedAt;
+      saveLocalState();
+
+      const mergedLive = [
+        optimisticOrder,
+        ...latestOrdersCache.filter(o => getOrderId(o) !== createdId)
+      ].slice(0, MAX_OLD_ORDERS);
+      latestOrdersCache = mergedLive;
+      persistRecentLiveOrders(mergedLive);
+
+      const ordersSection = document.getElementById('customer-orders-section');
+      if (ordersSection) ordersSection.classList.remove('hidden');
+
       showQuotaOrAuthNotice('Order placed! 2-minute cancel timer started.', false, true);
       cart = [];
       renderCart();
       closeModals();
-      await loadOrders();
+      renderCustomerOrders(latestOrdersCache);
+      loadOrders();
     } else {
       showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
     }
@@ -3888,7 +3989,7 @@ function renderOrderStatusStepper(order) {
   return `
     <div class="order-tracker-card">
       <div class="order-tracker-meta">
-        <span class="tracker-order-id">Order #${escapeHtml(String(order?._id || '').slice(-5).toUpperCase())}</span>
+        <span class="tracker-order-id">Order #${escapeHtml(String(getOrderId(order)).slice(-5).toUpperCase())}</span>
         <span class="tracker-status-pill ${getStatusBadgeClass(status)}">${escapeHtml(status)}</span>
       </div>
       <div class="order-tracker-steps">${stepsHtml}</div>
@@ -3902,49 +4003,62 @@ function maskUtr(utr) {
 }
 
 function getOrderTimestampMs(order) {
-  if (orderStartTimes[order._id]) return Number(orderStartTimes[order._id]);
+  const oid = getOrderId(order);
+  if (oid && orderStartTimes[oid]) return Number(orderStartTimes[oid]);
   if (order.placedAt) {
-    orderStartTimes[order._id] = Number(order.placedAt);
-    saveLocalState();
+    if (oid) {
+      orderStartTimes[oid] = Number(order.placedAt);
+      saveLocalState();
+    }
     return Number(order.placedAt);
   }
   if (order.createdAt) {
     const parsed = Date.parse(order.createdAt);
     if (!Number.isNaN(parsed)) {
-      orderStartTimes[order._id] = parsed;
-      saveLocalState();
+      if (oid) {
+        orderStartTimes[oid] = parsed;
+        saveLocalState();
+      }
       return parsed;
     }
   }
   const now = Date.now();
-  orderStartTimes[order._id] = now;
-  saveLocalState();
+  if (oid) {
+    orderStartTimes[oid] = now;
+    saveLocalState();
+  }
   return now;
 }
 
 function getDeliveredTimestampMs(order) {
-  if (orderDeliveredTimes[order._id]) return Number(orderDeliveredTimes[order._id]);
+  const oid = getOrderId(order);
+  if (oid && orderDeliveredTimes[oid]) return Number(orderDeliveredTimes[oid]);
   const raw = order.deliveredAt || order.updatedAt;
   if (raw) {
     const parsed = Date.parse(raw);
     if (!Number.isNaN(parsed)) {
-      orderDeliveredTimes[order._id] = parsed;
-      saveLocalState();
+      if (oid) {
+        orderDeliveredTimes[oid] = parsed;
+        saveLocalState();
+      }
       return parsed;
     }
   }
   const now = Date.now();
-  orderDeliveredTimes[order._id] = now;
-  saveLocalState();
+  if (oid) {
+    orderDeliveredTimes[oid] = now;
+    saveLocalState();
+  }
   return now;
 }
 
 function isOrderCurrentlyLive(order) {
   if (!order) return false;
-  if (['Rejected by Seller', 'Cancelled by Customer', 'Closed by Seller', 'Closed'].includes(order.orderStatus)) {
+  const status = String(order.orderStatus || 'Pending Seller Approval').trim();
+  if (['Rejected by Seller', 'Cancelled by Customer', 'Closed by Seller', 'Closed'].includes(status)) {
     return false;
   }
-  if (order.orderStatus === 'Delivered') {
+  if (status === 'Delivered') {
     const deliveredAt = getDeliveredTimestampMs(order);
     return (Date.now() - deliveredAt) < DELIVERED_GRACE_MS;
   }
@@ -3967,7 +4081,7 @@ function updateLiveCancelCountdowns() {
   const boxes = document.querySelectorAll('[data-cancel-order-id]');
   boxes.forEach(box => {
     const orderId = box.getAttribute('data-cancel-order-id');
-    const order = latestOrdersCache.find(o => o._id === orderId);
+    const order = latestOrdersCache.find(o => getOrderId(o) === orderId);
     if (!order || TERMINAL_ORDER_STATUSES.has(String(order.orderStatus || '').trim())) {
       box.remove();
       return;
@@ -3985,7 +4099,7 @@ function updateLiveCancelCountdowns() {
 }
 
 async function cancelCustomerOrder(orderId) {
-  const order = latestOrdersCache.find(o => o._id === orderId);
+  const order = latestOrdersCache.find(o => getOrderId(o) === orderId);
   if (!order) return;
   if (getRemainingCancelMs(order) <= 0) {
     updateLiveCancelCountdowns();
@@ -4004,6 +4118,7 @@ async function cancelCustomerOrder(orderId) {
   }
 
   order.orderStatus = 'Cancelled by Customer';
+  persistRecentLiveOrders(latestOrdersCache);
   renderCustomerOrders(latestOrdersCache);
 }
 
@@ -4048,7 +4163,7 @@ function refreshOrderChatDom(orderId, viewerRole = 'customer', forceBottom = tru
 }
 
 function renderChatBox(order, canSend, viewerRole = 'customer') {
-  const orderId = order._id;
+  const orderId = getOrderId(order);
   const serverMsgs = Array.isArray(order.chat)
     ? order.chat
     : (Array.isArray(order.messages) ? order.messages : (Array.isArray(order.chatMessages) ? order.chatMessages : []));
@@ -4140,29 +4255,36 @@ async function sendOrderChat(orderId, viewerRole = 'customer') {
 
 function pruneOldestOrdersBeyondLimit(allOrders) {
   if (!Array.isArray(allOrders)) return [];
-  const sorted = [...allOrders].sort((a, b) => getOrderTimestampMs(b) - getOrderTimestampMs(a));
+  const sorted = [...allOrders]
+    .map(normalizeOrderRecord)
+    .sort((a, b) => getOrderTimestampMs(b) - getOrderTimestampMs(a));
   return sorted.slice(0, MAX_OLD_ORDERS);
 }
 
 function renderMyOrdersHistory(orders) {
   const modalList = document.getElementById('modal-customer-orders-list');
   if (!modalList) return;
-  const historyList = (Array.isArray(orders) ? orders : []).slice(0, MAX_OLD_ORDERS);
+  const historyList = (Array.isArray(orders) ? orders : [])
+    .map(normalizeOrderRecord)
+    .slice(0, MAX_OLD_ORDERS);
 
-  modalList.innerHTML = historyList.map(o => `
-    <div class="order-card">
-      <div class="order-top">
-        <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
-        <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+  modalList.innerHTML = historyList.map(o => {
+    const oid = getOrderId(o);
+    return `
+      <div class="order-card">
+        <div class="order-top">
+          <span>Order #${oid.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+          <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
+        </div>
+        <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+        <p style="margin-top:8px; font-size:0.84rem;">
+          Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
+          ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+          · <span class="paid-tag">${escapeHtml(o.paymentStatus)}</span>
+        </p>
       </div>
-      <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
-      <p style="margin-top:8px; font-size:0.84rem;">
-        Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
-        ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
-        · <span class="paid-tag">${o.paymentStatus}</span>
-      </p>
-    </div>
-  `).join('') || '<p class="muted">No orders in your history yet.</p>';
+    `;
+  }).join('') || '<p class="muted">No orders in your history yet.</p>';
 }
 
 function renderCustomerOrders(orders) {
@@ -4183,7 +4305,8 @@ function renderCustomerOrders(orders) {
     };
   });
 
-  const liveOrders = (Array.isArray(orders) ? orders : []).filter(isOrderCurrentlyLive);
+  const normalizedAll = (Array.isArray(orders) ? orders : []).map(normalizeOrderRecord);
+  const liveOrders = normalizedAll.filter(isOrderCurrentlyLive);
   const ordersContainer = document.getElementById('customer-orders-list');
 
   if (ordersContainer) {
@@ -4202,28 +4325,29 @@ function renderCustomerOrders(orders) {
     } else {
       const nonTerminal = o => !TERMINAL_ORDER_STATUSES.has(String(o.orderStatus || '').trim());
       ordersContainer.innerHTML = liveOrders.map(o => {
+        const oid = getOrderId(o);
         const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
         const canCancel = remMs > 0;
         return `
           <div class="order-card">
             <div class="order-top">
-              <span>Order #${o._id.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
-              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${o.orderStatus}</span>
+              <span>Order #${oid.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+              <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
             </div>
-            <p class="muted">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+            <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
             ${renderOrderStatusStepper(o)}
             <p style="margin-top:8px; font-size:0.84rem;">
               Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
               ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
-              · <span class="paid-tag">${o.paymentStatus}</span>
+              · <span class="paid-tag">${escapeHtml(o.paymentStatus)}</span>
             </p>
             ${canCancel ? `
-              <div class="cancel-window-box" data-cancel-order-id="${o._id}">
+              <div class="cancel-window-box" data-cancel-order-id="${oid}">
                 <span>Cancel window: <strong data-cancel-timer>${formatCountdown(remMs)}</strong> left</span>
-                <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${o._id}')">Cancel Order</button>
+                <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${oid}')">Cancel Order</button>
               </div>
             ` : ''}
-            ${renderChatBox(o, true, 'customer')}
+            ${renderChatBox({ ...o, _id: oid }, true, 'customer')}
           </div>
         `;
       }).join('') || '<p class="muted">No active live orders right now. Open <strong>My Orders</strong> in your profile menu for past orders.</p>';
@@ -4254,30 +4378,49 @@ function renderCustomerOrders(orders) {
     if (inp) inp.focus();
   }
 
-  renderMyOrdersHistory(orders);
+  renderMyOrdersHistory(normalizedAll);
 }
 
 async function loadOrders() {
   if (!currentUser) return;
+  const uid = getUserId(currentUser);
+  const recentLocal = getStoredRecentLiveOrders(uid);
+
   try {
-    const uid = getUserId(currentUser);
     const res = await fetch(`${API_URL}/orders?role=customer&userId=${encodeURIComponent(uid)}`, {
       headers: getAuthHeaders(false)
     });
     const { ok, data: orders } = await parseJsonSafe(res);
     if (!ok || !Array.isArray(orders)) {
-      if (!latestOrdersCache.length) {
+      const fallbackList = latestOrdersCache.length ? latestOrdersCache : recentLocal;
+      if (fallbackList.length) {
+        latestOrdersCache = fallbackList;
+        renderCustomerOrders(fallbackList);
+      } else {
         renderFriendlyErrorUI('customer-orders-list', () => loadOrders());
       }
       return;
     }
 
-    const trimmedOrders = pruneOldestOrdersBeyondLimit(orders);
-    latestOrdersCache = trimmedOrders;
-    renderCustomerOrders(trimmedOrders);
+    const serverNormalized = orders.map(normalizeOrderRecord);
+    const serverIds = new Set(serverNormalized.map(getOrderId));
+    const localPendingOnly = recentLocal.filter(o => {
+      const oid = getOrderId(o);
+      if (!oid || serverIds.has(oid)) return false;
+      return (Date.now() - getOrderTimestampMs(o)) < 5 * 60 * 1000;
+    });
+
+    const mergedOrders = pruneOldestOrdersBeyondLimit([...localPendingOnly, ...serverNormalized]);
+    latestOrdersCache = mergedOrders;
+    persistRecentLiveOrders(mergedOrders);
+    renderCustomerOrders(mergedOrders);
   } catch (err) {
     console.error('Load orders error:', err);
-    if (!latestOrdersCache.length) {
+    const fallbackList = latestOrdersCache.length ? latestOrdersCache : recentLocal;
+    if (fallbackList.length) {
+      latestOrdersCache = fallbackList;
+      renderCustomerOrders(fallbackList);
+    } else {
       renderFriendlyErrorUI('customer-orders-list', () => loadOrders());
     }
   }

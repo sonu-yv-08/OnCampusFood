@@ -29,6 +29,10 @@ const ALLOWED_USER_FIELDS = new Set([
   'hostelTower',
   'roomNumber',
   'shopName',
+  'sellerUpiHolderName',
+  'upiHolderName',
+  'sellerUpiId',
+  'upiId',
   'profilePhoto',
   'isApproved',
   'sellerRequestPending',
@@ -66,6 +70,11 @@ function normalizePhone(phone) {
   if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) return digits;
   if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
   return '';
+}
+
+function normalizeUpiId(upi) {
+  const clean = String(upi || '').trim().toLowerCase();
+  return /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(clean) ? clean.slice(0, 256) : '';
 }
 
 function isDesignatedAdmin(email) {
@@ -140,6 +149,8 @@ function serializeUser(user, resolvedRole) {
   const isPendingSeller = isPendingSellerRecord(user);
   const authProvider = String(user.authProvider || 'email');
   const hasPassword = Boolean(user.passwordSetByUser === true || !authProvider.includes('google'));
+  const holderName = String(user.sellerUpiHolderName || user.upiHolderName || '').trim();
+  const upiVal = String(user.sellerUpiId || user.upiId || '').trim();
 
   return {
     id: getDocId(user),
@@ -158,6 +169,10 @@ function serializeUser(user, resolvedRole) {
     hostelTower: user.hostelTower || '',
     roomNumber: user.roomNumber || '',
     shopName: user.shopName || '',
+    sellerUpiHolderName: holderName,
+    upiHolderName: holderName,
+    sellerUpiId: upiVal,
+    upiId: upiVal,
     profilePhoto: user.profilePhoto || ''
   };
 }
@@ -190,7 +205,7 @@ async function safeCreateUserRow(rawUser) {
 
 async function safeUpdateUserRow(userId, updates) {
   const payload = sanitizeUserPayload(updates);
-  for (let attempt = 0; attempt < 10; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     try {
       return await updateRow(TABLES.users, userId, payload);
     } catch (err) {
@@ -759,6 +774,24 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     if (req.body.hostelTower !== undefined) updates.hostelTower = String(req.body.hostelTower).trim().slice(0, 100);
     if (req.body.roomNumber !== undefined) updates.roomNumber = String(req.body.roomNumber).trim().slice(0, 50);
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
+
+    const rawHolder = req.body.sellerUpiHolderName ?? req.body.upiHolderName;
+    if (rawHolder !== undefined) {
+      const cleanHolder = String(rawHolder || '').trim().slice(0, 120);
+      updates.sellerUpiHolderName = cleanHolder;
+      updates.upiHolderName = cleanHolder;
+    }
+
+    const rawUpi = req.body.sellerUpiId ?? req.body.upiId;
+    if (rawUpi !== undefined) {
+      const cleanUpi = normalizeUpiId(rawUpi);
+      if (String(rawUpi || '').trim() && !cleanUpi) {
+        return res.status(400).json({ message: 'please enter correct upi' });
+      }
+      updates.sellerUpiId = cleanUpi;
+      updates.upiId = cleanUpi;
+    }
+
     if (req.body.profilePhoto !== undefined) {
       const photoVal = String(req.body.profilePhoto || '').trim();
       if (photoVal.length <= 2000) {

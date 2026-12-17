@@ -1,6 +1,6 @@
 .seller-main {
   max-width: 1260px;
-  padding-top: 20px;
+  padding-top: 22px;
 }
 
 .seller-topbar-actions {
@@ -166,6 +166,70 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  background: var(--surface-warm);
+  border-color: var(--border);
+}
+
+/* Seller UPI Payout Dropdown Card (Solid Paper Surface, Zero Gradients) */
+#seller-upi-panel {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-left: 4px solid var(--espresso);
+  border-radius: 18px;
+  padding: 18px 20px;
+  margin-bottom: 20px;
+}
+
+#seller-upi-panel > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#seller-upi-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+#seller-upi-panel h3 {
+  font-family: 'Fraunces', serif;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+#seller-upi-status-pill {
+  background: var(--surface-warm);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+
+#seller-upi-holder-name,
+#seller-upi-input {
+  width: 100%;
+  margin-top: 4px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--ink);
+}
+
+#seller-upi-holder-name:focus,
+#seller-upi-input:focus {
+  background: var(--surface);
+  border-color: var(--espresso);
+  box-shadow: 0 0 0 3px var(--surface-warm);
+}
+
+#seller-upi-feedback:not(.hidden) {
+  display: block;
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-top: 6px;
 }
 
 #sprof-verified-badge {
@@ -183,16 +247,87 @@
   margin-top: 0;
 }
 
+/* Panels & Form Craft (Solid Surfaces, Zero Gradients) */
 .seller-publish-panel,
 .seller-orders-panel {
   min-width: 0;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  padding: 22px;
 }
 
 .seller-publish-panel h3,
 .seller-orders-panel h3 {
   font-family: 'Fraunces', serif;
-  font-size: 1.22rem;
+  font-size: 1.25rem;
+  color: var(--ink);
   margin-bottom: 4px;
+}
+
+.seller-publish-panel .field-label {
+  margin-top: 14px;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+}
+
+.seller-publish-panel input[type="text"],
+.seller-publish-panel input[type="number"],
+.seller-publish-panel input[type="url"],
+.seller-publish-panel select {
+  margin-top: 4px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+}
+
+.seller-publish-panel input:focus,
+.seller-publish-panel select:focus {
+  background: var(--surface);
+  border-color: var(--espresso);
+  box-shadow: 0 0 0 3px var(--surface-warm);
+}
+
+.custom-product-box {
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-left: 3.5px solid var(--espresso);
+  border-radius: 14px;
+  padding: 6px 14px 14px;
+  margin-top: 12px;
+}
+
+.seller-publish-panel .availability-toggle {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--surface-warm);
+  border: 1.5px solid var(--border);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.seller-publish-panel .photo-upload-box {
+  margin-top: 14px;
+  padding: 13px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1.5px dashed #CBBBA8;
+}
+
+.seller-publish-panel .photo-upload-box:hover {
+  background: var(--surface-warm);
+  border-color: var(--espresso);
+}
+
+#publish-dish-btn {
+  margin-top: 16px;
+  min-height: 44px;
+  border-radius: 11px;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
 }
 
 .seller-orders-head {
@@ -213,7 +348,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 12px 0;
+  margin: 14px 0;
+}
+
+#seller-earnings-summary .stat-pill {
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 14px;
 }
 
 #food-stock-qty {
@@ -229,24 +371,89 @@
   display: none !important;
 }
 
+/* Listed Products Dropdown Section */
+#seller-listed-products-dd {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1.5px solid var(--surface-warm);
+}
+
+#seller-listed-products-dd > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#seller-listed-products-dd > summary::-webkit-details-marker {
+  display: none;
+}
+
 .seller-menu-heading {
-  margin-top: 26px;
+  margin: 0;
+  padding: 0;
+  border: none;
   font-family: 'Fraunces', serif;
-  font-size: 1.15rem;
+  font-size: 1.18rem;
+  color: var(--ink);
+}
+
+.seller-dd-chevron {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: transform 0.18s ease;
+}
+
+details[open] > summary .seller-dd-chevron {
+  transform: rotate(180deg);
 }
 
 .seller-menu-list {
   margin-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .seller-menu-list .cart-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-bottom: 1.5px solid var(--border);
+  border-radius: 14px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.seller-menu-list .cart-row:hover {
+  background: var(--surface);
+  border-color: #D2C1AD;
+}
+
+.seller-menu-list .cart-row > div:first-child {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.seller-menu-list .cart-row strong {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.seller-menu-list .cart-row .muted {
+  display: inline-block;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  margin-top: 3px;
 }
 
 .seller-menu-actions {
@@ -258,8 +465,30 @@
 }
 
 .seller-menu-actions .btn-sm {
-  min-height: 30px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.seller-menu-actions .btn-sm:hover:not(:disabled) {
+  background: var(--surface-warm);
+  border-color: var(--espresso);
+}
+
+.seller-menu-actions .btn-sm:last-child {
+  color: var(--crimson);
+  border-color: #F3C6C6;
+  background: var(--surface);
+}
+
+.seller-menu-actions .btn-sm:last-child:hover:not(:disabled) {
+  background: var(--crimson-tint);
+  border-color: var(--crimson);
 }
 
 .seller-order-actions {
@@ -320,6 +549,22 @@
 }
 
 @media (max-width: 600px) {
+  #seller-upi-panel,
+  .seller-publish-panel,
+  .seller-orders-panel {
+    padding: 16px 14px;
+    border-radius: 16px;
+  }
+
+  #seller-upi-panel > summary {
+    flex-wrap: wrap;
+  }
+
+  #seller-upi-form > div > div:last-child,
+  #save-seller-upi-btn {
+    width: 100%;
+  }
+
   .seller-topbar-actions {
     width: 100%;
     justify-content: space-between;
@@ -334,12 +579,16 @@
 
   .seller-menu-list .cart-row {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
   }
 
   .seller-menu-actions {
     width: 100%;
-    justify-content: flex-end;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
   }
 
   .seller-order-actions button {
@@ -349,6 +598,7 @@
 
 /* ================= UNIFIED CLEAN RED ALERT TEXT (RESPECTS .hidden) ================= */
 #sprof-password-error:not(.hidden),
+#seller-upi-error:not(.hidden),
 #seller-error:not(.hidden),
 #seller-profile-error:not(.hidden),
 #dish-error:not(.hidden),
@@ -375,6 +625,7 @@
 
 .hidden,
 #sprof-password-error:empty,
+#seller-upi-error:empty,
 #seller-error:empty,
 #seller-profile-error:empty,
 #dish-error:empty,

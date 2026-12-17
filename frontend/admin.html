@@ -65,6 +65,24 @@
           <div id="admin-orders-list" class="order-list"></div>
         </div>
       </div>
+
+      <!-- USER FEEDBACKS NUMBERED DROPDOWN -->
+      <details id="admin-feedback-panel" class="panel admin-panel" style="margin-top:20px;">
+        <summary style="list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; user-select:none;">
+          <div>
+            <h3 style="margin:0;">User Feedbacks</h3>
+            <p class="muted" style="font-size:0.82rem; margin:2px 0 0;">Click dropdown to view numbered feedbacks with name &amp; phone number.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span id="admin-feedback-count-badge" class="stat-pill">0 Feedbacks</span>
+            <button type="button" class="btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="event.preventDefault(); event.stopPropagation(); clearAdminFeedbacks();">Clear</button>
+          </div>
+        </summary>
+
+        <div id="admin-feedback-list" style="margin-top:14px; padding-top:12px; border-top:1.5px solid var(--border);">
+          <p class="muted" style="font-size:0.85rem;">No feedback submitted yet.</p>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -270,6 +288,127 @@
         .replace(/\r?\n/g, ' ');
     }
 
+    function formatFeedbackDate(ts) {
+      const num = Number(ts || 0);
+      if (!num) return '';
+      try {
+        return new Date(num).toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      } catch {
+        return '';
+      }
+    }
+
+    function getStoredFeedbackList() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem('ocf_user_feedback_v1') || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    async function renderAdminFeedbacks() {
+      const listEl = document.getElementById('admin-feedback-list');
+      const badgeEl = document.getElementById('admin-feedback-count-badge');
+      let items = getStoredFeedbackList();
+
+      try {
+        const res = await fetch(`${API_URL}/feedback`, { headers: getAuthHeaders(false) });
+        if (res.ok) {
+          const data = await res.json();
+          const serverItems = Array.isArray(data) ? data : (Array.isArray(data?.feedbacks) ? data.feedbacks : []);
+          if (serverItems.length > 0) {
+            const seen = new Set(serverItems.map(x => String(x?.id || x?._id || `${x?.at || ''}_${x?.message || ''}`)));
+            const localOnly = items.filter(x => !seen.has(String(x?.id || x?._id || `${x?.at || ''}_${x?.message || ''}`)));
+            items = [...serverItems, ...localOnly];
+          }
+        }
+      } catch {
+        // Fallback to localStorage items
+      }
+
+      if (badgeEl) {
+        badgeEl.innerText = `${items.length} ${items.length === 1 ? 'Feedback' : 'Feedbacks'}`;
+      }
+
+      if (!listEl) return;
+
+      if (!items.length) {
+        listEl.innerHTML = `<p class="muted" style="font-size:0.85rem;">No feedback submitted yet.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((fb, idx) => {
+        const serialNumber = idx + 1;
+        const msgText = escapeHtml(fb?.message || fb?.text || '');
+        const userLabel = escapeHtml(fb?.name || 'Guest User');
+        const phoneLabel = escapeHtml(fb?.phone || '');
+        const roleLabel = escapeHtml(String(fb?.role || '').toUpperCase());
+        const collegeLabel = escapeHtml(fb?.college || '');
+        const timeLabel = escapeHtml(formatFeedbackDate(fb?.at || fb?.createdAt));
+
+        return `
+          <div class="admin-user-card" style="align-items:flex-start;">
+            <div class="admin-user-meta">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                <span class="stat-pill" style="padding:3px 9px; font-size:0.76rem; font-weight:800;">#${serialNumber}</span>
+                <strong>${userLabel}</strong>
+                ${phoneLabel ? `<span class="muted" style="font-size:0.78rem; font-weight:700;">· 📞 ${phoneLabel}</span>` : ''}
+                ${roleLabel ? `<span class="muted" style="font-size:0.75rem;">· ${roleLabel}</span>` : ''}
+                ${collegeLabel ? `<span class="muted" style="font-size:0.75rem;">· ${collegeLabel}</span>` : ''}
+                ${timeLabel ? `<span class="muted" style="font-size:0.74rem; margin-left:auto;">${timeLabel}</span>` : ''}
+              </div>
+              <p style="margin:4px 0 0; font-size:0.88rem; color:var(--ink); line-height:1.45; white-space:pre-wrap;">${msgText}</p>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearAdminFeedbacks() {
+      if (!confirm('Clear all saved user feedbacks?')) return;
+      try {
+        localStorage.removeItem('ocf_user_feedback_v1');
+      } catch {}
+      renderAdminFeedbacks();
+    }
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'ocf_user_feedback_v1') {
+        renderAdminFeedbacks();
+      }
+    });
+
+    function renderAdminSellerUpiDetailsHtml(seller = {}) {
+      const upiName = String(
+        seller?.sellerUpiHolderName ||
+        seller?.upiHolderName ||
+        ''
+      ).trim();
+
+      const upiId = String(
+        seller?.sellerUpiId ||
+        seller?.upiId ||
+        ''
+      ).trim();
+
+      if (!upiName && !upiId) {
+        return `<div class="muted" style="font-size:0.78rem; margin-top:3px;">UPI Name: Not added · UPI ID: Not added</div>`;
+      }
+
+      return `
+        <div style="font-size:0.78rem; margin-top:3px; line-height:1.4;">
+          <div>UPI Name: <strong>${escapeHtml(upiName || 'Not added')}</strong></div>
+          <div>UPI ID: <strong>${escapeHtml(upiId || 'Not added')}</strong></div>
+        </div>
+      `;
+    }
+
     function showStrictAdminModal(errorMsg = '') {
       document.getElementById('admin-view')?.classList.add('hidden');
       const modal = document.getElementById('admin-strict-login-modal');
@@ -289,10 +428,10 @@
       document.getElementById('admin-strict-login-modal')?.classList.add('hidden');
       document.getElementById('admin-view')?.classList.remove('hidden');
       refreshAdminProfileButton();
+      renderAdminFeedbacks();
       loadAdminData();
       if (!adminPollStarted) {
         adminPollStarted = true;
-        // Increased interval & skipped when user is typing in chat to keep UI snappy
         setInterval(() => {
           if (document.hidden || currentUser?.role !== 'admin') return;
           const active = document.activeElement;
@@ -879,7 +1018,6 @@
         const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
         const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
 
-        // Normalized matching so pending requests never disappear due to string/boolean mismatch
         const pendingSellers = users.filter(isPendingSellerUser);
         const approvedSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller' && isTruthyApproved(u?.isApproved));
         const customers = users.filter(u => String(u?.role || '').toLowerCase() === 'customer' && !isPendingSellerUser(u));
@@ -895,6 +1033,7 @@
 
         renderSellerPerformanceSection(orders, allSellers);
         await loadAdminMarketplaceProducts();
+        await renderAdminFeedbacks();
 
         const pendingHtml = pendingSellers.map(u => {
           const uid = getDocId(u);
@@ -905,6 +1044,7 @@
                 <strong>${escapeHtml(u.shopName || rawName)}</strong>
                 <span class="role-chip pending">Pending Request</span><br>
                 <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                ${renderAdminSellerUpiDetailsHtml(u)}
               </div>
               <div class="admin-action-group">
                 <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeJsArg(uid)}')">Accept</button>
@@ -925,6 +1065,7 @@
                 <strong>${escapeHtml(rawShop)}</strong>
                 <span class="role-chip active-seller">Active Seller</span><br>
                 <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                ${renderAdminSellerUpiDetailsHtml(u)}
               </div>
               <div class="admin-action-group">
                 <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeJsArg(sid)}', '${escapeJsArg(rawShop)}')">
@@ -1120,7 +1261,9 @@
       saveAdminProfile,
       toggleAdminSellerChat,
       sendAdminSellerChat,
-      deleteInappropriateMarketplaceProduct
+      deleteInappropriateMarketplaceProduct,
+      renderAdminFeedbacks,
+      clearAdminFeedbacks
     });
 
     const token = localStorage.getItem('hb_token');

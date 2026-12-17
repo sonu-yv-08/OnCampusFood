@@ -4,12 +4,12 @@
 }
 
 .admin-main .dash-header {
-  background: linear-gradient(135deg, var(--espresso) 0%, var(--espresso-soft) 100%);
+  background: var(--espresso);
   color: #FAF6F0;
   padding: 20px 24px;
   border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: var(--shadow-md);
+  border: 1.5px solid var(--espresso-soft);
+  box-shadow: var(--shadow-sm);
 }
 
 .admin-main .dash-header .brand-sub {
@@ -21,10 +21,9 @@
 }
 
 .admin-main .dash-header .stat-pill {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--espresso-soft);
   color: #FAF6F0;
-  border-color: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(6px);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .admin-stats-row {
@@ -38,15 +37,15 @@
 }
 
 .admin-panel {
+  background: var(--surface);
   border-radius: 18px;
   border: 1.5px solid var(--border);
   box-shadow: var(--shadow-sm);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: border-color 0.2s ease;
 }
 
 .admin-panel:hover {
   border-color: #D8C7B4;
-  box-shadow: var(--shadow-md);
 }
 
 .admin-panel h3 {
@@ -66,14 +65,12 @@
   border-radius: 14px;
   background: var(--bg);
   margin-bottom: 10px;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .admin-user-card:hover {
-  transform: translateY(-2px);
   background: var(--surface);
   border-color: #D4C1AA;
-  box-shadow: var(--shadow-sm);
 }
 
 .admin-seller-perf-card {
@@ -84,6 +81,11 @@
 .admin-user-meta {
   min-width: 0;
   flex: 1 1 200px;
+}
+
+.admin-user-meta > div {
+  font-size: 0.78rem;
+  color: var(--ink);
 }
 
 .admin-action-group {

@@ -155,6 +155,9 @@ router.post('/add', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Please enter a valid product name and price (between 1 and 100000).' });
     }
 
+    const rawQty = Number(req.body.stockQuantity);
+    const stockQuantity = Number.isFinite(rawQty) && rawQty >= 0 ? Math.floor(rawQty) : 10;
+
     const sellerId =
       caller.role === 'admin' && req.body.sellerId
         ? String(req.body.sellerId).trim().slice(0, 100)
@@ -175,12 +178,13 @@ router.post('/add', authenticate, async (req, res) => {
       college: String(req.body.college || caller.college || '').trim().slice(0, 150),
       name: name.slice(0, 255),
       price: Math.round(price * 100) / 100,
+      stockQuantity,
       category: String(req.body.category || 'Snacks').trim().slice(0, 100),
       isCustom: Boolean(req.body.isCustom || req.body.isCustomProduct),
       isCustomProduct: Boolean(req.body.isCustomProduct || req.body.isCustom),
       isTop: Boolean(req.body.isTop),
       image: sanitizeImageUrl(req.body.image),
-      inStock: req.body.inStock !== false,
+      inStock: req.body.inStock !== false && stockQuantity > 0,
       createdAt: Date.now()
     };
 
@@ -192,6 +196,38 @@ router.post('/add', authenticate, async (req, res) => {
   } catch (err) {
     console.error('POST /api/food/add error:', err.message);
     res.status(500).json({ message: 'Could not add the item. Please try again.' });
+  }
+});
+
+// Update stock quantity & availability (Item owner seller or Admin only)
+router.put('/stock/:id', authenticate, async (req, res) => {
+  try {
+    const caller = await getCallerUser(req);
+    if (!caller) return res.status(401).json({ message: 'User not found.' });
+
+    const item = await getRow(TABLES.foodItems, req.params.id);
+    if (!item) return res.status(404).json({ message: 'Item not found.' });
+
+    const itemId = getDocId(item);
+    if (caller.role !== 'admin' && !isItemOwner(item, caller)) {
+      return res.status(403).json({ message: 'Forbidden: You can only update stock for your own items.' });
+    }
+
+    const rawQty = Number(req.body?.stockQuantity);
+    if (!Number.isFinite(rawQty) || rawQty < 0) {
+      return res.status(400).json({ message: 'Valid stock quantity (0 or more) is required.' });
+    }
+
+    const stockQuantity = Math.floor(rawQty);
+    const inStock = typeof req.body?.inStock === 'boolean'
+      ? Boolean(req.body.inStock) && stockQuantity > 0
+      : stockQuantity > 0;
+
+    await safeUpdateFoodRow(itemId, { stockQuantity, inStock });
+    res.json({ _id: itemId, stockQuantity, inStock });
+  } catch (err) {
+    console.error('PUT /api/food/stock error:', err.message);
+    res.status(500).json({ message: 'Could not update stock quantity.' });
   }
 });
 

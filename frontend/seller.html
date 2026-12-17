@@ -120,6 +120,26 @@
       background: #fff7ed;
       border-left: 3px solid #ea580c;
     }
+    .seller-dropdown-details > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      user-select: none;
+    }
+    .seller-dropdown-details > summary::-webkit-details-marker {
+      display: none;
+    }
+    .seller-dd-chevron {
+      font-size: 0.82rem;
+      font-weight: 700;
+      transition: transform 0.18s ease;
+    }
+    .seller-dropdown-details[open] > summary .seller-dd-chevron {
+      transform: rotate(180deg);
+    }
   </style>
 </head>
 <body>
@@ -191,6 +211,62 @@
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
         </div>
       </div>
+
+      <!-- SELLER UPI PAYOUT DROPDOWN (JUST BELOW DASHBOARD HEADER) -->
+      <details id="seller-upi-panel" class="panel seller-dropdown-details" style="margin-bottom:20px;">
+        <summary>
+          <div>
+            <h3 style="margin-bottom:2px; display:inline-block;">Seller UPI Payout Details</h3>
+            <p style="font-size:0.84rem; font-weight:700; color:var(--brand, #e8481d); margin:2px 0 0;">
+              ADD your UPI ID to GEt payment After a Successful Delivery of Item
+            </p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span id="seller-upi-status-pill" class="stat-pill">Not Added</span>
+            <span class="seller-dd-chevron" aria-hidden="true">▼</span>
+          </div>
+        </summary>
+
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(0,0,0,0.08);">
+          <small class="muted" style="display:block; margin-bottom:10px; font-weight:600;">
+            Enter your UPI payout details <font color="red">carefully!</font>—wrong details can delay your post-delivery payout. Format: <strong>username@bank</strong> (e.g. <code>9608XXXXXX@okaxis</code>).
+          </small>
+
+          <form id="seller-upi-form" onsubmit="saveSellerUpiId(event)" novalidate>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start;">
+              <div style="flex:1 1 200px; min-width:0;">
+                <label for="seller-upi-holder-name" class="field-label" style="margin-top:0;">UPI Holder Name *</label>
+                <input
+                  type="text"
+                  id="seller-upi-holder-name"
+                  placeholder="Name as on UPI / Bank"
+                  autocomplete="name"
+                  style="margin-top:4px;"
+                  oninput="validateSellerUpiLive()"
+                />
+              </div>
+
+              <div style="flex:1 1 220px; min-width:0;">
+                <label for="seller-upi-input" class="field-label" style="margin-top:0;">UPI ID *</label>
+                <input
+                  type="text"
+                  id="seller-upi-input"
+                  placeholder="Enter UPI ID (e.g. yourname@okicici)"
+                  autocomplete="off"
+                  style="margin-top:4px;"
+                  oninput="validateSellerUpiLive()"
+                />
+                <small id="seller-upi-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.82rem; font-weight:600;">please enter correct upi & re-chech once</small>
+              </div>
+
+              <div style="align-self:flex-end;">
+                <button type="submit" id="save-seller-upi-btn" class="btn-primary" style="margin-top:0; min-height:42px;">Save UPI Details</button>
+              </div>
+            </div>
+            <small id="seller-upi-feedback" class="hidden" style="display:block; margin-top:8px; font-size:0.8rem; font-weight:600; color:#15803d;"></small>
+          </form>
+        </div>
+      </details>
 
       <div class="dash-split">
         <div class="panel seller-publish-panel">
@@ -278,9 +354,19 @@
             <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
           </form>
 
-          <h3 class="seller-menu-heading">Your Listed Products</h3>
-          <p class="muted" style="font-size:0.8rem;">Toggle availability or update stock quantity anytime — unavailable / 0 stock items turn black &amp; white and cannot be ordered.</p>
-          <div id="seller-menu-list" class="seller-menu-list"></div>
+          <!-- YOUR LISTED PRODUCTS DROPDOWN -->
+          <details id="seller-listed-products-dd" class="seller-dropdown-details" style="margin-top:24px; padding-top:16px; border-top:1.5px solid var(--surface-warm, rgba(0,0,0,0.08));" open>
+            <summary>
+              <h3 class="seller-menu-heading" style="margin:0; padding:0; border:none;">
+                Your Listed Products <span id="seller-listed-count" class="muted" style="font-size:0.84rem; font-weight:700;">(0)</span>
+              </h3>
+              <span class="seller-dd-chevron" aria-hidden="true">▼</span>
+            </summary>
+            <div style="margin-top:10px;">
+              <p class="muted" style="font-size:0.8rem;">Toggle availability or update stock quantity anytime — unavailable / 0 stock items turn black &amp; white and cannot be ordered.</p>
+              <div id="seller-menu-list" class="seller-menu-list"></div>
+            </div>
+          </details>
         </div>
 
         <div class="panel seller-orders-panel">
@@ -486,6 +572,7 @@
     const SEEN_CAMPUS_ITEMS_KEY = 'ocf_seen_campus_items_v1';
     const NOTIF_ITEMS_KEY = 'ocf_campus_notifs_v1';
     const ONE_HOUR_MS = 60 * 60 * 1000;
+    const GUARANTEED_UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
     const TERMINAL_ORDER_STATUSES = new Set([
       'Delivered',
       'Closed',
@@ -565,6 +652,150 @@
     let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
+    let sellerMenuItemsCache = [];
+
+    // --- SELLER UPI PAYOUT HELPERS ---
+    function openSellerUpiDropdown() {
+      const panel = document.getElementById('seller-upi-panel');
+      if (panel && !panel.open) panel.open = true;
+    }
+
+    function normalizeAndValidateUpi(rawUpi = '') {
+      const clean = String(rawUpi || '').trim().toLowerCase();
+      if (!GUARANTEED_UPI_REGEX.test(clean)) {
+        return '';
+      }
+      return clean;
+    }
+
+    function showSellerUpiInlineError(show = true, customText = 'please enter correct upi') {
+      const errEl = document.getElementById('seller-upi-error');
+      if (!errEl) return;
+      if (show) openSellerUpiDropdown();
+      errEl.textContent = show ? customText : '';
+      errEl.classList.toggle('hidden', !show);
+    }
+
+    function setSellerUpiStatusNote(msg = '') {
+      const fb = document.getElementById('seller-upi-feedback');
+      if (!fb) return;
+      fb.textContent = msg;
+      fb.classList.toggle('hidden', !msg);
+    }
+
+    function validateSellerUpiLive() {
+      const inputEl = document.getElementById('seller-upi-input');
+      if (!inputEl) return false;
+      const val = String(inputEl.value || '').trim();
+      if (!val) {
+        showSellerUpiInlineError(false);
+        return false;
+      }
+      const isValid = Boolean(normalizeAndValidateUpi(val));
+      showSellerUpiInlineError(!isValid, 'please enter correct upi');
+      if (isValid) setSellerUpiStatusNote('');
+      return isValid;
+    }
+
+    function syncSellerUpiCardUI() {
+      const nameEl = document.getElementById('seller-upi-holder-name');
+      const inputEl = document.getElementById('seller-upi-input');
+      const pillEl = document.getElementById('seller-upi-status-pill');
+
+      const savedName = String(
+        currentUser?.sellerUpiHolderName || currentUser?.upiHolderName || currentUser?.name || ''
+      ).trim();
+      const savedUpi = normalizeAndValidateUpi(
+        currentUser?.sellerUpiId || currentUser?.upiId || ''
+      );
+
+      if (nameEl && savedName && !nameEl.value) {
+        nameEl.value = savedName;
+      }
+      if (inputEl && savedUpi && !inputEl.value) {
+        inputEl.value = savedUpi;
+      }
+      showSellerUpiInlineError(false);
+
+      if (pillEl) {
+        pillEl.innerHTML = savedUpi
+          ? `Saved: <strong>${escapeHtml(savedUpi)}</strong>${savedName ? ` (${escapeHtml(savedName)})` : ''}`
+          : 'Not Added';
+      }
+    }
+
+    async function saveSellerUpiId(e) {
+      if (e) e.preventDefault();
+      openSellerUpiDropdown();
+
+      const nameEl = document.getElementById('seller-upi-holder-name');
+      const inputEl = document.getElementById('seller-upi-input');
+      const btnEl = document.getElementById('save-seller-upi-btn');
+
+      const upiHolderName = String(nameEl?.value || '').trim();
+      const validUpi = normalizeAndValidateUpi(inputEl?.value || '');
+
+      if (!upiHolderName) {
+        setSellerUpiStatusNote('');
+        showSellerUpiInlineError(true, 'please enter upi holder name carefully');
+        nameEl?.focus();
+        return;
+      }
+
+      if (!validUpi) {
+        setSellerUpiStatusNote('');
+        showSellerUpiInlineError(true, 'please enter correct upi');
+        inputEl?.focus();
+        return;
+      }
+
+      showSellerUpiInlineError(false);
+
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerText = 'Saving...';
+      }
+
+      const upiPayload = {
+        sellerUpiHolderName: upiHolderName,
+        upiHolderName,
+        sellerUpiId: validUpi,
+        upiId: validUpi
+      };
+
+      try {
+        const uid = getUserId(currentUser);
+        if (uid) {
+          const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+            method: 'PUT',
+            headers: getAuthHeaders(true),
+            body: JSON.stringify(upiPayload)
+          });
+          const { ok, data } = await parseJsonSafe(res);
+          currentUser = {
+            ...currentUser,
+            ...(ok && data?.user ? data.user : {}),
+            ...upiPayload
+          };
+        } else {
+          currentUser = { ...currentUser, ...upiPayload };
+        }
+
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        syncSellerUpiCardUI();
+        setSellerUpiStatusNote(`Saved carefully: ${upiHolderName} · ${validUpi}`);
+      } catch {
+        currentUser = { ...currentUser, ...upiPayload };
+        localStorage.setItem('hb_user', JSON.stringify(currentUser));
+        syncSellerUpiCardUI();
+        setSellerUpiStatusNote(`Saved locally: ${upiHolderName} · ${validUpi}`);
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerText = 'Save UPI Details';
+        }
+      }
+    }
 
     // --- DROPDOWN & NOTIFICATION HELPERS ---
     function closeSellerNavDropdowns() {
@@ -1363,51 +1594,95 @@
       }
     }
 
+    function renderSellerMenuList(items) {
+      const uid = getUserId(currentUser);
+      const myItems = (Array.isArray(items) ? items : []).filter(f => f.sellerId === uid);
+      sellerMenuItemsCache = myItems;
+
+      const countEl = document.getElementById('seller-listed-count');
+      if (countEl) {
+        countEl.innerText = `(${myItems.length})`;
+      }
+
+      const listEl = document.getElementById('seller-menu-list');
+      if (!listEl) return;
+
+      listEl.innerHTML = myItems.map(item => {
+        const itemId = String(item._id || item.id || '');
+        const qty = Number.isFinite(Number(item.stockQuantity))
+          ? Number(item.stockQuantity)
+          : (item.inStock === false ? 0 : 10);
+        const isOut = item.inStock === false || qty <= 0;
+        return `
+          <div class="cart-row" style="${isOut ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
+            <div>
+              <strong>${escapeHtml(item.name)}</strong>
+              <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || 'Select College')}</span>
+              <div class="muted" style="font-size:0.78rem; margin-top:2px;">Stock Qty: <strong>${qty}</strong></div>
+            </div>
+            <div class="seller-menu-actions">
+              <button type="button" class="btn-sm" title="Decrease stock" onclick="updateFoodStockQty('${escapeHtml(itemId)}', ${Math.max(0, qty - 1)})">−</button>
+              <span style="min-width:24px; text-align:center; font-size:0.84rem; font-weight:700;">${qty}</span>
+              <button type="button" class="btn-sm" title="Increase stock" onclick="updateFoodStockQty('${escapeHtml(itemId)}', ${qty + 1})">+</button>
+              <button type="button" class="btn-sm" onclick="toggleStock('${escapeHtml(itemId)}')">${!isOut ? 'Available' : 'Unavailable'}</button>
+              <button type="button" class="btn-sm" onclick="deleteFood('${escapeHtml(itemId)}')">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join('') || '<p class="muted">No products added yet.</p>';
+    }
+
     async function loadSellerMenu() {
       try {
         const res = await fetch(`${API_URL}/food`, { headers: getAuthHeaders(false) });
         const { ok, data } = await parseJsonSafe(res);
         if (!ok || !Array.isArray(data)) return;
         checkCampusProductNotifications(data);
-        const uid = getUserId(currentUser);
-        const myItems = data.filter(f => f.sellerId === uid);
-        document.getElementById('seller-menu-list').innerHTML = myItems.map(item => {
-          const qty = Number.isFinite(Number(item.stockQuantity)) ? Number(item.stockQuantity) : (item.inStock === false ? 0 : 10);
-          const isOut = item.inStock === false || qty <= 0;
-          return `
-            <div class="cart-row" style="${isOut ? 'opacity:0.65; filter:grayscale(100%);' : ''}">
-              <div>
-                <strong>${escapeHtml(item.name)}</strong>
-                <span class="muted"> · ₹${item.price} · ${escapeHtml(item.college || 'Select College')}</span>
-                <div class="muted" style="font-size:0.78rem; margin-top:2px;">Stock Qty: <strong>${qty}</strong></div>
-              </div>
-              <div class="seller-menu-actions">
-                <button type="button" class="btn-sm" title="Decrease stock" onclick="updateFoodStockQty('${item._id}', ${Math.max(0, qty - 1)})">−</button>
-                <span style="min-width:24px; text-align:center; font-size:0.84rem; font-weight:700;">${qty}</span>
-                <button type="button" class="btn-sm" title="Increase stock" onclick="updateFoodStockQty('${item._id}', ${qty + 1})">+</button>
-                <button type="button" class="btn-sm" onclick="toggleStock('${item._id}')">${!isOut ? 'Available' : 'Unavailable'}</button>
-                <button type="button" class="btn-sm" onclick="deleteFood('${item._id}')">Delete</button>
-              </div>
-            </div>
-          `;
-        }).join('') || '<p class="muted">No products added yet.</p>';
+        renderSellerMenuList(data);
       } catch (err) {
         console.error('Seller menu error:', err);
       }
     }
 
     async function updateFoodStockQty(id, nextQty) {
+      const cleanId = String(id || '').trim();
+      if (!cleanId) return;
       const cleanQty = Math.max(0, Math.floor(Number(nextQty) || 0));
-      try {
-        await fetch(`${API_URL}/food/stock/${encodeURIComponent(id)}`, {
-          method: 'PUT',
-          headers: getAuthHeaders(true),
-          body: JSON.stringify({ stockQuantity: cleanQty, inStock: cleanQty > 0 })
-        });
-      } catch {
-        // Fallback silently and reload
+      const payload = { stockQuantity: cleanQty, inStock: cleanQty > 0 };
+
+      const optimisticItems = sellerMenuItemsCache.map(item =>
+        String(item._id || item.id) === cleanId
+          ? { ...item, stockQuantity: cleanQty, inStock: cleanQty > 0 }
+          : item
+      );
+      renderSellerMenuList(optimisticItems);
+
+      const endpoints = [
+        `${API_URL}/food/stock/${encodeURIComponent(cleanId)}`,
+        `${API_URL}/food/${encodeURIComponent(cleanId)}`
+      ];
+
+      let updatedOnServer = false;
+      for (const url of endpoints) {
+        try {
+          const res = await fetch(url, {
+            method: 'PUT',
+            headers: getAuthHeaders(true),
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            updatedOnServer = true;
+            break;
+          }
+          if (res.status !== 404) break;
+        } catch {
+          // Try next endpoint
+        }
       }
-      loadSellerMenu();
+
+      if (updatedOnServer) {
+        await loadSellerMenu();
+      }
     }
 
     async function toggleStock(id) {
@@ -1839,6 +2114,7 @@
       refreshSellerProfileButton();
       syncSellerVerificationUI();
       syncSellerMailLink();
+      syncSellerUpiCardUI();
       renderSellerNotifs();
       loadSellerMenu();
       loadSellerOrders();
@@ -1860,6 +2136,9 @@
       toggleSellerNotifMenu,
       closeSellerNavDropdowns,
       markAllSellerNotifsRead,
+      openSellerUpiDropdown,
+      validateSellerUpiLive,
+      saveSellerUpiId,
       handlePresetSelect,
       syncMarketplacePhotoRequirement,
       handleDishPhotoSelect,
