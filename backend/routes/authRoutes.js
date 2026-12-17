@@ -88,13 +88,29 @@ function verifyAdminMasterKey(req) {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isPendingSellerRecord(userObj) {
+  if (!userObj || typeof userObj !== 'object') return false;
+  const cleanDbRole = String(userObj.role || '').trim().toLowerCase();
+  const reqStatus = String(userObj.sellerRequestStatus || '').trim().toLowerCase();
+  const hasShop = Boolean(String(userObj.shopName || '').trim());
+  const isUnapproved = userObj.isApproved === false || String(userObj.isApproved).toLowerCase() === 'false';
+
+  return Boolean(
+    userObj.sellerRequestPending === true ||
+    String(userObj.sellerRequestPending).toLowerCase() === 'true' ||
+    reqStatus === 'pending' ||
+    (cleanDbRole === 'seller' && isUnapproved) ||
+    (cleanDbRole === 'customer' && isUnapproved && hasShop)
+  );
+}
+
 function sanitizeUserPayload(rawPayload = {}, { stripPhotoIfLong = false } = {}) {
   const safe = {};
   for (const [key, val] of Object.entries(rawPayload || {})) {
     if (!ALLOWED_USER_FIELDS.has(key) || val === undefined) continue;
     safe[key] = val;
   }
-  if (stripPhotoIfLong && typeof safe.profilePhoto === 'string' && safe.profilePhoto.length > 500) {
+  if (stripPhotoIfLong && typeof safe.profilePhoto === 'string' && safe.profilePhoto.length > 2000) {
     delete safe.profilePhoto;
   }
   return safe;
@@ -109,13 +125,7 @@ function resolveRoleForUser(userOrEmail, existingDbRole = DEFAULT_USER_ROLE, all
   }
 
   const cleanDbRole = String(existingDbRole || userObj?.role || '').trim().toLowerCase();
-  const isPendingSeller = Boolean(
-    userObj?.sellerRequestPending === true ||
-    String(userObj?.sellerRequestStatus || '').toLowerCase() === 'pending' ||
-    (cleanDbRole === 'seller' && userObj?.isApproved === false)
-  );
-
-  if (isPendingSeller) {
+  if (isPendingSellerRecord(userObj)) {
     return DEFAULT_USER_ROLE;
   }
 
@@ -127,11 +137,7 @@ function resolveRoleForUser(userOrEmail, existingDbRole = DEFAULT_USER_ROLE, all
 
 function serializeUser(user, resolvedRole) {
   const role = resolvedRole || resolveRoleForUser(user, user.role, true);
-  const isPendingSeller = Boolean(
-    user.sellerRequestPending === true ||
-    String(user.sellerRequestStatus || '').toLowerCase() === 'pending' ||
-    (String(user.role || '').trim().toLowerCase() === 'seller' && user.isApproved === false)
-  );
+  const isPendingSeller = isPendingSellerRecord(user);
   const authProvider = String(user.authProvider || 'email');
   const hasPassword = Boolean(user.passwordSetByUser === true || !authProvider.includes('google'));
 
@@ -145,7 +151,7 @@ function serializeUser(user, resolvedRole) {
     role,
     authProvider,
     hasPassword,
-    isApproved: role === 'seller' ? Boolean(user.isApproved) : true,
+    isApproved: role === 'seller' ? Boolean(user.isApproved) : (isPendingSeller ? false : true),
     sellerRequestPending: role === 'customer' ? isPendingSeller : false,
     sellerRequestStatus: role === 'seller' ? 'approved' : (isPendingSeller ? 'pending' : 'none'),
     college: user.college || '',
@@ -168,10 +174,11 @@ async function safeCreateUserRow(rawUser) {
       const msg = String(err?.message || '');
       const unknownAttrMatch = msg.match(/Unknown attribute:\s*"([^"]+)"/i);
       if (unknownAttrMatch && unknownAttrMatch[1] && Object.prototype.hasOwnProperty.call(payload, unknownAttrMatch[1])) {
+        console.warn(`Dropped unknown attribute on createUserRow: ${unknownAttrMatch[1]}`);
         delete payload[unknownAttrMatch[1]];
         continue;
       }
-      if (typeof payload.profilePhoto === 'string' && payload.profilePhoto.length > 500) {
+      if (typeof payload.profilePhoto === 'string' && payload.profilePhoto.length > 2000) {
         delete payload.profilePhoto;
         continue;
       }
@@ -190,10 +197,11 @@ async function safeUpdateUserRow(userId, updates) {
       const msg = String(err?.message || '');
       const unknownAttrMatch = msg.match(/Unknown attribute:\s*"([^"]+)"/i);
       if (unknownAttrMatch && unknownAttrMatch[1] && Object.prototype.hasOwnProperty.call(payload, unknownAttrMatch[1])) {
+        console.warn(`Dropped unknown attribute on updateUserRow: ${unknownAttrMatch[1]}`);
         delete payload[unknownAttrMatch[1]];
         continue;
       }
-      if (typeof payload.profilePhoto === 'string' && payload.profilePhoto.length > 500) {
+      if (typeof payload.profilePhoto === 'string' && payload.profilePhoto.length > 2000) {
         delete payload.profilePhoto;
         continue;
       }
@@ -753,7 +761,7 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
     if (req.body.profilePhoto !== undefined) {
       const photoVal = String(req.body.profilePhoto || '').trim();
-      if (photoVal.length <= 500) {
+      if (photoVal.length <= 2000) {
         updates.profilePhoto = photoVal;
       }
     }

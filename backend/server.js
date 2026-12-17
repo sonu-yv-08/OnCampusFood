@@ -33,7 +33,7 @@ app.use(
 const allowedOrigins = new Set(
   String(
     process.env.ALLOWED_ORIGINS ||
-      'https://oncampusfood.me,https://www.oncampusfood.me,https://oncampusfood.onrender.com,http://localhost:5000,http://127.0.0.1:5000'
+      'https://oncampusfood.me,https://oncampusfood.me,https://www.oncampusfood.me,https://oncampusfood.onrender.com,http://localhost:5000,http://127.0.0.1:5000'
   )
     .split(',')
     .map(origin => origin.trim().replace(/\/+$/, ''))

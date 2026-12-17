@@ -9,6 +9,13 @@ if (!JWT_SECRET) {
   throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET environment variable is missing!');
 }
 
+const ADMIN_EMAIL_SET = new Set(
+  String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map(e => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
 function authenticate(req, res, next) {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) {
@@ -35,7 +42,7 @@ function sanitizeImageUrl(rawUrl) {
     return candidate.slice(0, 450000);
   }
 
-  const trimmedUrl = candidate.slice(0, 500);
+  const trimmedUrl = candidate.slice(0, 2000);
   if (trimmedUrl.startsWith('/') && !trimmedUrl.startsWith('//')) {
     return trimmedUrl;
   }
@@ -54,7 +61,11 @@ function sanitizeImageUrl(rawUrl) {
 async function getCallerUser(req) {
   const user = await getRow(TABLES.users, req.auth.id);
   if (!user) return null;
-  const role = String(user.role || '').trim().toLowerCase() || 'customer';
+  const email = String(user.email || '').trim().toLowerCase();
+  const isAdmin =
+    ADMIN_EMAIL_SET.has(email) ||
+    String(req.auth?.role || '').trim().toLowerCase() === 'admin';
+  const role = isAdmin ? 'admin' : (String(user.role || '').trim().toLowerCase() || 'customer');
   return { ...user, role, id: getDocId(user) };
 }
 
@@ -107,7 +118,7 @@ async function safeUpdateFoodRow(itemId, updates) {
   return updateRow(TABLES.foodItems, itemId, payload);
 }
 
-// Get all food items (Safe fallback included so frontend never crashes with 500)
+// Get all food items
 router.get('/', async (req, res) => {
   try {
     const rows = await listRows(TABLES.foodItems);

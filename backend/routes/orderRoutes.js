@@ -9,7 +9,17 @@ if (!JWT_SECRET) {
   throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET environment variable is missing!');
 }
 
+const ADMIN_EMAIL_SET = new Set(
+  String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map(e => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
 const TWO_MIN_CANCEL_MS = 2 * 60 * 1000;
+
+// In-memory cache/fallback for admin-seller chats (synced to Appwrite users.adminSellerChat if attribute exists)
+const adminSellerChatCache = new Map();
 
 const TERMINAL_ORDER_STATUSES = new Set([
   'Delivered',
@@ -61,15 +71,19 @@ function authenticate(req, res, next) {
   }
 }
 
+function getDocId(doc) {
+  return String(doc?._id || doc?.$id || '').trim();
+}
+
 async function getCallerUser(req) {
   const user = await getRow(TABLES.users, req.auth.id);
   if (!user) return null;
-  const role = String(user.role || '').trim().toLowerCase() || 'customer';
+  const email = String(user.email || '').trim().toLowerCase();
+  const isAdmin =
+    ADMIN_EMAIL_SET.has(email) ||
+    String(req.auth?.role || '').trim().toLowerCase() === 'admin';
+  const role = isAdmin ? 'admin' : (String(user.role || '').trim().toLowerCase() || 'customer');
   return { ...user, role };
-}
-
-function getDocId(doc) {
-  return String(doc?._id || doc?.$id || '').trim();
 }
 
 function parseOrderSellerIds(order, parsedItems = []) {
@@ -311,6 +325,106 @@ router.get('/', authenticate, async (req, res) => {
   } catch (err) {
     console.error('Get Orders Error:', err.message);
     res.status(500).json({ message: 'Could not load orders.' });
+  }
+});
+
+// Get Admin <-> Seller Direct Chat (Saved to users.adminSellerChat in Appwrite when attribute exists)
+router.get('/admin-seller-chat/:sellerId', authenticate, async (req, res) => {
+  try {
+    const caller = await getCallerUser(req);
+    if (!caller) return res.status(401).json({ message: 'User not found.' });
+
+    const sellerId = String(req.params.sellerId || '').trim();
+    if (!sellerId) return res.status(400).json({ message: 'Seller ID required.' });
+
+    if (caller.role !== 'admin' && getDocId(caller) !== sellerId) {
+      return res.status(403).json({ message: 'Forbidden: cannot access this chat.' });
+    }
+
+    let messages = adminSellerChatCache.get(sellerId) || [];
+    try {
+      const seller = await getRow(TABLES.users, sellerId);
+      if (seller?.adminSellerChat) {
+        const parsed = typeof seller.adminSellerChat === 'string'
+          ? JSON.parse(seller.adminSellerChat)
+          : seller.adminSellerChat;
+        if (Array.isArray(parsed) && parsed.length >= messages.length) {
+          messages = parsed;
+          adminSellerChatCache.set(sellerId, messages);
+        }
+      }
+    } catch {
+      // Fallback to cache
+    }
+
+    return res.json({ sellerId, messages });
+  } catch (err) {
+    console.error('GET /admin-seller-chat error:', err.message);
+    return res.status(500).json({ message: 'Could not load seller chat.' });
+  }
+});
+
+// Send Admin <-> Seller Direct Chat Message
+router.post('/admin-seller-chat/:sellerId', authenticate, async (req, res) => {
+  try {
+    const caller = await getCallerUser(req);
+    if (!caller) return res.status(401).json({ message: 'User not found.' });
+
+    const sellerId = String(req.params.sellerId || '').trim();
+    if (!sellerId) return res.status(400).json({ message: 'Seller ID required.' });
+
+    if (caller.role !== 'admin' && getDocId(caller) !== sellerId) {
+      return res.status(403).json({ message: 'Forbidden: cannot send messages in this chat.' });
+    }
+
+    const text = String(req.body.text || req.body.message || '').trim().slice(0, 500);
+    if (!text) {
+      return res.status(400).json({ message: 'Message cannot be empty.' });
+    }
+
+    let messages = [];
+    try {
+      const seller = await getRow(TABLES.users, sellerId);
+      if (seller?.adminSellerChat) {
+        const parsed = typeof seller.adminSellerChat === 'string'
+          ? JSON.parse(seller.adminSellerChat)
+          : seller.adminSellerChat;
+        if (Array.isArray(parsed)) messages = parsed;
+      }
+    } catch {}
+
+    if (!messages.length) {
+      messages = [...(adminSellerChatCache.get(sellerId) || [])];
+    }
+
+    const sender = String(
+      req.body.sender ||
+      (caller.role === 'admin' ? `${caller.name || 'Admin'} (admin)` : `${caller.shopName || caller.name || 'Seller'} (seller)`)
+    ).slice(0, 80);
+
+    messages.push({
+      sender,
+      role: caller.role === 'admin' ? 'admin' : 'seller',
+      text,
+      time: Date.now()
+    });
+
+    // Keep latest 100 messages so JSON stays compact in Appwrite
+    if (messages.length > 100) messages = messages.slice(-100);
+    adminSellerChatCache.set(sellerId, messages);
+
+    try {
+      await updateRow(TABLES.users, sellerId, {
+        adminSellerChat: JSON.stringify(messages)
+      });
+    } catch (err) {
+      console.warn('Could not persist adminSellerChat to Appwrite (ensure users.adminSellerChat string attribute exists):', err.message);
+    }
+
+    return res.json({ message: 'Sent', messages });
+  } catch (err) {
+    console.error('POST /admin-seller-chat error:', err.message);
+    return res.status(500).json({ message: 'Could not send message.' });
   }
 });
 
