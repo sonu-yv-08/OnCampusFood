@@ -4565,6 +4565,18 @@ Object.assign(window, {
 });
 
 async function checkAppUpdateAvailability() {
+  const isCapacitorNative =
+    Boolean(window.Capacitor?.isNativePlatform?.()) ||
+    window.location.protocol === 'capacitor:';
+
+  const bannerEl = document.getElementById('app-update-footer-banner');
+  const badgeEl = document.getElementById('app-update-badge');
+
+  if (!isCapacitorNative) {
+    if (bannerEl) bannerEl.classList.add('hidden');
+    return;
+  }
+
   try {
     const res = await fetch('https://oncampusfood.me/api/health', { cache: 'no-store' });
     if (!res.ok) return;
@@ -4575,13 +4587,14 @@ async function checkAppUpdateAvailability() {
     const serverTime = new Date(serverTimeStr).getTime();
     const localVersion = Number(localStorage.getItem('ocf_app_version')) || 0;
 
-    const badgeEl = document.getElementById('app-update-badge');
-    if (badgeEl) {
-      if (localVersion === 0) {
-        localStorage.setItem('ocf_app_version', String(serverTime));
-      } else if (serverTime > localVersion + 60000) {
-        badgeEl.classList.remove('hidden');
-      }
+    if (localVersion === 0) {
+      localStorage.setItem('ocf_app_version', String(serverTime));
+      if (bannerEl) bannerEl.classList.add('hidden');
+    } else if (serverTime > localVersion + 60000) {
+      if (bannerEl) bannerEl.classList.remove('hidden');
+      if (badgeEl) badgeEl.classList.remove('hidden');
+    } else {
+      if (bannerEl) bannerEl.classList.add('hidden');
     }
   } catch (err) {
     // Silent catch
@@ -4618,6 +4631,8 @@ async function triggerAppUpdate(event) {
   }
 
   setTimeout(() => {
+    const bannerEl = document.getElementById('app-update-footer-banner');
+    if (bannerEl) bannerEl.classList.add('hidden');
     showQuotaOrAuthNotice('App updated successfully! Reloading...', false, true);
     try {
       const cleanPath = window.location.pathname || '/';
@@ -4629,18 +4644,7 @@ async function triggerAppUpdate(event) {
 }
 
 function initUpdateBannerVisibility() {
-  const isCapacitorNative =
-    Boolean(window.Capacitor?.isNativePlatform?.()) ||
-    window.location.protocol === 'capacitor:';
-
-  const bannerEl = document.getElementById('app-update-footer-banner');
-  if (bannerEl) {
-    if (isCapacitorNative) {
-      bannerEl.classList.remove('hidden');
-    } else {
-      bannerEl.classList.add('hidden');
-    }
-  }
+  checkAppUpdateAvailability();
 }
 
 window.triggerAppUpdate = triggerAppUpdate;
