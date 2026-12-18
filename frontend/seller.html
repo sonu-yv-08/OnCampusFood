@@ -72,6 +72,7 @@
       width: 100%;
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 8px;
       padding: 9px 12px;
       border: none;
@@ -92,6 +93,14 @@
     }
     .nav-dropdown-item.danger:hover {
       background: #fef2f2;
+    }
+    .nav-dropdown-count {
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      color: #374151;
     }
     .notif-header {
       display: flex;
@@ -140,6 +149,11 @@
     .seller-dropdown-details[open] > summary .seller-dd-chevron {
       transform: rotate(180deg);
     }
+    .seller-folder-modal-card {
+      max-width: 680px;
+      max-height: 85vh;
+      overflow-y: auto;
+    }
   </style>
 </head>
 <body>
@@ -184,6 +198,14 @@
             <button type="button" class="nav-dropdown-item" role="menuitem" onclick="closeSellerNavDropdowns(); openSellerProfileModal();">
               <span>My Profile</span>
             </button>
+            <button type="button" class="nav-dropdown-item" role="menuitem" onclick="closeSellerNavDropdowns(); openSellerPreviousOrdersModal();">
+              <span>Previous Orders</span>
+              <span id="seller-prev-orders-count" class="nav-dropdown-count">0</span>
+            </button>
+            <button type="button" class="nav-dropdown-item" role="menuitem" onclick="closeSellerNavDropdowns(); openSellerListedProductsModal();">
+              <span>Your Listed Products</span>
+              <span id="seller-nav-listed-count" class="nav-dropdown-count">0</span>
+            </button>
             <button type="button" class="nav-dropdown-item" role="menuitem" onclick="closeSellerNavDropdowns(); openSellerAdminChatModal();">
               <span>Chat Admin</span>
             </button>
@@ -207,6 +229,9 @@
           <h2>Seller Kitchen Dashboard</h2>
         </div>
         <div class="seller-topbar-actions">
+          <button type="button" id="seller-shop-toggle-btn" class="btn-primary nav-btn" onclick="toggleSellerShopOpen()">
+            Open Shop
+          </button>
           <button type="button" class="btn-outline nav-btn" onclick="loadSellerOrders()">Refresh Orders</button>
           <span id="seller-shop-badge" class="stat-pill">Campus Kitchen</span>
         </div>
@@ -353,27 +378,13 @@
 
             <button type="submit" id="publish-dish-btn" class="btn-dark full">+ Publish Product to Store</button>
           </form>
-
-          <!-- YOUR LISTED PRODUCTS DROPDOWN -->
-          <details id="seller-listed-products-dd" class="seller-dropdown-details" style="margin-top:24px; padding-top:16px; border-top:1.5px solid var(--surface-warm, rgba(0,0,0,0.08));" open>
-            <summary>
-              <h3 class="seller-menu-heading" style="margin:0; padding:0; border:none;">
-                Your Listed Products <span id="seller-listed-count" class="muted" style="font-size:0.84rem; font-weight:700;">(0)</span>
-              </h3>
-              <span class="seller-dd-chevron" aria-hidden="true">▼</span>
-            </summary>
-            <div style="margin-top:10px;">
-              <p class="muted" style="font-size:0.8rem;">Toggle availability or update stock quantity anytime — unavailable / 0 stock items turn black &amp; white and cannot be ordered.</p>
-              <div id="seller-menu-list" class="seller-menu-list"></div>
-            </div>
-          </details>
         </div>
 
         <div class="panel seller-orders-panel">
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
             <div>
               <h3>Incoming Student Orders</h3>
-              <p class="muted">Accept, manage, or close orders and chat directly with students.</p>
+              <p class="muted">Accept, manage, or close orders and chat directly with students. Completed/closed orders move to Profile → Previous Orders after 2 minutes.</p>
             </div>
           </div>
           <div id="seller-earnings-summary" style="display:flex; flex-wrap:wrap; gap:10px; margin:12px 0;">
@@ -385,6 +396,38 @@
       </div>
     </section>
   </main>
+
+  <!-- PREVIOUS ORDERS FOLDER MODAL (FROM PROFILE DROPDOWN) -->
+  <div id="seller-previous-orders-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="seller-prev-orders-heading">
+    <div class="modal-card seller-folder-modal-card">
+      <button type="button" class="close-btn" aria-label="Close Previous Orders" onclick="closeSellerPreviousOrdersModal()">✕</button>
+      <div class="panel-header-row" style="margin-bottom:12px; padding-right:28px;">
+        <div>
+          <h3 id="seller-prev-orders-heading">Previous Orders</h3>
+          <p class="muted" style="font-size:0.82rem;">Delivered, rejected, cancelled, or closed orders (shown here 2 minutes after completion).</p>
+        </div>
+        <button type="button" class="btn-outline" onclick="loadSellerOrders()">Refresh</button>
+      </div>
+      <div id="seller-previous-orders-list" class="order-list">
+        <p class="muted">No previous orders yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- YOUR LISTED PRODUCTS FOLDER MODAL (FROM PROFILE DROPDOWN) -->
+  <div id="seller-listed-products-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="seller-listed-products-heading">
+    <div class="modal-card seller-folder-modal-card">
+      <button type="button" class="close-btn" aria-label="Close Your Listed Products" onclick="closeSellerListedProductsModal()">✕</button>
+      <div class="panel-header-row" style="margin-bottom:12px; padding-right:28px;">
+        <div>
+          <h3 id="seller-listed-products-heading">Your Listed Products <span id="seller-listed-count" class="muted" style="font-size:0.86rem; font-weight:700;">(0)</span></h3>
+          <p class="muted" style="font-size:0.82rem;">Toggle availability or update stock quantity anytime — unavailable / 0 stock items turn black &amp; white and cannot be ordered.</p>
+        </div>
+        <button type="button" class="btn-outline" onclick="loadSellerMenu()">Refresh</button>
+      </div>
+      <div id="seller-menu-list" class="seller-menu-list"></div>
+    </div>
+  </div>
 
   <!-- SELLER PROFILE MODAL -->
   <div id="seller-profile-modal" class="modal hidden">
@@ -571,7 +614,9 @@
     const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
     const SEEN_CAMPUS_ITEMS_KEY = 'ocf_seen_campus_items_v1';
     const NOTIF_ITEMS_KEY = 'ocf_campus_notifs_v1';
+    const SELLER_ORDER_DONE_AT_KEY = 'hb_seller_order_done_at';
     const ONE_HOUR_MS = 60 * 60 * 1000;
+    const TWO_MIN_MS = 2 * 60 * 1000;
     const GUARANTEED_UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
     const TERMINAL_ORDER_STATUSES = new Set([
       'Delivered',
@@ -650,11 +695,132 @@
     let onLiveCameraCapturedCallback = null;
     let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
     let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
+    let sellerOrderDoneTimes = JSON.parse(localStorage.getItem(SELLER_ORDER_DONE_AT_KEY)) || {};
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
     let sellerMenuItemsCache = [];
 
-    // --- SELLER UPI PAYOUT HELPERS ---
+    function getSellerShopOpenStorageKey() {
+      const uid = String(getUserId(currentUser) || 'seller').trim();
+      return `ocf_seller_shop_open_${uid}`;
+    }
+
+    function isSellerShopOpen() {
+      if (typeof currentUser?.shopOpen === 'boolean') return currentUser.shopOpen;
+      if (String(currentUser?.shopOpen).toLowerCase() === 'true') return true;
+      try {
+        return localStorage.getItem(getSellerShopOpenStorageKey()) === '1';
+      } catch {
+        return false;
+      }
+    }
+
+    function syncSellerShopToggleUI() {
+      const btn = document.getElementById('seller-shop-toggle-btn');
+      if (!btn) return;
+      const open = isSellerShopOpen();
+      btn.innerText = open ? 'Close Shop' : 'Open Shop';
+      btn.classList.toggle('btn-primary', !open);
+      btn.classList.toggle('btn-outline', open);
+    }
+
+    async function toggleSellerShopOpen() {
+      const nextOpen = !isSellerShopOpen();
+      const btn = document.getElementById('seller-shop-toggle-btn');
+      if (btn) btn.disabled = true;
+
+      try {
+        const uid = getUserId(currentUser);
+        if (!uid) return;
+
+        const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ shopOpen: nextOpen })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          alert(data?.message || 'Shop status DB mein save nahi hua.');
+          return;
+        }
+
+        const persistedOpen = typeof data?.user?.shopOpen === 'boolean' ? data.user.shopOpen : nextOpen;
+        currentUser = { ...currentUser, ...(data?.user || {}), shopOpen: persistedOpen };
+        try {
+          localStorage.setItem('hb_user', JSON.stringify(currentUser));
+          localStorage.setItem(getSellerShopOpenStorageKey(), persistedOpen ? '1' : '0');
+        } catch {}
+        syncSellerShopToggleUI();
+      } catch {
+        alert('Network error: shop status update nahi ho paya.');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function saveSellerOrderDoneTimes() {
+      try {
+        localStorage.setItem(SELLER_ORDER_DONE_AT_KEY, JSON.stringify(sellerOrderDoneTimes));
+      } catch {}
+    }
+
+    function isTerminalOrderStatus(status) {
+      return TERMINAL_ORDER_STATUSES.has(String(status || '').trim());
+    }
+
+    function syncSellerOrderDoneTimestamps(orders) {
+      let changed = false;
+      const now = Date.now();
+      for (const o of (Array.isArray(orders) ? orders : [])) {
+        const oid = String(o?._id || o?.id || '').trim();
+        if (!oid) continue;
+        if (isTerminalOrderStatus(o.orderStatus)) {
+          if (!sellerOrderDoneTimes[oid]) {
+            const rawTs = o.deliveredAt || o.closedAt || o.updatedAt;
+            const parsed = rawTs ? Date.parse(rawTs) : NaN;
+            sellerOrderDoneTimes[oid] = Number.isFinite(parsed) && parsed > 0 ? parsed : now;
+            changed = true;
+          }
+        } else if (sellerOrderDoneTimes[oid]) {
+          delete sellerOrderDoneTimes[oid];
+          changed = true;
+        }
+      }
+      if (changed) saveSellerOrderDoneTimes();
+    }
+
+    function isOrderInPreviousFolder(order) {
+      if (!order || !isTerminalOrderStatus(order.orderStatus)) return false;
+      const oid = String(order?._id || order?.id || '').trim();
+      const doneAt = Number(sellerOrderDoneTimes[oid] || 0);
+      if (!doneAt) {
+        sellerOrderDoneTimes[oid] = Date.now();
+        saveSellerOrderDoneTimes();
+        return false;
+      }
+      return (Date.now() - doneAt) >= TWO_MIN_MS;
+    }
+
+    function openSellerPreviousOrdersModal() {
+      renderSellerPreviousOrders(sellerOrdersCache);
+      document.getElementById('seller-previous-orders-modal')?.classList.remove('hidden');
+      loadSellerOrders();
+    }
+
+    function closeSellerPreviousOrdersModal() {
+      document.getElementById('seller-previous-orders-modal')?.classList.add('hidden');
+    }
+
+    function openSellerListedProductsModal() {
+      renderSellerMenuList(sellerMenuItemsCache);
+      document.getElementById('seller-listed-products-modal')?.classList.remove('hidden');
+      loadSellerMenu();
+    }
+
+    function closeSellerListedProductsModal() {
+      document.getElementById('seller-listed-products-modal')?.classList.add('hidden');
+    }
+
     function openSellerUpiDropdown() {
       const panel = document.getElementById('seller-upi-panel');
       if (panel && !panel.open) panel.open = true;
@@ -662,9 +828,7 @@
 
     function normalizeAndValidateUpi(rawUpi = '') {
       const clean = String(rawUpi || '').trim().toLowerCase();
-      if (!GUARANTEED_UPI_REGEX.test(clean)) {
-        return '';
-      }
+      if (!GUARANTEED_UPI_REGEX.test(clean)) return '';
       return clean;
     }
 
@@ -709,12 +873,8 @@
         currentUser?.sellerUpiId || currentUser?.upiId || ''
       );
 
-      if (nameEl && savedName && !nameEl.value) {
-        nameEl.value = savedName;
-      }
-      if (inputEl && savedUpi && !inputEl.value) {
-        inputEl.value = savedUpi;
-      }
+      if (nameEl && savedName && !nameEl.value) nameEl.value = savedName;
+      if (inputEl && savedUpi && !inputEl.value) inputEl.value = savedUpi;
       showSellerUpiInlineError(false);
 
       if (pillEl) {
@@ -750,7 +910,6 @@
       }
 
       showSellerUpiInlineError(false);
-
       if (btnEl) {
         btnEl.disabled = true;
         btnEl.innerText = 'Saving...';
@@ -797,7 +956,6 @@
       }
     }
 
-    // --- DROPDOWN & NOTIFICATION HELPERS ---
     function closeSellerNavDropdowns() {
       document.getElementById('seller-profile-dropdown')?.classList.add('hidden');
       document.getElementById('seller-notif-dropdown')?.classList.add('hidden');
@@ -808,7 +966,10 @@
       const dd = document.getElementById('seller-profile-dropdown');
       const isHidden = dd?.classList.contains('hidden');
       closeSellerNavDropdowns();
-      if (isHidden && dd) dd.classList.remove('hidden');
+      if (isHidden && dd) {
+        updateSellerProfileMenuCounts();
+        dd.classList.remove('hidden');
+      }
     }
 
     function toggleSellerNotifMenu(e) {
@@ -827,6 +988,26 @@
         closeSellerNavDropdowns();
       }
     });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeSellerNavDropdowns();
+        closeSellerPreviousOrdersModal();
+        closeSellerListedProductsModal();
+        closeSellerProfileModal();
+        closeSellerAdminChatModal();
+        closeLiveCameraModal();
+      }
+    });
+
+    function updateSellerProfileMenuCounts() {
+      const prevCountEl = document.getElementById('seller-prev-orders-count');
+      const listedCountEl = document.getElementById('seller-nav-listed-count');
+      const prevCount = (sellerOrdersCache || []).filter(isOrderInPreviousFolder).length;
+      const listedCount = (sellerMenuItemsCache || []).length;
+      if (prevCountEl) prevCountEl.innerText = String(prevCount);
+      if (listedCountEl) listedCountEl.innerText = String(listedCount);
+    }
 
     function pruneExpiredSellerNotifs(list) {
       const now = Date.now();
@@ -968,9 +1149,7 @@
       const text = encodeURIComponent(
         `Hello ${custName}, regarding OnCampusFood Order #${shortId}.`
       );
-      if (!waNum) {
-        return `https://api.whatsapp.com/send?text=${text}`;
-      }
+      if (!waNum) return `https://api.whatsapp.com/send?text=${text}`;
       return `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`;
     }
 
@@ -1006,13 +1185,9 @@
             video: { facingMode },
             audio: false
           });
-          if (videoEl) {
-            videoEl.srcObject = activeCameraStream;
-          }
+          if (videoEl) videoEl.srcObject = activeCameraStream;
           return;
-        } catch {
-          // Fallback to native live camera input
-        }
+        } catch {}
       }
 
       const fallbackInput = document.createElement('input');
@@ -1057,9 +1232,7 @@
       const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
       const cb = onLiveCameraCapturedCallback;
       closeLiveCameraModal();
-      if (typeof cb === 'function') {
-        cb(dataUrl, 'live-camera.jpg');
-      }
+      if (typeof cb === 'function') cb(dataUrl, 'live-camera.jpg');
     }
 
     function closeLiveCameraModal() {
@@ -1176,9 +1349,7 @@
         hintEl.style.color = isMarket ? 'var(--crimson, #b91c1c)' : '';
       }
 
-      if (urlWrap) {
-        urlWrap.classList.toggle('hidden', !isMarket);
-      }
+      if (urlWrap) urlWrap.classList.toggle('hidden', !isMarket);
       if (!isMarket && urlInput) {
         urlInput.value = '';
         if (!uploadedDishDataUrl) {
@@ -1218,25 +1389,21 @@
         errEl.classList.add('hidden');
         return true;
       }
-
       if (p1.length > 0 && p1.length < 6) {
         errEl.textContent = 'Password must be at least 6 characters long.';
         errEl.classList.remove('hidden');
         return false;
       }
-
       if (p2.length > 0 && p1 !== p2) {
         errEl.textContent = 'Passwords do not match.';
         errEl.classList.remove('hidden');
         return false;
       }
-
       if (p2.length === 0 && p1.length >= 6) {
         errEl.textContent = 'Please confirm your password.';
         errEl.classList.remove('hidden');
         return false;
       }
-
       errEl.textContent = '';
       errEl.classList.add('hidden');
       return true;
@@ -1310,9 +1477,7 @@
       if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
         return alert('Enter a valid 10-digit Indian mobile number.');
       }
-      if ((newPassword || confirmPassword) && !validateSellerPasswordLive()) {
-        return;
-      }
+      if ((newPassword || confirmPassword) && !validateSellerPasswordLive()) return;
 
       const btn = document.getElementById('sprof-save-btn');
       btn.disabled = true;
@@ -1326,9 +1491,7 @@
         profilePhoto: sellerProfilePhotoDataUrl || '',
         hasHumanFace: hasFaceConfirmed
       };
-      if (newPassword) {
-        updated.newPassword = newPassword;
-      }
+      if (newPassword) updated.newPassword = newPassword;
 
       try {
         const uid = getUserId(currentUser);
@@ -1339,9 +1502,7 @@
             body: JSON.stringify(updated)
           });
           const { ok, data } = await parseJsonSafe(res);
-          if (!ok) {
-            return alert(data?.message || 'Could not update profile.');
-          }
+          if (!ok) return alert(data?.message || 'Could not update profile.');
           const { newPassword: _omitPass, ...safeLocal } = updated;
           currentUser = {
             ...currentUser,
@@ -1357,6 +1518,7 @@
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), college);
         refreshSellerProfileButton();
         syncSellerVerificationUI();
+        syncSellerShopToggleUI();
         syncSellerMailLink();
         closeSellerProfileModal();
         alert(newPassword ? 'Seller profile & password saved! You can now log in with email & password too.' : 'Seller profile updated!');
@@ -1368,12 +1530,33 @@
       }
     }
 
-    function sellerLogout() {
+    async function sellerLogout() {
       if (!confirm('Are you sure you want to log out?')) return;
       stopLiveCameraStream();
+
+      try {
+        const uid = getUserId(currentUser);
+        const token = localStorage.getItem('hb_token');
+        if (uid && token) {
+          await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify({ shopOpen: false }),
+            keepalive: true
+          });
+        }
+      } catch {}
+
+      try {
+        localStorage.setItem(getSellerShopOpenStorageKey(), '0');
+      } catch {}
       sessionStorage.removeItem('ocf_stay_storefront');
       localStorage.removeItem('hb_user');
       localStorage.removeItem('hb_token');
+      currentUser = null;
       window.location.replace('./index.html');
     }
 
@@ -1409,7 +1592,6 @@
       }
 
       syncCategoryDropdownForPreset(false);
-
       if (!val) {
         nameInput.value = '';
         priceInput.value = '';
@@ -1420,9 +1602,7 @@
       nameInput.value = presetName;
       priceInput.value = presetPrice;
       const normalizedCat = presetCat === 'Late Night' ? 'Marketplace' : presetCat;
-      if (normalizedCat) {
-        syncCategoryDropdownForPreset(false, normalizedCat);
-      }
+      if (normalizedCat) syncCategoryDropdownForPreset(false, normalizedCat);
     }
 
     function handleDishPhotoSelect(event) {
@@ -1517,9 +1697,7 @@
           const hit = Array.isArray(data?.results) ? data.results.find(r => r && (r.thumbnail || r.url)) : null;
           if (hit?.thumbnail || hit?.url) return hit.thumbnail || hit.url;
         }
-      } catch {
-        // Fallback below
-      }
+      } catch {}
       return 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?auto=format&fit=crop&w=600&q=80';
     }
 
@@ -1545,7 +1723,6 @@
       if (!Number.isFinite(dishPrice) || dishPrice <= 0) return alert('Please enter a valid Price greater than ₹0!');
       if (!Number.isFinite(rawStockQty) || rawStockQty < 0) return alert('Please enter a valid Stock Quantity (0 or more)!');
       if (!dishCategory) return alert('Please select a Category!');
-
       if (isMarketplace && !uploadedDishDataUrl && !manualImageUrl) {
         return alert('Photo upload (max 2 MB) or Google image link is mandatory for Marketplace products!');
       }
@@ -1600,9 +1777,8 @@
       sellerMenuItemsCache = myItems;
 
       const countEl = document.getElementById('seller-listed-count');
-      if (countEl) {
-        countEl.innerText = `(${myItems.length})`;
-      }
+      if (countEl) countEl.innerText = `(${myItems.length})`;
+      updateSellerProfileMenuCounts();
 
       const listEl = document.getElementById('seller-menu-list');
       if (!listEl) return;
@@ -1675,14 +1851,9 @@
             break;
           }
           if (res.status !== 404) break;
-        } catch {
-          // Try next endpoint
-        }
+        } catch {}
       }
-
-      if (updatedOnServer) {
-        await loadSellerMenu();
-      }
+      if (updatedOnServer) await loadSellerMenu();
     }
 
     async function toggleStock(id) {
@@ -1772,17 +1943,13 @@
       const prevScrollTop = listEl.scrollTop;
 
       listEl.innerHTML = formatSellerChatMessagesHtml(orderId);
-
       requestAnimationFrame(() => {
-        if (forceBottom || wasNearBottom) {
-          listEl.scrollTop = listEl.scrollHeight;
-        } else {
-          listEl.scrollTop = prevScrollTop;
-        }
+        if (forceBottom || wasNearBottom) listEl.scrollTop = listEl.scrollHeight;
+        else listEl.scrollTop = prevScrollTop;
       });
     }
 
-    function renderChatBox(order) {
+    function renderChatBox(order, includeChatInput = true) {
       const orderId = order._id;
       const serverMsgs = Array.isArray(order.chat)
         ? order.chat
@@ -1807,10 +1974,12 @@
             <span class="chat-live-pill">Realtime</span>
           </div>
           <div class="chat-messages" id="chat-list-${orderId}">${formatSellerChatMessagesHtml(orderId)}</div>
-          <div class="chat-input-row">
-            <input type="text" id="chat-input-${orderId}" placeholder="Message customer about order..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
-            <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
-          </div>
+          ${includeChatInput ? `
+            <div class="chat-input-row">
+              <input type="text" id="chat-input-${orderId}" placeholder="Message customer about order..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}');}" />
+              <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}')">Send</button>
+            </div>
+          ` : ''}
           <div class="chat-whatsapp-footer">
             <button
               type="button"
@@ -1850,21 +2019,13 @@
           const res = await fetch(endpoint, {
             method: 'POST',
             headers: getAuthHeaders(true),
-            body: JSON.stringify({
-              orderId,
-              sender: senderLabel,
-              role: 'seller',
-              text,
-              message: text
-            })
+            body: JSON.stringify({ orderId, sender: senderLabel, role: 'seller', text, message: text })
           });
           if (res.ok) {
             await loadSellerOrders();
             break;
           }
-        } catch {
-          // Try next endpoint if available
-        }
+        } catch {}
       }
     }
 
@@ -1892,13 +2053,9 @@
       const prevScrollTop = listEl.scrollTop;
 
       listEl.innerHTML = formatAdminDirectMessagesHtml(sellerId);
-
       requestAnimationFrame(() => {
-        if (forceBottom || wasNearBottom) {
-          listEl.scrollTop = listEl.scrollHeight;
-        } else {
-          listEl.scrollTop = prevScrollTop;
-        }
+        if (forceBottom || wasNearBottom) listEl.scrollTop = listEl.scrollHeight;
+        else listEl.scrollTop = prevScrollTop;
       });
     }
 
@@ -1917,13 +2074,9 @@
             adminSellerChats[uid] = data.messages;
             localStorage.setItem('hb_admin_seller_chats', JSON.stringify(adminSellerChats));
           }
-          if (sellerAdminChatOpen) {
-            refreshSellerAdminChatDom(uid, forceBottom || hasNew);
-          }
+          if (sellerAdminChatOpen) refreshSellerAdminChatDom(uid, forceBottom || hasNew);
         }
-      } catch {
-        // Keep cached messages
-      }
+      } catch {}
     }
 
     function openSellerAdminChatModal() {
@@ -1979,15 +2132,17 @@
           body: JSON.stringify({ sender: senderLabel, role: 'seller', text })
         });
         await syncSellerAdminChat(true);
-      } catch {
-        // Local message kept
-      }
+      } catch {}
     }
 
     async function updateOrder(orderId, orderStatus, paymentStatus) {
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
       if (paymentStatus) body.paymentStatus = paymentStatus;
+      if (isTerminalOrderStatus(orderStatus)) {
+        sellerOrderDoneTimes[String(orderId)] = Date.now();
+        saveSellerOrderDoneTimes();
+      }
       await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
         method: 'PUT',
         headers: getAuthHeaders(true),
@@ -2001,7 +2156,33 @@
       await updateOrder(orderId, 'Closed by Seller');
     }
 
+    function renderSellerPreviousOrders(orders) {
+      const listEl = document.getElementById('seller-previous-orders-list');
+      if (!listEl) return;
+      const prevOrders = (Array.isArray(orders) ? orders : []).filter(isOrderInPreviousFolder);
+
+      listEl.innerHTML = prevOrders.map(o => `
+        <div class="order-card">
+          <div class="order-top">
+            <span>${escapeHtml(o.customerName)} · ${escapeHtml(o.deliveryAddress)}</span>
+            <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
+          </div>
+          <p class="muted" style="font-size:0.82rem;">Phone: <strong>${escapeHtml(o.customerPhone || 'Not provided')}</strong>${o.college ? ` · College: <strong>${escapeHtml(o.college)}</strong>` : ''}</p>
+          <p style="margin-top:6px;">${o.items.map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')} — <strong>₹${o.totalAmount}</strong></p>
+          <p style="margin-top:6px; font-size:0.85rem;">
+            Mode: <strong>${o.paymentMethod}</strong> ·
+            ${o.utrNumber ? `UTR: <span class="no-copy-utr" oncopy="return false" oncontextmenu="return false">${o.utrNumber}</span> · ` : ''}
+            <span class="paid-tag">${o.paymentStatus}</span>
+          </p>
+          ${renderChatBox(o, false)}
+        </div>
+      `).join('') || '<p class="muted">No previous orders yet. Delivered, rejected, or closed orders appear here after 2 minutes.</p>';
+    }
+
     function renderSellerOrders(orders) {
+      syncSellerOrderDoneTimestamps(orders);
+      updateSellerProfileMenuCounts();
+
       const activeEl = document.activeElement;
       const activeChatId = activeEl && activeEl.id && activeEl.id.startsWith('chat-input-') ? activeEl.id : null;
       const draftTexts = {};
@@ -2019,7 +2200,9 @@
         };
       });
 
-      document.getElementById('seller-orders-list').innerHTML = orders.map(o => {
+      const liveOrders = (Array.isArray(orders) ? orders : []).filter(o => !isOrderInPreviousFolder(o));
+
+      document.getElementById('seller-orders-list').innerHTML = liveOrders.map(o => {
         const canCloseOrder = !TERMINAL_ORDER_STATUSES.has(String(o.orderStatus || '').trim());
         return `
           <div class="order-card">
@@ -2058,10 +2241,12 @@
                 </button>
               </div>
             ` : ''}
-            ${renderChatBox(o)}
+            ${renderChatBox(o, true)}
           </div>
         `;
-      }).join('') || '<p class="muted">No incoming orders yet.</p>';
+      }).join('') || '<p class="muted">No incoming orders yet. Completed orders move to Profile → Previous Orders after 2 minutes.</p>';
+
+      renderSellerPreviousOrders(orders);
 
       document.querySelectorAll('[id^="chat-list-"]').forEach(listEl => {
         const oid = listEl.id.replace('chat-list-', '');
@@ -2071,11 +2256,8 @@
           return;
         }
         const hasNewMessages = listEl.scrollHeight > st.scrollHeight;
-        if (st.nearBottom || hasNewMessages) {
-          listEl.scrollTop = listEl.scrollHeight;
-        } else {
-          listEl.scrollTop = st.scrollTop;
-        }
+        if (st.nearBottom || hasNewMessages) listEl.scrollTop = listEl.scrollHeight;
+        else listEl.scrollTop = st.scrollTop;
       });
 
       Object.entries(draftTexts).forEach(([id, val]) => {
@@ -2113,6 +2295,7 @@
       syncMarketplacePhotoRequirement();
       refreshSellerProfileButton();
       syncSellerVerificationUI();
+      syncSellerShopToggleUI();
       syncSellerMailLink();
       syncSellerUpiCardUI();
       renderSellerNotifs();
@@ -2121,6 +2304,7 @@
       syncSellerAdminChat(false);
       setInterval(() => {
         renderSellerNotifs();
+        if (sellerOrdersCache.length) renderSellerOrders(sellerOrdersCache);
         if (!document.hidden) {
           loadSellerOrders();
           syncSellerAdminChat(false);
@@ -2132,10 +2316,15 @@
     Object.assign(window, {
       switchToCustomerStorefront,
       sellerLogout,
+      toggleSellerShopOpen,
       toggleSellerProfileMenu,
       toggleSellerNotifMenu,
       closeSellerNavDropdowns,
       markAllSellerNotifsRead,
+      openSellerPreviousOrdersModal,
+      closeSellerPreviousOrdersModal,
+      openSellerListedProductsModal,
+      closeSellerListedProductsModal,
       openSellerUpiDropdown,
       validateSellerUpiLive,
       saveSellerUpiId,

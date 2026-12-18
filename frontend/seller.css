@@ -73,13 +73,13 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 210px;
+  min-width: 224px;
   background: var(--surface);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   padding: 6px;
-  z-index: 95;
+  z-index: 250;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -104,7 +104,9 @@
   text-decoration: none;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  cursor: pointer;
 }
 
 .nav-dropdown-item:hover {
@@ -117,6 +119,15 @@
 
 .nav-dropdown-item.danger:hover {
   background: var(--crimson-tint);
+}
+
+.nav-dropdown-count {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-warm);
+  color: var(--ink-secondary);
 }
 
 .notif-header {
@@ -170,8 +181,15 @@
   border-color: var(--border);
 }
 
+.seller-folder-modal-card {
+  max-width: 680px;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
 /* Seller UPI Payout Dropdown Card (Solid Paper Surface, Zero Gradients) */
-#seller-upi-panel {
+#seller-upi-panel,
+.seller-dropdown-details {
   background: var(--surface);
   border: 1.5px solid var(--border);
   border-left: 4px solid var(--espresso);
@@ -180,16 +198,19 @@
   margin-bottom: 20px;
 }
 
-#seller-upi-panel > summary {
+#seller-upi-panel > summary,
+.seller-dropdown-details > summary {
   list-style: none;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  user-select: none;
 }
 
-#seller-upi-panel > summary::-webkit-details-marker {
+#seller-upi-panel > summary::-webkit-details-marker,
+.seller-dropdown-details > summary::-webkit-details-marker {
   display: none;
 }
 

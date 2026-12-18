@@ -2678,8 +2678,11 @@ async function initApp() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && authMode === 'register' && !isSignupEmailVerified) {
-      verifyEmailClickStatus(true);
+    if (!document.hidden) {
+      fetchFood();
+      if (authMode === 'register' && !isSignupEmailVerified) {
+        verifyEmailClickStatus(true);
+      }
     }
   });
 
@@ -2698,6 +2701,7 @@ async function initApp() {
 
   setInterval(() => {
     if (document.hidden) return;
+    fetchFood();
     if (currentUser && (currentUser.role === 'customer' || currentUser.role === 'seller')) {
       loadOrders();
     }
@@ -3516,7 +3520,7 @@ async function fetchFood() {
   const activeSellerNames = new Set(
     sellerItems
       .filter(s => {
-        if (!s || s.inStock === false || !String(s?.name || s?.title || '').trim()) return false;
+        if (!s || s.inStock === false || s.sellerShopOpen === false || !String(s?.name || s?.title || '').trim()) return false;
         const qty = Number(s.stockQuantity);
         if (Number.isFinite(qty) && qty <= 0) return false;
         return true;
@@ -3549,7 +3553,8 @@ async function fetchFood() {
       const stockQty = Number.isFinite(Number(sItem.stockQuantity))
         ? Number(sItem.stockQuantity)
         : (sItem.inStock === false ? 0 : null);
-      const isAvail = sItem.inStock !== false && (stockQty === null || stockQty > 0);
+      const sellerShopOpen = sItem.sellerShopOpen === false ? false : true;
+      const isAvail = sellerShopOpen && sItem.inStock !== false && (stockQty === null || stockQty > 0);
       const hasUploadedPhoto = Boolean(sItem.image && String(sItem.image).startsWith('data:image/'));
       const normCat = normalizeCategoryName(
         sItem.category,
@@ -3566,6 +3571,7 @@ async function fetchFood() {
         college: itemCol,
         sellerId: sItem.sellerId || 'campus_store',
         stockQuantity: stockQty,
+        sellerShopOpen,
         inStock: isAvail,
         isSellerAdded: true,
         canOrder: isAvail,

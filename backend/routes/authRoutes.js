@@ -29,6 +29,7 @@ const ALLOWED_USER_FIELDS = new Set([
   'hostelTower',
   'roomNumber',
   'shopName',
+  'shopOpen',
   'sellerUpiHolderName',
   'upiHolderName',
   'sellerUpiId',
@@ -169,6 +170,7 @@ function serializeUser(user, resolvedRole) {
     hostelTower: user.hostelTower || '',
     roomNumber: user.roomNumber || '',
     shopName: user.shopName || '',
+    shopOpen: role === 'seller' ? Boolean(user.shopOpen) : false,
     sellerUpiHolderName: holderName,
     upiHolderName: holderName,
     sellerUpiId: upiVal,
@@ -405,6 +407,7 @@ router.post('/register', async (req, res) => {
       hostelTower: String(hostelTower || '').trim().slice(0, 100),
       roomNumber: String(roomNumber || '').trim().slice(0, 50),
       shopName: (finalRole === 'seller' ? String(shopName || '').trim() : '').slice(0, 150),
+      shopOpen: false,
       profilePhoto: '',
       isApproved: finalRole === 'seller' ? false : true,
       sellerRequestPending: finalRole === 'seller' ? true : false,
@@ -730,6 +733,7 @@ router.post('/google', async (req, res) => {
         hostelTower: '',
         roomNumber: '',
         shopName: '',
+        shopOpen: false,
         profilePhoto: '',
         isApproved: true,
         sellerRequestPending: false,
@@ -774,6 +778,11 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     if (req.body.hostelTower !== undefined) updates.hostelTower = String(req.body.hostelTower).trim().slice(0, 100);
     if (req.body.roomNumber !== undefined) updates.roomNumber = String(req.body.roomNumber).trim().slice(0, 50);
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
+    if (req.body.shopOpen !== undefined) {
+      updates.shopOpen = typeof req.body.shopOpen === 'boolean'
+        ? req.body.shopOpen
+        : String(req.body.shopOpen).toLowerCase() === 'true';
+    }
 
     const rawHolder = req.body.sellerUpiHolderName ?? req.body.upiHolderName;
     if (rawHolder !== undefined) {
@@ -825,6 +834,9 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         : 'Profile updated!',
       user: {
         ...serializeUser(updated, role),
+        shopOpen: role === 'seller'
+          ? (typeof updates.shopOpen === 'boolean' ? updates.shopOpen : Boolean(updated.shopOpen))
+          : false,
         hasPassword: passwordUpdated ? true : Boolean(updated.passwordSetByUser || !String(updated.authProvider || '').includes('google')),
         profilePhoto: String(req.body.profilePhoto ?? updated.profilePhoto ?? '')
       }
@@ -859,6 +871,7 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     const updated = await safeUpdateUserRow(targetId, {
       role: DEFAULT_USER_ROLE,
       shopName: shopName.slice(0, 150),
+      shopOpen: false,
       phone,
       whatsappNumber: phone,
       isApproved: false,
@@ -900,7 +913,8 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
     const updated = await safeUpdateUserRow(targetId, {
       role: 'seller',
       isApproved: nextStatus,
-      sellerRequestPending: false
+      sellerRequestPending: false,
+      ...(nextStatus ? {} : { shopOpen: false })
     });
     res.json({
       message: nextStatus ? 'Seller approved!' : 'Seller suspended!',
@@ -930,6 +944,7 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
     const roleUpdates = nextRole === DEFAULT_USER_ROLE
       ? {
           role: DEFAULT_USER_ROLE,
+          shopOpen: false,
           isApproved: true,
           sellerRequestPending: false
         }
@@ -941,6 +956,7 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
           }
         : {
             role: 'admin',
+            shopOpen: false,
             isApproved: true,
             sellerRequestPending: false
           };
