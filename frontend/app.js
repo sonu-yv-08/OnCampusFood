@@ -3513,7 +3513,21 @@ async function fetchFood() {
   }
 
   if (fetchFailed && allFood.length === 0 && sellerItems.length === 0) {
-    renderFriendlyErrorUI('food-grid', () => fetchFood());
+    allFood = baseCatalog.map(catItem => {
+      const cleanName = String(catItem.name || '').trim();
+      const normCat = normalizeCategoryName(catItem.category);
+      return {
+        ...catItem,
+        name: cleanName,
+        category: normCat,
+        college: getItemCollege(catItem, false),
+        inStock: false,
+        isSellerAdded: false,
+        canOrder: false,
+        image: resolveProductImage(cleanName, normCat, catItem.image)
+      };
+    });
+    applyFoodFilters(true);
     return;
   }
 
