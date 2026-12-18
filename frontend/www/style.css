@@ -2645,27 +2645,30 @@ input:focus, select:focus {
   .nav-links {
     flex: 1 1 auto;
     min-width: 0;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 3px !important;
+    flex-wrap: nowrap !important;
   }
 
   .nav-action-group {
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 3px !important;
+    flex-wrap: nowrap !important;
   }
 
   .nav-btn {
-    padding: 6px 10px;
-    font-size: 0.78rem;
-    min-height: 34px;
+    padding: 4px 6px !important;
+    font-size: 0.72rem !important;
+    min-height: 28px !important;
   }
 
   .profile-icon-btn,
   .cust-notif-btn,
-  .notif-bell-btn {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
+  .notif-bell-btn,
+  .update-app-btn {
+    width: 28px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 !important;
+    flex-shrink: 0 !important;
   }
 
   .profile-dropdown-menu {
@@ -2673,11 +2676,11 @@ input:focus, select:focus {
   }
 
   .nav-college-select {
-    min-width: 112px;
-    max-width: 148px !important;
-    padding: 5px 22px 5px 9px !important;
-    min-height: 34px;
-    font-size: 0.74rem !important;
+    min-width: 80px !important;
+    max-width: 92px !important;
+    padding: 4px 14px 4px 5px !important;
+    min-height: 28px !important;
+    font-size: 0.68rem !important;
     text-overflow: ellipsis;
   }
 
@@ -2864,4 +2867,116 @@ input:focus, select:focus {
   display: none !important;
   margin: 0 !important;
   padding: 0 !important;
+}
+
+/* Live OTA App Update Banner Above Footer */
+.update-app-banner-wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin: 24px auto 16px;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.update-app-banner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%);
+  border: 1.5px solid rgba(37, 99, 235, 0.3);
+  border-radius: 16px;
+  padding: 16px 20px;
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.08);
+  flex-wrap: wrap;
+}
+
+.update-app-banner-info {
+  flex: 1 1 240px;
+}
+
+.update-app-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #1e40af;
+  position: relative;
+}
+
+.update-banner-icon-svg {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.update-app-banner-desc {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: #1e3a8a;
+  line-height: 1.4;
+}
+
+.update-app-footer-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  padding: 10px 20px !important;
+  font-size: 0.92rem !important;
+  font-weight: 700 !important;
+  min-height: 42px !important;
+  border-radius: 12px !important;
+  background: #2563eb !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3) !important;
+  border: none !important;
+  cursor: pointer !important;
+  transition: transform 0.15s ease, background 0.15s ease !important;
+}
+
+.update-app-footer-btn:hover {
+  background: #1d4ed8 !important;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  .update-app-banner-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+    gap: 12px;
+  }
+  .update-app-footer-btn {
+    width: 100% !important;
+  }
+}
+
+.update-badge {
+  position: relative;
+  display: inline-block;
+  margin-left: 6px;
+  width: 10px;
+  height: 10px;
+  min-width: 10px;
+  padding: 0;
+  border-radius: 999px;
+  background: #dc2626;
+  border: 2px solid #fff;
+  box-shadow: 0 0 6px rgba(220, 38, 38, 0.7);
+  animation: ocf-pulse-dot 1.8s infinite;
+}
+
+@keyframes ocf-pulse-dot {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+  70% { transform: scale(1.15); box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+
+.spin-updating {
+  animation: ocf-spin 0.8s linear infinite;
+}
+@keyframes ocf-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }

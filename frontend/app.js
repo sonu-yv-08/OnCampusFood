@@ -733,6 +733,7 @@ function formatSpecificAuthOrAppError(rawMessage = '', fallback = FRIENDLY_ERROR
     return 'Verification or reset link has expired. Please request a new link.';
   }
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network')) {
+    console.warn('[Network Error Details]', msg);
     return 'Network issue — check your connection and try again.';
   }
   if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('quota')) {
@@ -4559,5 +4560,98 @@ Object.assign(window, {
   captureLiveCameraFrame,
   closeLiveCameraModal,
   acceptAllCookiesAndCache,
-  declineOptionalCookies
+  declineOptionalCookies,
+  triggerAppUpdate
 });
+
+async function checkAppUpdateAvailability() {
+  try {
+    const res = await fetch('https://oncampusfood.me/api/health', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const serverTimeStr = data?.time;
+    if (!serverTimeStr) return;
+
+    const serverTime = new Date(serverTimeStr).getTime();
+    const localVersion = Number(localStorage.getItem('ocf_app_version')) || 0;
+
+    const badgeEl = document.getElementById('app-update-badge');
+    if (badgeEl) {
+      if (localVersion === 0) {
+        localStorage.setItem('ocf_app_version', String(serverTime));
+      } else if (serverTime > localVersion + 60000) {
+        badgeEl.classList.remove('hidden');
+      }
+    }
+  } catch (err) {
+    // Silent catch
+  }
+}
+
+async function triggerAppUpdate(event) {
+  if (event) event.preventDefault();
+
+  const iconEl = document.getElementById('app-update-icon');
+  if (iconEl) iconEl.classList.add('spin-updating');
+
+  const badgeEl = document.getElementById('app-update-badge');
+  if (badgeEl) badgeEl.classList.add('hidden');
+
+  showQuotaOrAuthNotice('Checking & fetching live web updates...', false, true);
+
+  const timeStamp = Date.now();
+  localStorage.setItem('ocf_app_version', String(timeStamp));
+
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+    if (navigator.serviceWorker) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      for (const reg of registrations) {
+        await reg.unregister();
+      }
+    }
+  } catch (err) {
+    console.warn('[App Update] Cache clear error:', err);
+  }
+
+  setTimeout(() => {
+    showQuotaOrAuthNotice('App updated successfully! Reloading...', false, true);
+    try {
+      const cleanPath = window.location.pathname || '/';
+      window.location.replace(cleanPath + '?v=' + timeStamp);
+    } catch (e) {
+      window.location.reload();
+    }
+  }, 700);
+}
+
+function initUpdateBannerVisibility() {
+  const isCapacitorNative =
+    Boolean(window.Capacitor?.isNativePlatform?.()) ||
+    window.location.protocol === 'capacitor:';
+
+  const bannerEl = document.getElementById('app-update-footer-banner');
+  if (bannerEl) {
+    if (isCapacitorNative) {
+      bannerEl.classList.remove('hidden');
+    } else {
+      bannerEl.classList.add('hidden');
+    }
+  }
+}
+
+window.triggerAppUpdate = triggerAppUpdate;
+window.checkAppUpdateAvailability = checkAppUpdateAvailability;
+window.initUpdateBannerVisibility = initUpdateBannerVisibility;
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initUpdateBannerVisibility);
+} else {
+  initUpdateBannerVisibility();
+}
+
+setTimeout(checkAppUpdateAvailability, 2000);
+setInterval(checkAppUpdateAvailability, 60000);

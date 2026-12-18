@@ -33,7 +33,7 @@ app.use(
 const allowedOrigins = new Set(
   String(
     process.env.ALLOWED_ORIGINS ||
-      'https://oncampusfood.me,https://oncampusfood.me,https://www.oncampusfood.me,https://oncampusfood.onrender.com,http://localhost:5000,http://127.0.0.1:5000'
+      'https://oncampusfood.me,https://www.oncampusfood.me,https://oncampusfood.onrender.com,http://localhost:5000,http://127.0.0.1:5000,https://localhost,http://localhost,capacitor://localhost'
   )
     .split(',')
     .map(origin => origin.trim().replace(/\/+$/, ''))
@@ -43,7 +43,14 @@ const allowedOrigins = new Set(
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.has(origin)) {
+      if (
+        !origin ||
+        allowedOrigins.has(origin) ||
+        origin.startsWith('capacitor://') ||
+        origin.startsWith('http://localhost') ||
+        origin.startsWith('https://localhost') ||
+        origin.startsWith('http://127.0.0.1')
+      ) {
         return callback(null, true);
       }
       const corsErr = new Error('Not allowed by CORS');
