@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /seller.html
 Disallow: /admin.html
+Disallow: /api/
 
 Sitemap: https://oncampusfood.me/sitemap.xml
