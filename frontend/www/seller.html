@@ -281,7 +281,7 @@
                   style="margin-top:4px;"
                   oninput="validateSellerUpiLive()"
                 />
-                <small id="seller-upi-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.82rem; font-weight:600;">please enter correct upi & re-chech once</small>
+                <small id="seller-upi-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.82rem; font-weight:600;">please enter correct upi &amp; re-chech once</small>
               </div>
 
               <div style="align-self:flex-end;">
@@ -580,7 +580,7 @@
 
     const APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
     const APPWRITE_PROJECT_ID = '6b1ee03500170d904dc6';
-    const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
+    const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos';
 
     const _awClient = new Client()
       .setEndpoint(APPWRITE_ENDPOINT)
@@ -591,14 +591,19 @@
       const clean = String(dataUrl || '').trim();
       if (!clean || !clean.startsWith('data:image/')) return clean;
 
-      const res = await fetch(clean);
-      const blob = await res.blob();
-      const safeId = String(sellerId || 'seller').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'seller';
-      const fileId = `prod_${safeId}_${Date.now()}`.slice(0, 36);
-      const fileObj = new File([blob], `${fileId}.jpg`, { type: blob.type || 'image/jpeg' });
+      try {
+        const res = await fetch(clean);
+        const blob = await res.blob();
+        const safeId = String(sellerId || 'seller').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'seller';
+        const fileId = `prod_${safeId}_${Date.now()}`.slice(0, 36);
+        const fileObj = new File([blob], `${fileId}.jpg`, { type: blob.type || 'image/jpeg' });
 
-      const created = await _awStorage.createFile(PRODUCT_PHOTO_BUCKET_ID, fileId, fileObj);
-      return `${APPWRITE_ENDPOINT}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${APPWRITE_PROJECT_ID}`;
+        const created = await _awStorage.createFile(PRODUCT_PHOTO_BUCKET_ID, fileId, fileObj);
+        return `${APPWRITE_ENDPOINT}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${APPWRITE_PROJECT_ID}`;
+      } catch (uploadErr) {
+        console.warn('Appwrite photo upload skipped/blocked, falling back to URL/data:', uploadErr?.message || uploadErr);
+        return '';
+      }
     }
 
     const FALLBACK_COLLEGES = [
@@ -611,7 +616,7 @@
     ];
     const FALLBACK_DEFAULT = '';
     const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
-    const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+    const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
     const SEEN_CAMPUS_ITEMS_KEY = 'ocf_seen_campus_items_v1';
     const NOTIF_ITEMS_KEY = 'ocf_campus_notifs_v1';
     const SELLER_ORDER_DONE_AT_KEY = 'hb_seller_order_done_at';
@@ -659,14 +664,19 @@
       if (typeof mod.getSelectedCollege === 'function') getSelectedCollege = mod.getSelectedCollege;
       if (typeof mod.setSelectedCollege === 'function') setSelectedCollege = mod.setSelectedCollege;
       if (typeof mod.renderCollegeSelectOptions === 'function') renderCollegeSelectOptions = mod.renderCollegeSelectOptions;
-    } catch {
-      // Fallback helpers active
-    }
+    } catch {}
 
-    const isLocalHost =
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1';
-    const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
+    const isCapacitorNative =
+      Boolean(window.Capacitor?.isNativePlatform?.()) ||
+      window.location.protocol === 'capacitor:' ||
+      window.location.protocol === 'ionic:';
+    const isLocalDevServer =
+      !isCapacitorNative &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+      ['5500', '3000', '5173', '5000'].includes(window.location.port);
+    const API_URL = isCapacitorNative
+      ? 'https://oncampusfood.me/api'
+      : (isLocalDevServer ? 'http://localhost:5000/api' : 'https://oncampusfood.me/api');
     const OPENVERSE_API_URL = 'https://api.openverse.org/v1/images/';
 
     const DEFAULT_CATEGORY_OPTIONS_HTML = `
@@ -1326,7 +1336,7 @@
       try {
         return { ok: res.ok, status: res.status, data: JSON.parse(rawText) };
       } catch {
-        return { ok: false, status: res.status, data: {} };
+        return { ok: false, status: res.status, data: { message: rawText.slice(0, 180) } };
       }
     }
 
@@ -1706,7 +1716,12 @@
       const btn = document.getElementById('publish-dish-btn');
       const presetVal = document.getElementById('food-preset').value;
       const isOther = presetVal === 'OTHER';
-      const targetCollege = String(document.getElementById('seller-product-college').value || '').trim();
+      let targetCollege = String(document.getElementById('seller-product-college')?.value || '').trim();
+      if (!targetCollege) {
+        targetCollege = getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE || 'SRM University-AP');
+        const collegeSelectEl = document.getElementById('seller-product-college');
+        if (collegeSelectEl && targetCollege) collegeSelectEl.value = targetCollege;
+      }
       const dishName = document.getElementById('food-name').value.trim();
       const dishPrice = Number(document.getElementById('food-price').value);
       const rawStockQty = Number(document.getElementById('food-stock-qty')?.value);
@@ -1753,8 +1768,10 @@
             image
           })
         });
-        const { ok, data } = await parseJsonSafe(res);
-        if (!ok) return alert(data.message || 'Could not publish product.');
+        const { ok, status, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data?.message || `Could not publish product (HTTP ${status}).`);
+        }
         e.target.reset();
         renderCollegeSelectOptions(document.getElementById('seller-product-college'), targetCollege);
         syncCategoryDropdownForPreset(false, 'Snacks');
@@ -1763,8 +1780,9 @@
         document.getElementById('food-available').checked = true;
         clearDishPhoto();
         loadSellerMenu();
+        alert('Product published!');
       } catch (err) {
-        alert('Publish error: ' + err.message);
+        alert('Publish error: ' + (err?.message || 'Network error'));
       } finally {
         btn.disabled = false;
         btn.innerText = '+ Publish Product to Store';
