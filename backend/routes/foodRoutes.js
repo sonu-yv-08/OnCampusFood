@@ -16,6 +16,8 @@ const ADMIN_EMAIL_SET = new Set(
     .filter(Boolean)
 );
 
+let sellerShopStateCache = { expiresAt: 0, map: new Map() };
+
 function authenticate(req, res, next) {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) {
@@ -82,6 +84,30 @@ function isItemOwner(item, caller) {
   return false;
 }
 
+async function getSellerShopOpenMap() {
+  const now = Date.now();
+  if (now < sellerShopStateCache.expiresAt) {
+    return sellerShopStateCache.map;
+  }
+  const map = new Map();
+  let loadedOk = false;
+  try {
+    const users = await listRows(TABLES.users);
+    for (const u of (Array.isArray(users) ? users : [])) {
+      const uid = getDocId(u).toLowerCase();
+      if (!uid) continue;
+      const role = String(u?.role || '').trim().toLowerCase();
+      const shopOpen = u?.shopOpen === true || String(u?.shopOpen).toLowerCase() === 'true';
+      map.set(uid, { role, shopOpen });
+    }
+    loadedOk = true;
+  } catch {
+    loadedOk = false;
+  }
+  sellerShopStateCache = { expiresAt: now + (loadedOk ? 10000 : 1500), map };
+  return map;
+}
+
 async function safeCreateFoodRow(doc) {
   const payload = { ...doc };
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -121,12 +147,23 @@ async function safeUpdateFoodRow(itemId, updates) {
 // Get all food items
 router.get('/', async (req, res) => {
   try {
-    const rows = await listRows(TABLES.foodItems);
+    const [rows, shopOpenMap] = await Promise.all([
+      listRows(TABLES.foodItems),
+      getSellerShopOpenMap()
+    ]);
     const college = String(req.query.college || '').trim().toLowerCase();
-    const normalizedRows = rows.map(item => ({
-      ...item,
-      _id: getDocId(item)
-    }));
+    const normalizedRows = rows.map(item => {
+      const sellerKey = String(item?.sellerId || '').trim().toLowerCase();
+      const sellerRecord = sellerKey ? shopOpenMap.get(sellerKey) : null;
+      const sellerShopOpen = sellerRecord
+        ? (sellerRecord.role === 'seller' ? Boolean(sellerRecord.shopOpen) : true)
+        : true;
+      return {
+        ...item,
+        _id: getDocId(item),
+        sellerShopOpen
+      };
+    });
     const filtered = college
       ? normalizedRows.filter(item => String(item.college || '').trim().toLowerCase() === college)
       : normalizedRows;
