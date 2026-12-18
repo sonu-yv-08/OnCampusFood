@@ -1,0 +1,219 @@
+.admin-main {
+  max-width: 1260px;
+  padding-top: 22px;
+}
+
+.admin-main .dash-header {
+  background: var(--espresso);
+  color: #FAF6F0;
+  padding: 20px 24px;
+  border-radius: 18px;
+  border: 1.5px solid var(--espresso-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-main .dash-header .brand-sub {
+  color: #FF8A65;
+}
+
+.admin-main .dash-header h2 {
+  color: #FFFFFF;
+}
+
+.admin-main .dash-header .stat-pill {
+  background: var(--espresso-soft);
+  color: #FAF6F0;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.admin-stats-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-performance-panel {
+  margin-bottom: 20px;
+}
+
+.admin-panel {
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.2s ease;
+}
+
+.admin-panel:hover {
+  border-color: #D8C7B4;
+}
+
+.admin-panel h3 {
+  font-family: 'Fraunces', serif;
+  font-size: 1.22rem;
+  margin-bottom: 4px;
+  color: var(--ink);
+}
+
+.admin-user-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  margin-bottom: 10px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.admin-user-card:hover {
+  background: var(--surface);
+  border-color: #D4C1AA;
+}
+
+.admin-seller-perf-card {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-user-meta {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.admin-user-meta > div {
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.admin-action-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#admin-marketplace-list .admin-user-card img {
+  border: 1px solid var(--border);
+  background: var(--surface-warm);
+}
+
+/* Admin Profile Modal, Strict Access Modal & Navbar Chip Alignment */
+#admin-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#admin-strict-login-modal {
+  z-index: 150;
+}
+
+#admin-profile-modal .modal-card,
+#admin-strict-login-modal .modal-card {
+  max-width: 440px;
+}
+
+#admin-profile-modal .field-label {
+  margin-top: 12px;
+  margin-bottom: -4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+#admin-profile-modal .profile-input-field {
+  margin-top: 8px;
+}
+
+#admin-profile-modal input,
+#admin-profile-modal select,
+#admin-strict-login-modal input {
+  margin-top: 10px;
+}
+
+#admin-profile-modal .profile-input-field input,
+#admin-profile-modal .profile-input-field select {
+  margin-top: 0;
+}
+
+/* Unified Clean Red Alert Text (respects .hidden class) */
+#admin-strict-error:not(.hidden),
+#admin-error:not(.hidden),
+#admin-profile-error:not(.hidden),
+#admin-login-error:not(.hidden),
+.admin-error:not(.hidden),
+.form-error:not(.hidden),
+.inline-error:not(.hidden),
+.error-banner:not(.hidden),
+.alert-error:not(.hidden),
+[id$="-error"]:not(.hidden) {
+  display: block;
+  margin: 6px 0 4px;
+  padding: 2px 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #dc2626 !important;
+}
+
+.hidden,
+#admin-strict-error:empty,
+#admin-error:empty,
+#admin-profile-error:empty,
+#admin-login-error:empty,
+.admin-error:empty,
+.form-error:empty,
+.inline-error:empty,
+.error-banner:empty,
+.alert-error:empty,
+[id$="-error"]:empty {
+  display: none !important;
+}
+
+/* Admin ↔ Seller & Order Chat Box */
+.admin-panel .order-chat-box {
+  margin-top: 12px;
+  width: 100%;
+}
+
+.admin-panel .chat-messages {
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-anchor: auto;
+  scroll-behavior: smooth;
+}
+
+@media (max-width: 600px) {
+  .admin-main .dash-header {
+    padding: 16px;
+    border-radius: 15px;
+  }
+
+  .admin-stats-row {
+    width: 100%;
+  }
+
+  .admin-user-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-action-group {
+    width: 100%;
+  }
+
+  .admin-action-group .btn-action {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

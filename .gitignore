@@ -22,3 +22,14 @@ credentials.json
 **/serviceAccountKey.json
 **/*serviceAccount*
 **/firebase-adminsdk*.json
+frontend/node_modules/
+node_modules/
+.env
+.env.*
+*.jks
+*.keystore
+key.properties
+android/local.properties
+android/.gradle/
+android/app/build/
+android/app/release/

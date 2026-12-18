@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="google-site-verification" content="Mo6a1iHdLZBsqx7SYvSONRjoszBMSKGXi7RMJNTGnLo" />
+
+  <title>OnCampusFood — 10-Minute Hostel Food &amp; Snacks Delivery</title>
+  <meta name="description" content="Order snacks, cold drinks, biscuits, and hot meals directly to your hostel room in ~10 minutes with free floor delivery on OnCampusFood." />
+  <meta name="keywords" content="OnCampusFood, On Campus Food, OnCampusFood Hostel, hostel food delivery, campus food delivery, late night snacks hostel, late night food, cold drinks and snacks delivery, buy food, sell old products, student marketplace, free floor delivery" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <link rel="canonical" href="https://oncampusfood.me/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="OnCampusFood" />
+  <meta property="og:title" content="OnCampusFood — 10-Minute Hostel Food &amp; Snacks Delivery" />
+  <meta property="og:description" content="Order snacks, cold drinks, biscuits, and hot meals directly to your hostel room in ~10 minutes with free floor delivery." />
+  <meta property="og:url" content="https://oncampusfood.me/" />
+  <meta property="og:image" content="https://oncampusfood.me/logo.png" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OnCampusFood — 10-Minute Hostel Food &amp; Snacks Delivery" />
+  <meta name="twitter:description" content="Order snacks, cold drinks, biscuits, and hot meals directly to your hostel room in ~10 minutes with free floor delivery." />
+  <meta name="twitter:image" content="https://oncampusfood.me/logo.png" />
+
+  <link rel="icon" type="image/png" sizes="48x48" href="/fevicon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/fevicon.png" />
+  <link rel="apple-touch-icon" href="/fevicon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <style>
+    .cust-notif-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .cust-notif-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .cust-notif-badge {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #dc2626;
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+    }
+    .cust-notif-dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: min(92vw, 310px);
+      background: #fff;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 14px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.14);
+      padding: 10px;
+      z-index: 250;
+      text-align: left;
+    }
+    .cust-notif-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    }
+    .cust-notif-list {
+      max-height: 250px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cust-notif-item {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f9fafb;
+      font-size: 0.8rem;
+      line-height: 1.35;
+      color: #1f2937;
+    }
+    .cust-notif-item.unread {
+      background: #fff7ed;
+      border-left: 3px solid #ea580c;
+    }
+
+    /* Connect with us + Give Feedback Footer & Compact Box */
+    .footer-connect-label {
+      margin: 0 0 10px;
+      text-align: center;
+      font-size: 0.84rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--ink-secondary, #57534e);
+    }
+    .footer-feedback-row {
+      margin-top: 6px;
+      text-align: center;
+    }
+    .footer-feedback-link {
+      background: transparent;
+      border: none;
+      padding: 2px 6px;
+      min-height: auto;
+      color: var(--brand, #ea580c);
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .footer-feedback-link:hover {
+      opacity: 0.82;
+    }
+    .footer-feedback-compact-card {
+      max-width: 370px !important;
+      padding: 18px !important;
+    }
+    .footer-feedback-input,
+    .footer-feedback-textarea {
+      width: 100%;
+      border-radius: 10px;
+      padding: 9px 10px;
+      margin-top: 8px;
+      border: 1.5px solid var(--border, #d6d3d1);
+      background: var(--bg, #fafaf9);
+      color: var(--ink, #1c1917);
+      font-family: inherit;
+      font-size: 0.85rem;
+    }
+    .footer-feedback-textarea {
+      resize: vertical;
+    }
+    .footer-feedback-status {
+      margin-top: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #15803d;
+    }
+  </style>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://oncampusfood.me/#organization",
+        "name": "OnCampusFood",
+        "alternateName": ["On Campus Food", "OnCampusFood Hostel"],
+        "url": "https://oncampusfood.me/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://oncampusfood.me/logo.png"
+        },
+        "sameAs": [
+          "https://www.instagram.com/oncampusfood14?knvt=NGhjOHhzcWtmdnM3",
+          "https://www.linkedin.com/in/oncampusfood/",
+          "https://github.com/sonu-yv-08/oncampusfood"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://oncampusfood.me/#website",
+        "url": "https://oncampusfood.me/",
+        "name": "OnCampusFood",
+        "alternateName": ["On Campus Food", "OnCampusFood Hostel"],
+        "description": "Order snacks, cold drinks, biscuits, and hot meals directly to your hostel room with free floor delivery on OnCampusFood.",
+        "publisher": {
+          "@id": "https://oncampusfood.me/#organization"
+        },
+        "inLanguage": "en"
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home">
+        <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
+      </a>
+
+      <nav id="nav-actions" class="nav-links" aria-label="Main Navigation">
+        <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)">
+          <option value="">Select College</option>
+          <option value="SRM University-AP">SRM University-AP</option>
+          <option value="VIT-AP University">VIT-AP University</option>
+          <option value="KL University">KL University</option>
+          <option value="Andhra University">Andhra University</option>
+          <option value="JNTUK Kakinada">JNTUK Kakinada</option>
+          <option value="IIT Bombay">IIT Bombay</option>
+        </select>
+
+        <div class="cust-notif-wrap" id="customer-notif-wrap">
+          <button type="button" class="btn-outline cust-notif-btn" aria-label="Campus Notifications" title="Campus Notifications" onclick="toggleCustomerNotifMenu(event)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+          </button>
+          <span id="customer-notif-badge" class="cust-notif-badge hidden">0</span>
+          <div id="customer-notif-dropdown" class="cust-notif-dropdown hidden">
+            <div class="cust-notif-header">
+              <strong style="font-size:0.86rem;">Campus Updates</strong>
+              <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+            </div>
+            <div id="customer-notif-list" class="cust-notif-list">
+              <div class="muted" style="font-size:0.8rem; text-align:center; padding:12px 0;">No new products in your campus yet.</div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('login')">Login</button>
+        <button type="button" class="btn-primary nav-btn" onclick="openAuthModal('register')">Sign up</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- CUSTOMER VIEW -->
+    <section id="customer-view">
+      <div class="hero-banner">
+        <div class="hero-copy">
+          <span class="live-pill">
+            <span class="pulse-dot"></span> Campus Kitchens Open • Free Floor Delivery
+          </span>
+          <h1>Love At First Bite ❤️</h1>
+          <p>Don't let your stomach file a complaint at midnight! Order straight from verified campus kitchens and Sell &amp; Buy Second hand product from MARKETPLACE Section.</p>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <strong>~10 min</strong>
+            <span>Avg. Floor Drop</span>
+          </div>
+          <div class="metric-box">
+            <strong>₹0</strong>
+            <span>Delivery Fee</span>
+          </div>
+          <div class="metric-box">
+            <strong>2-Min Cancel</strong>
+            <span>Flexible Order</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-pills">
+          <button type="button" class="pill active" onclick="filterFood('All', this)">All Cravings</button>
+          <button type="button" class="pill" onclick="filterFood('Snacks', this)">Chips &amp; Snacks</button>
+          <button type="button" class="pill" onclick="filterFood('Biscuits', this)">Biscuits &amp; Cookies</button>
+          <button type="button" class="pill" onclick="filterFood('Meals', this)">Meals &amp; Bowls</button>
+          <button type="button" class="pill" onclick="filterFood('Beverages', this)">Coffee &amp; Drinks</button>
+          <button type="button" class="pill" onclick="filterFood('Marketplace', this)">Marketplace</button>
+        </div>
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input type="text" id="food-search" aria-label="Search campus products" placeholder="Search Kurkure, Lay's, biscuit, roll..." oninput="searchFood()" />
+        </div>
+      </div>
+
+      <div class="catalog-meta-bar">
+        <span id="catalog-count-label" class="muted">Showing campus products</span>
+      </div>
+
+      <div class="store-grid">
+        <div>
+          <div id="food-grid" class="food-grid"></div>
+          <div id="load-more-wrap" class="load-more-wrap hidden">
+            <button type="button" class="btn-outline" onclick="showMoreCatalog()">Show More Products</button>
+          </div>
+        </div>
+
+        <aside id="cart-section" class="cart-box">
+          <div class="cart-head">
+            <div>
+              <h3>Order Tray</h3>
+              <span class="muted" style="font-size:0.78rem;">Direct hostel room drop</span>
+            </div>
+            <span id="cart-count" class="count-chip">0 items</span>
+          </div>
+
+          <div id="cart-items" class="cart-items">
+            <div class="empty-tray">
+              <div class="empty-icon">🛒</div>
+              <p><strong>Tray is empty</strong></p>
+              <span class="muted">Tap "+ Add" on any available item to start your order.</span>
+            </div>
+          </div>
+
+          <div class="cart-footer">
+            <div class="bill-summary">
+              <div class="row">
+                <span>Hostel Floor Delivery</span>
+                <span class="free">FREE</span>
+              </div>
+              <div class="row total">
+                <span>Total Payable</span>
+                <span id="cart-total">₹0</span>
+              </div>
+            </div>
+
+            <input type="text" id="delivery-address" aria-label="Hostel Block and Room Number" placeholder="Hostel Block &amp; Room (e.g. Block A, 402)" required />
+            <input type="tel" id="delivery-phone" aria-label="10-Digit Mobile Number" maxlength="10" inputmode="numeric" placeholder="10-Digit Mobile Number (e.g. 9876543210)" required />
+
+            <span class="your-payment-method-heading">~Select Your Payment Method</span>
+            <div class="pay-selector">
+              <label class="pay-option">
+                <input type="radio" name="payMode" value="UPI_QR" checked />
+                <span>UPI QR Scan</span>
+              </label>
+              <label class="pay-option">
+                <input type="radio" name="payMode" value="COD" />
+                <span>Cash on Delivery</span>
+              </label>
+            </div>
+
+            <button type="button" class="btn-primary full" onclick="initiateCheckout()">Order now→</button>
+            <p class="muted" style="font-size:0.73rem; margin-top:8px; text-align:center; line-height:1.4;">
+              By placing an order, you agree to our <a href="./terms.html" style="color:inherit; text-decoration:underline;">Terms</a> &amp; <a href="./refund-policy.html" style="color:inherit; text-decoration:underline;">Refund Policy</a>.
+            </p>
+          </div>
+        </aside>
+      </div>
+
+      <div id="customer-orders-section" class="panel hidden" style="margin-top:34px;">
+        <div class="panel-header-row">
+          <div>
+            <h3>Your Live Orders</h3>
+            <p class="muted">Cancel within 2 minutes if needed • Chat directly with the seller</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-outline" onclick="openFooterFeedbackModal()">Give FeedBack</button>
+            <button type="button" class="btn-outline" onclick="loadOrders()">Refresh Status</button>
+          </div>
+        </div>
+        <div id="customer-orders-list" class="order-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <p class="footer-connect-label">Connect with us at </p>
+
+      <div class="footer-socials">
+        <a href="https://www.instagram.com/oncampusfood14?knvt=NGhjOHhzcWtmdnM3" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Instagram" title="Instagram">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+          </svg>
+        </a>
+
+        <a href="https://www.linkedin.com/in/oncampusfood/" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn" title="LinkedIn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"></path>
+            <rect x="2" y="9" width="4" height="12"></rect>
+            <circle cx="4" cy="4" r="2"></circle>
+          </svg>
+        </a>
+
+        <a href="mailto:oncampusfood14@gmail.com" class="social-icon" aria-label="Email" title="Email Support &amp; Feedback (oncampusfood14@gmail.com)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+          </svg>
+        </a>
+      </div>
+
+      <nav class="footer-legal-links" aria-label="Legal &amp; Policies">
+        <a href="./privacy.html">Privacy Policy</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <a href="./terms.html">Terms &amp; Conditions</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <a href="./refund-policy.html">Refund &amp; Cancellation Policy</a>
+        <span class="footer-dot" aria-hidden="true">•</span>
+      </nav>
+
+      <div class="footer-feedback-row">
+        <button type="button" class="footer-feedback-link" onclick="openFooterFeedbackModal()">Give Feedback</button>
+      </div>
+
+      <div class="footer-divider"></div>
+
+      <div class="footer-bottom">
+        <span>Designed &amp; Developed by <strong>Sonu Kumar</strong></span>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <span>© 2026 OnCampusFood. All rights reserved.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- COMPACT FOOTER FEEDBACK BOX MODAL -->
+  <div id="footer-feedback-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="footer-feedback-title">
+    <div class="modal-card footer-feedback-compact-card">
+      <button type="button" class="close-btn" aria-label="Close Feedback Box" onclick="closeFooterFeedbackModal()">✕</button>
+      <h3 id="footer-feedback-title" style="font-size:1.05rem; margin-bottom:4px;">Give Feedback</h3>
+      <p class="muted" style="font-size:0.78rem; margin-bottom:8px;">
+        Share your name, phone number, and feedback.
+      </p>
+      <form id="footer-feedback-form" onsubmit="submitFooterFeedback(event)">
+        <input
+          type="text"
+          id="footer-feedback-name"
+          class="footer-feedback-input"
+          required
+          placeholder="Your Name"
+        />
+        <input
+          type="tel"
+          id="footer-feedback-phone"
+          class="footer-feedback-input"
+          maxlength="10"
+          inputmode="numeric"
+          required
+          placeholder="10-Digit Phone Number"
+        />
+        <textarea
+          id="footer-feedback-text"
+          class="footer-feedback-textarea"
+          rows="3"
+          required
+          placeholder="Write your feedback..."
+        ></textarea>
+        <small id="footer-feedback-status" class="footer-feedback-status hidden"></small>
+        <button type="submit" id="footer-feedback-submit" class="btn-primary full" style="margin-top:10px; min-height:38px;">
+          Send
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="mobile-cart-bar" class="mobile-cart-bar hidden" role="button" tabindex="0" onclick="scrollToCart()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();scrollToCart();}">
+    <div>
+      <strong id="mobile-bar-count">0 items</strong>
+      <span> · <strong id="mobile-bar-total">₹0</strong> (Free Delivery)</span>
+    </div>
+    <span class="mobile-bar-cta">View Tray ↓</span>
+  </div>
+
+  <!-- MY ORDERS HISTORY MODAL -->
+  <div id="orders-status-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="orders-modal-heading">
+    <div class="modal-card orders-modal-card">
+      <button type="button" class="close-btn" aria-label="Close My Orders" onclick="closeOrdersStatusView()">✕</button>
+      <div class="panel-header-row" style="margin-bottom:10px; padding-right:28px;">
+        <div>
+          <h3 id="orders-modal-heading">My Orders</h3>
+          <p class="muted" style="font-size:0.82rem;">Recent orders(up to last 10 orders; oldest auto-removed)</p>
+        </div>
+        <button type="button" class="btn-outline" onclick="loadOrders()">Refresh</button>
+      </div>
+      <div id="modal-customer-orders-list" class="order-list"></div>
+    </div>
+  </div>
+
+  <!-- PROFILE VIEW & EDIT MODAL (CUSTOMER / SELLER / ADMIN) -->
+  <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-heading">
+    <div class="modal-card profile-ui-card">
+      <div class="profile-sheet-top">
+        <button type="button" class="profile-sheet-back" aria-label="Back" onclick="closeProfileModal()">←</button>
+        <span class="profile-sheet-title">Edit Profile</span>
+        <button type="button" class="profile-sheet-close" aria-label="Close" onclick="closeProfileModal()">✕</button>
+      </div>
+
+      <h3 id="profile-modal-heading" class="profile-main-heading">Your Profile</h3>
+      <p class="muted profile-sub-heading">View and update your account details.</p>
+
+      <form id="profile-edit-form" onsubmit="saveUserProfile(event)">
+        <div class="profile-avatar-block">
+          <div class="profile-avatar-ring">
+            <img id="profile-photo-preview" src="" alt="Profile Photo" class="profile-avatar-img hidden" />
+            <div id="profile-avatar-placeholder" class="profile-avatar-placeholder">
+              <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21a8 8 0 0 0-16 0"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+            <label for="profile-photo-file" class="profile-avatar-edit-badge" title="Choose Photo" aria-label="Choose Photo">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+            </label>
+          </div>
+
+          <input type="file" id="profile-photo-file" accept="image/*" class="hidden" onchange="handleCustomerProfilePhotoSelect(event)" />
+
+          <div id="profile-photo-preview-wrap" class="profile-photo-actions">
+            <label for="profile-photo-file" id="profile-photo-label" class="profile-photo-btn">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Change Photo</span>
+            </label>
+            <button type="button" class="profile-photo-btn danger" onclick="clearCustomerProfilePhoto()">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+              </svg>
+              <span>Remove Photo</span>
+            </button>
+          </div>
+        </div>
+
+        <label for="profile-name" class="field-label">Full Name</label>
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21a8 8 0 0 0-16 0"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+          </span>
+          <input type="text" id="profile-name" required />
+        </div>
+
+        <label for="profile-email" class="field-label">Email</label>
+        <div class="profile-input-field is-locked">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+            </svg>
+          </span>
+          <input type="email" id="profile-email" autocomplete="username" disabled />
+          <span id="profile-email-verified-badge" class="profile-verified-pill">✓ Verified</span>
+        </div>
+
+        <label for="profile-role" class="field-label">Role</label>
+        <div class="profile-input-field is-locked">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+              <line x1="7" y1="7" x2="7.01" y2="7"></line>
+            </svg>
+          </span>
+          <span id="profile-role-chip" class="profile-role-chip">CUSTOMER</span>
+          <input type="text" id="profile-role" class="hidden" disabled />
+        </div>
+
+        <label for="profile-phone" class="field-label">Mobile Number</label>
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+          </span>
+          <input type="tel" id="profile-phone" maxlength="10" placeholder="10-Digit Mobile Number" />
+        </div>
+
+        <label for="profile-college" class="field-label">College</label>
+        <div class="profile-input-field">
+          <span class="profile-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+              <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+            </svg>
+          </span>
+          <select id="profile-college"></select>
+        </div>
+
+        <div id="profile-student-extra">
+          <label for="profile-tower" class="field-label">Hostel Block / Tower</label>
+          <div class="profile-input-field">
+            <input type="text" id="profile-tower" placeholder="e.g. Block A" />
+          </div>
+
+          <label for="profile-room" class="field-label">Room Number</label>
+          <div class="profile-input-field">
+            <input type="text" id="profile-room" placeholder="e.g. 305" />
+          </div>
+        </div>
+
+        <div id="profile-seller-extra" class="hidden">
+          <label for="profile-shop" class="field-label">Canteen / Shop Name</label>
+          <div class="profile-input-field">
+            <input type="text" id="profile-shop" placeholder="Canteen / Shop Name" />
+          </div>
+        </div>
+
+        <div id="profile-password-section" style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(0,0,0,0.08);">
+          <label id="profile-pass-heading" for="profile-new-password" class="field-label" style="display:flex; align-items:center; justify-content:space-between;">
+            <span>Create Password (for Email Login)</span>
+            <span id="profile-pass-badge" style="font-size:0.72rem; font-weight:700; color:#ea580c;">Optional</span>
+          </label>
+          <p id="profile-pass-hint" class="muted" style="font-size:0.78rem; margin:2px 0 8px;">
+            Signed in with Google? Set a password here so you can also log in directly using your email and password.
+          </p>
+          <div class="profile-input-field" id="profile-pass-wrap-1" style="margin-bottom:8px;">
+            <input type="password" id="profile-new-password" minlength="6" autocomplete="new-password" placeholder="Create Password (min 6 characters)" />
+          </div>
+          <div class="profile-input-field" id="profile-pass-wrap-2">
+            <input type="password" id="profile-confirm-password" minlength="6" autocomplete="new-password" placeholder="Confirm Password" />
+          </div>
+          <small id="profile-password-error" class="hidden" style="display:block; margin-top:6px; color:#dc2626; font-size:0.8rem; font-weight:600;"></small>
+        </div>
+
+        <button type="submit" id="save-profile-btn" class="btn-primary full profile-save-btn">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AUTH MODAL -->
+  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="modal-card">
+      <button type="button" class="close-btn" aria-label="Close Authentication Modal" onclick="closeModals()">✕</button>
+      <h3 id="auth-title">Welcome back</h3>
+      <p id="auth-subtitle" class="muted" style="margin-bottom:8px;">Sign in to order food to your hostel room.</p>
+      <form id="auth-form" onsubmit="handleAuth(event)">
+        <div id="register-fields" class="hidden">
+          <input type="text" id="auth-name" autocomplete="name" placeholder="Full Name" />
+          <input type="tel" id="auth-phone" maxlength="10" autocomplete="tel" placeholder="10-Digit Mobile Number (e.g. 9876543210)" />
+          <select id="auth-role" aria-label="Select Account Role" onchange="toggleRoleFields()">
+            <option value="customer">Student (Customer)</option>
+            <option value="seller">Canteen / Shop Owner (Seller)</option>
+          </select>
+          <div id="student-fields">
+            <input type="text" id="auth-tower" placeholder="Hostel Block / Tower (e.g. Block A)" />
+            <input type="text" id="auth-room" placeholder="Room Number (e.g. 305)" />
+          </div>
+          <div id="seller-fields" class="hidden">
+            <input type="text" id="auth-shop" placeholder="Canteen / Shop Name" />
+          </div>
+        </div>
+
+        <input type="email" id="auth-email" autocomplete="email" placeholder="Email Address" required />
+        <input type="password" id="auth-password" autocomplete="current-password" placeholder="Password" required />
+
+        <div id="otp-section" class="hidden" style="margin-top:8px;">
+          <div class="otp-row">
+            <button type="button" id="send-otp-btn" class="btn-dark" style="flex:1;" onclick="sendEmailVerificationLink()">
+              Send Verification Link
+            </button>
+            <button type="button" id="check-verify-btn" class="btn-outline" onclick="verifyEmailClickStatus()">
+              Check Status
+            </button>
+          </div>
+          <div id="verify-status-badge" class="verify-badge">
+            Status: Not Verified — Click "Send Verification Link", then click the link in your email.
+          </div>
+          <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
+        </div>
+
+        <label id="terms-agree-wrap" class="terms-agree-box hidden">
+          <input type="checkbox" id="auth-terms-agree" />
+          <span>
+            I agree to the <a href="./terms.html" target="_blank" rel="noopener noreferrer">Terms &amp; Conditions</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+          </span>
+        </label>
+
+        <div id="auth-switch-links" class="auth-links-row">
+          <button type="button" id="forgot-toggle-btn" class="btn-link-inline" onclick="openAuthModal('forgot')">
+            Forgot Password?
+          </button>
+          <button type="button" id="back-login-btn" class="btn-link-muted hidden" onclick="openAuthModal('login')">
+            ← Back to Login
+          </button>
+        </div>
+
+        <button type="submit" id="auth-submit-btn" class="btn-primary full">Continue</button>
+
+        <div id="google-auth-wrap" class="google-auth-wrap">
+          <div class="or-divider">
+            <span></span>
+            <small>OR</small>
+            <span></span>
+          </div>
+          <button type="button" id="google-signin-btn" class="btn-google full" onclick="handleGoogleSignIn()">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.1C3.26 21.3 7.31 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.27 14.29c-.24-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.61H1.29A11.97 11.97 0 0 0 0 12c0 1.93.46 3.75 1.29 5.39l3.98-3.1z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.61l3.98 3.1c.95-2.85 3.6-4.96 6.73-4.96z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+        </div>
+
+        <p id="auth-footer-policy-note" class="muted" style="font-size:0.74rem; margin-top:10px; text-align:center; line-height:1.4;">
+          By continuing, you agree to our <a href="./terms.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Terms</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Privacy Policy</a>.
+        </p>
+      </form>
+    </div>
+  </div>
+
+  <!-- BECOME A SELLER MODAL -->
+  <div id="seller-request-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="seller-req-heading">
+    <div class="modal-card">
+      <button type="button" class="close-btn" aria-label="Close Seller Request Modal" onclick="closeModals()">✕</button>
+      <h3 id="seller-req-heading">Become a Campus Seller</h3>
+      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details and capture a live camera photo for verification. Once Admin accepts, you can publish items and manage orders.</p>
+      <form onsubmit="submitBecomeSeller(event)">
+        <input type="text" id="req-shop-name" placeholder="Canteen / Shop Name (e.g. Block B Night Mart)" required />
+        <input type="tel" id="req-seller-phone" maxlength="10" placeholder="10-Digit Mobile Number" required />
+
+        <div class="photo-upload-box" style="margin-bottom:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <strong id="req-seller-cam-label">Seller Verification Photo (Live Camera Only)</strong>
+              <span class="muted" style="display:block; font-size:0.74rem;">Saved phone/laptop images are not allowed for seller verification</span>
+            </div>
+            <button type="button" class="btn-outline nav-btn" onclick="openSellerApplyLiveCamera()">📷 Live Camera</button>
+          </div>
+          <div id="req-seller-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
+            <img id="req-seller-preview-img" src="" alt="Seller Verification Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
+            <button type="button" class="remove-photo-btn" onclick="clearSellerApplyPhoto()">✕ Remove</button>
+          </div>
+        </div>
+
+        <button type="submit" id="req-seller-submit" class="btn-primary full">Submit Seller Request</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- DYNAMIC UPI QR + UTR VERIFICATION MODAL -->
+  <div id="upi-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="upi-modal-heading">
+    <div class="modal-card center">
+      <button type="button" class="close-btn" aria-label="Close UPI Payment Modal" onclick="closeModals()">✕</button>
+      <h3 id="upi-modal-heading">Scan &amp; Pay via UPI</h3>
+      <p class="muted">Online payment will be recorded in Admin account for seller payout.</p>
+      <img id="upi-qr-img" src="" alt="Dynamic UPI QR" class="qr-box" />
+      <p style="font-size:1.15rem; margin-bottom:2px;">
+        Payable: <strong id="upi-pay-amount" style="color:var(--forest);">₹0</strong>
+      </p>
+      <p class="muted" style="font-size:0.82rem;">UPI ID: <strong id="upi-merchant-id"></strong></p>
+      <a id="upi-deep-link" href="#" class="btn-upi-app">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+          <line x1="2" y1="10" x2="22" y2="10"></line>
+        </svg>
+        <span>Open UPI Payment App</span>
+      </a>
+      <div style="margin-top:16px; text-align:left;">
+        <label for="upi-utr-input" class="muted" style="font-size:0.8rem; font-weight:700;">12-Digit UPI Reference / UTR Number:</label>
+        <input type="text" id="upi-utr-input" maxlength="12" inputmode="numeric" autocomplete="off" placeholder="e.g. 434512987654" />
+      </div>
+      <button type="button" class="btn-primary full" onclick="confirmUtrOrder()">Verify Payment &amp; Place Order</button>
+    </div>
+  </div>
+
+  <script>
+    window.openFooterFeedbackModal = function () {
+      var m = document.getElementById('footer-feedback-modal');
+      var st = document.getElementById('footer-feedback-status');
+      var nameEl = document.getElementById('footer-feedback-name');
+      var phoneEl = document.getElementById('footer-feedback-phone');
+
+      if (st) {
+        st.textContent = '';
+        st.classList.add('hidden');
+      }
+
+      try {
+        var u = JSON.parse(localStorage.getItem('hb_user') || 'null');
+        if (u && typeof u === 'object') {
+          if (nameEl && !nameEl.value && u.name) nameEl.value = String(u.name).trim();
+          if (phoneEl && !phoneEl.value) {
+            var digits = String(u.phone || u.whatsappNumber || '').replace(/\D/g, '');
+            if (digits.length >= 10) phoneEl.value = digits.slice(-10);
+          }
+        }
+      } catch (err) {}
+
+      if (m) m.classList.remove('hidden');
+      nameEl?.focus();
+    };
+
+    window.closeFooterFeedbackModal = function () {
+      var m = document.getElementById('footer-feedback-modal');
+      if (m) m.classList.add('hidden');
+    };
+
+    window.submitFooterFeedback = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      var nameEl = document.getElementById('footer-feedback-name');
+      var phoneEl = document.getElementById('footer-feedback-phone');
+      var txt = document.getElementById('footer-feedback-text');
+      var st = document.getElementById('footer-feedback-status');
+
+      var senderName = nameEl ? String(nameEl.value || '').trim() : '';
+      var senderPhone = phoneEl ? String(phoneEl.value || '').replace(/\D/g, '').trim() : '';
+      var val = txt ? String(txt.value || '').trim() : '';
+
+      if (!senderName) {
+        if (st) {
+          st.textContent = 'Please enter your name.';
+          st.classList.remove('hidden');
+        }
+        nameEl?.focus();
+        return;
+      }
+      if (!/^[6-9]\d{9}$/.test(senderPhone)) {
+        if (st) {
+          st.textContent = 'Please enter a valid 10-digit phone number.';
+          st.classList.remove('hidden');
+        }
+        phoneEl?.focus();
+        return;
+      }
+      if (!val) return;
+
+      var senderRole = 'guest';
+      var collegeName = '';
+      try {
+        var u = JSON.parse(localStorage.getItem('hb_user') || 'null');
+        if (u && typeof u === 'object') {
+          senderRole = String(u.role || 'customer').trim();
+          collegeName = String(u.college || '').trim();
+        }
+        if (!collegeName) {
+          collegeName = String(localStorage.getItem('ocf_selected_college') || '').trim();
+        }
+      } catch (err) {}
+
+      var entry = {
+        id: 'fb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name: senderName,
+        phone: senderPhone,
+        message: val,
+        role: senderRole,
+        college: collegeName,
+        at: Date.now()
+      };
+
+      try {
+        var list = JSON.parse(localStorage.getItem('ocf_user_feedback_v1') || '[]');
+        if (!Array.isArray(list)) list = [];
+        list.unshift(entry);
+        localStorage.setItem('ocf_user_feedback_v1', JSON.stringify(list.slice(0, 50)));
+      } catch (err) {}
+
+      try {
+        var apiBase = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+          ? 'http://localhost:5000/api'
+          : '/api';
+        fetch(apiBase + '/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry)
+        }).catch(function () {});
+      } catch (err) {}
+
+      if (st) {
+        st.textContent = 'Thanks! Feedback saved.';
+        st.classList.remove('hidden');
+      }
+      if (txt) txt.value = '';
+    };
+
+    window.FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again.';
+
+    window.renderFriendlyErrorCard = function (container, onRetry) {
+      if (!container) return;
+      container.innerHTML =
+        '<div style="background:#fff;border:2px solid #16a34a;border-radius:16px;padding:24px;text-align:center;max-width:360px;margin:16px auto;box-shadow:0 8px 24px rgba(0,0,0,0.08);">' +
+          '<div style="font-size:2.2rem;margin-bottom:8px;">😅</div>' +
+          '<div style="font-weight:800;font-size:1.15rem;color:#111827;margin-bottom:4px;">Oops! Something went wrong</div>' +
+          '<div style="font-size:0.9rem;color:#4b5563;margin-bottom:16px;">Please try again</div>' +
+          '<button type="button" class="ocf-retry-btn" style="background:#ea580c;color:#fff;border:none;border-radius:999px;padding:10px 22px;font-weight:700;cursor:pointer;">Try again</button>' +
+        '</div>';
+      var btn = container.querySelector('.ocf-retry-btn');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          if (typeof onRetry === 'function') {
+            onRetry();
+          } else {
+            window.location.reload();
+          }
+        });
+      }
+    };
+
+    window.showFriendlyErrorInElement = function (containerIdOrEl, onRetry) {
+      var el = typeof containerIdOrEl === 'string'
+        ? document.getElementById(containerIdOrEl)
+        : containerIdOrEl;
+      if (el) {
+        window.renderFriendlyErrorCard(el, onRetry);
+      }
+    };
+
+    window.showFriendlyErrorToast = function (onRetry) {
+      var existing = document.getElementById('ocf-friendly-toast');
+      if (existing) existing.remove();
+
+      var toast = document.createElement('div');
+      toast.id = 'ocf-friendly-toast';
+      toast.setAttribute('role', 'alert');
+      toast.style.cssText =
+        'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9999;' +
+        'background:#fff;border:2px solid #16a34a;border-radius:16px;padding:16px 20px;' +
+        'box-shadow:0 12px 30px rgba(0,0,0,0.16);display:flex;align-items:center;gap:12px;' +
+        'max-width:92vw;font-family:inherit;';
+
+      toast.innerHTML =
+        '<span style="font-size:1.5rem;line-height:1;">😅</span>' +
+        '<div style="text-align:left;">' +
+          '<div style="font-weight:800;font-size:0.98rem;color:#111827;">Oops! Something went wrong</div>' +
+          '<div style="font-size:0.82rem;color:#4b5563;">Please try again</div>' +
+        '</div>' +
+        '<button type="button" id="ocfToastRetryBtn" style="background:#ea580c;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer;white-space:nowrap;">Try again</button>' +
+        '<button type="button" id="ocfToastCloseBtn" aria-label="Dismiss" style="background:transparent;border:none;color:#6b7280;font-weight:700;font-size:1rem;cursor:pointer;padding:2px 6px;">✕</button>';
+
+      document.body.appendChild(toast);
+
+      toast.querySelector('#ocfToastRetryBtn').addEventListener('click', function () {
+        toast.remove();
+        if (typeof onRetry === 'function') {
+          onRetry();
+        }
+      });
+      toast.querySelector('#ocfToastCloseBtn').addEventListener('click', function () {
+        toast.remove();
+      });
+    };
+
+    (function () {
+      var NOTIF_KEY = 'ocf_cust_campus_notifs_v1';
+      var SEEN_KEY = 'ocf_cust_seen_items_v1';
+      var ONE_HOUR_MS = 60 * 60 * 1000;
+
+      function pruneExpiredNotifs(list) {
+        var now = Date.now();
+        return (Array.isArray(list) ? list : []).filter(function (n) {
+          var ts = Number(n && n.createdAt ? n.createdAt : 0);
+          return ts > 0 && (now - ts) < ONE_HOUR_MS;
+        });
+      }
+
+      function readNotifs() {
+        try {
+          var parsed = JSON.parse(localStorage.getItem(NOTIF_KEY)) || [];
+          var fresh = pruneExpiredNotifs(parsed);
+          if (fresh.length !== parsed.length) {
+            localStorage.setItem(NOTIF_KEY, JSON.stringify(fresh));
+          }
+          return fresh;
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function writeNotifs(list) {
+        try {
+          localStorage.setItem(NOTIF_KEY, JSON.stringify(pruneExpiredNotifs(list).slice(0, 20)));
+        } catch (e) {}
+      }
+
+      function esc(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      window.renderCustomerNotifs = function () {
+        var listEl = document.getElementById('customer-notif-list');
+        var badgeEl = document.getElementById('customer-notif-badge');
+        var notifs = readNotifs();
+        var unread = notifs.filter(function (n) { return !n.read; }).length;
+        if (badgeEl) {
+          badgeEl.innerText = unread > 9 ? '9+' : String(unread);
+          badgeEl.classList.toggle('hidden', unread === 0);
+        }
+        if (!listEl) return;
+        if (!notifs.length) {
+          listEl.innerHTML = '<div class="muted" style="font-size:0.8rem;text-align:center;padding:12px 0;">No new products in your campus yet.</div>';
+          return;
+        }
+        listEl.innerHTML = notifs.map(function (n) {
+          return '<div class="cust-notif-item ' + (n.read ? '' : 'unread') + '">' +
+            '<strong>' + esc(n.title || 'New Product') + '</strong>' +
+            '<div>' + esc(n.body || '') + '</div>' +
+            '<small class="muted" style="font-size:0.7rem;">' + esc(n.college || '') + '</small>' +
+          '</div>';
+        }).join('');
+      };
+
+      window.toggleCustomerNotifMenu = function (e) {
+        if (e) e.stopPropagation();
+        var dd = document.getElementById('customer-notif-dropdown');
+        if (!dd) return;
+        var willOpen = dd.classList.contains('hidden');
+        document.querySelectorAll('.profile-dropdown-menu').forEach(function (m) { m.classList.add('hidden'); });
+        dd.classList.toggle('hidden', !willOpen);
+        if (willOpen) window.renderCustomerNotifs();
+      };
+
+      window.markAllCustomerNotifsRead = function () {
+        var updated = readNotifs().map(function (n) {
+          n.read = true;
+          return n;
+        });
+        writeNotifs(updated);
+        window.renderCustomerNotifs();
+      };
+
+      window.syncCustomerCampusNotifications = function (items) {
+        if (!Array.isArray(items)) return;
+        var col = '';
+        try { col = String(localStorage.getItem('ocf_selected_college') || '').trim(); } catch (e) {}
+        var scoped = col
+          ? items.filter(function (i) { return String(i.college || '').trim() === col; })
+          : items;
+        var seen = null;
+        try {
+          var raw = localStorage.getItem(SEEN_KEY);
+          if (raw) seen = new Set(JSON.parse(raw));
+        } catch (e) {}
+
+        var ids = scoped.map(function (i) { return String(i._id || i.id || i.name || ''); }).filter(Boolean);
+        if (!seen) {
+          try { localStorage.setItem(SEEN_KEY, JSON.stringify(ids)); } catch (e) {}
+          window.renderCustomerNotifs();
+          return;
+        }
+
+        var now = Date.now();
+        var added = scoped.filter(function (i) {
+          var k = String(i._id || i.id || i.name || '');
+          return k && !seen.has(k);
+        });
+        if (added.length) {
+          var existing = readNotifs();
+          added.forEach(function (item) {
+            var k = String(item._id || item.id || item.name || '');
+            existing.unshift({
+              id: k || String(now),
+              title: 'New on ' + (item.shopName || 'Campus'),
+              body: (item.name || 'Item') + ' added for ₹' + (item.price || ''),
+              college: item.college || col || 'Campus',
+              read: false,
+              createdAt: now
+            });
+            if (k) seen.add(k);
+          });
+          writeNotifs(existing);
+          try { localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(seen))); } catch (e) {}
+        }
+        window.renderCustomerNotifs();
+      };
+
+      document.addEventListener('DOMContentLoaded', function () {
+        window.renderCustomerNotifs();
+        setInterval(window.renderCustomerNotifs, 60000);
+      });
+      document.addEventListener('click', function (e) {
+        if (!e.target.closest('#customer-notif-wrap')) {
+          document.getElementById('customer-notif-dropdown')?.classList.add('hidden');
+        }
+      });
+    })();
+
+    window.handleCollegeChange = window.handleCollegeChange || function (val) {
+      try { localStorage.setItem('ocf_selected_college', val); } catch (e) {}
+    };
+    window.openAuthModal = window.openAuthModal || function () {
+      var m = document.getElementById('auth-modal');
+      if (m) m.classList.remove('hidden');
+    };
+    window.closeOrdersStatusView = window.closeOrdersStatusView || function () {
+      var m = document.getElementById('orders-status-modal');
+      if (m) m.classList.add('hidden');
+    };
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        if (typeof window.closeFooterFeedbackModal === 'function') window.closeFooterFeedbackModal();
+        if (typeof window.closeModals === 'function') window.closeModals();
+      }
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+      var regFields = document.getElementById('register-fields');
+      var termsWrap = document.getElementById('terms-agree-wrap');
+      var termsCb = document.getElementById('auth-terms-agree');
+      var policyNote = document.getElementById('auth-footer-policy-note');
+
+      function syncTermsBoxVisibility() {
+        var isRegisterOpen = regFields && !regFields.classList.contains('hidden');
+        if (termsWrap) termsWrap.classList.toggle('hidden', !isRegisterOpen);
+        if (policyNote) policyNote.classList.toggle('hidden', Boolean(isRegisterOpen));
+      }
+
+      if (regFields) {
+        new MutationObserver(syncTermsBoxVisibility).observe(regFields, {
+          attributes: true,
+          attributeFilter: ['class']
+        });
+        syncTermsBoxVisibility();
+      }
+
+      var authForm = document.getElementById('auth-form');
+      if (authForm) {
+        authForm.addEventListener('submit', function (e) {
+          var isRegisterOpen = regFields && !regFields.classList.contains('hidden');
+          if (isRegisterOpen && termsCb && !termsCb.checked) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            var existingNotice = document.getElementById('auth-inline-notice');
+            if (!existingNotice) {
+              existingNotice = document.createElement('div');
+              existingNotice.id = 'auth-inline-notice';
+              existingNotice.style.cssText = 'margin:10px 0;padding:10px 12px;border-radius:10px;font-size:0.82rem;font-weight:700;background:rgba(220,38,38,0.12);border:1px solid rgba(220,38,38,0.4);color:#991b1b;';
+              authForm.prepend(existingNotice);
+            }
+            existingNotice.innerText = 'Please agree to the Terms & Privacy Policy before creating your account.';
+            termsCb.focus();
+          }
+        }, true);
+      }
+    });
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -74,9 +74,7 @@ select:focus-visible,
 
 /* Navigation & Direct Transparent PNG Logo */
 .navbar {
-  background: rgba(251, 247, 242, 0.95);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: #FBF7F2;
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -197,17 +195,25 @@ select:focus-visible,
 
 .cust-notif-dropdown,
 .nav-dropdown-panel.notif-panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(92vw, 310px);
+  position: fixed !important;
+  top: calc(72px + env(safe-area-inset-top, 0px)) !important;
+  left: 12px !important;
+  right: 12px !important;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  transform: none !important;
+  max-height: min(62vh, 420px);
   background: var(--surface);
   border: 1.5px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: 10px;
-  z-index: 95;
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  padding: 0;
+  z-index: 999;
   text-align: left;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .cust-notif-header,
@@ -215,9 +221,10 @@ select:focus-visible,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--surface-warm);
+  padding: 12px 14px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, #FFF7ED 0%, #FFFFFF 100%);
 }
 
 .cust-notif-header button,
@@ -226,18 +233,48 @@ select:focus-visible,
   padding: 2px 6px;
   background: transparent;
   color: var(--brand);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 700;
 }
 
 .cust-notif-list,
 .notif-list {
-  max-height: 250px;
+  max-height: 280px;
+  padding: 12px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
+
+@media (min-width: 640px) {
+  .cust-notif-dropdown,
+  .nav-dropdown-panel.notif-panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: auto;
+    right: 0;
+    width: 340px;
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+  }
+
+  .cust-notif-dropdown::before,
+  .nav-dropdown-panel.notif-panel::before {
+    content: "";
+    position: absolute;
+    top: -6px;
+    right: 14px;
+    width: 12px;
+    height: 12px;
+    background: #FFF7ED;
+    border-left: 1.5px solid var(--border);
+    border-top: 1.5px solid var(--border);
+    transform: rotate(45deg);
+  }
+}
+
+
 
 .cust-notif-item,
 .notif-item {
@@ -1166,6 +1203,7 @@ input:focus, select:focus {
   flex-shrink: 0;
 }
 
+.hero-banner h1,
 .hero-banner h2 {
   font-family: 'Fraunces', serif;
   font-size: clamp(1.42rem, 2.8vw, 2.2rem);
@@ -1176,6 +1214,7 @@ input:focus, select:focus {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
+.hero-banner h1 em,
 .hero-banner h2 em {
   font-style: italic;
   color: #FF8A65;
@@ -2634,11 +2673,12 @@ input:focus, select:focus {
   }
 
   .nav-college-select {
-    min-width: 0;
-    max-width: 155px !important;
-    padding: 5px 8px !important;
+    min-width: 112px;
+    max-width: 148px !important;
+    padding: 5px 22px 5px 9px !important;
     min-height: 34px;
-    font-size: 0.76rem !important;
+    font-size: 0.74rem !important;
+    text-overflow: ellipsis;
   }
 
   .container {
