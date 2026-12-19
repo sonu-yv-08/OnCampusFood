@@ -1,14 +1,6 @@
-import { Client, Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
+import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
 const FRIENDLY_ERROR_MSG = 'Oops! Somethings Went Wrong try again or try after sometime.';
-function readJsonStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 const FALLBACK_COLLEGES = [
   'SRM University-AP',
@@ -170,6 +162,7 @@ async function getAppwriteStorage() {
   if (typeof getAppwriteAccountFn === 'function') {
     await getAppwriteAccountFn();
   }
+  const { Client } = await import('https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm');
   const meta = getAppwriteMetaFn() || {
     endpoint: 'https://sgp.cloud.appwrite.io/v1',
     projectId: '6b1ee03500170d904dc6'
@@ -231,22 +224,13 @@ async function uploadProductPhotoToAppwriteBucket(dataUrlOrUrl, sellerId = 'sell
   return `${meta.endpoint}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${meta.projectId}`;
 }
 
-const isCapacitorNative =
-  Boolean(window.Capacitor?.isNativePlatform?.()) ||
-  window.location.protocol === 'capacitor:';
-
 const isLocalHost =
-  !isCapacitorNative && (
-    window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1'
-  );
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1';
 
-const API_URL = isCapacitorNative
-  ? 'https://oncampusfood.me/api'
-  : isLocalHost
-    ? 'http://localhost:5000/api'
-    : '/api';
-
+const API_URL = isLocalHost
+  ? 'http://localhost:5000/api'
+  : '/api';
 
 const TWO_MIN_MS = 2 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
@@ -269,7 +253,7 @@ export const SELLER_CATEGORIES = [
 ];
 
 const IMG_POOL = {
-  kurkure: './kurekure.jpg',
+  kurkure: '/kurekure.jpg',
   chips: 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?auto=format&fit=crop&w=600&q=80',
   nachos: 'https://images.unsplash.com/photo-1621447504864-d8686e12698c?auto=format&fit=crop&w=600&q=80',
   fries: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80',
@@ -733,7 +717,6 @@ function formatSpecificAuthOrAppError(rawMessage = '', fallback = FRIENDLY_ERROR
     return 'Verification or reset link has expired. Please request a new link.';
   }
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network')) {
-    console.warn('[Network Error Details]', msg);
     return 'Network issue — check your connection and try again.';
   }
   if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('quota')) {
@@ -1144,7 +1127,7 @@ function getFallbackImageByName(name = '', category = '') {
   return IMG_POOL.chips;
 }
 
-let openverseCache = readJsonStorage('hb_openverse_cache', {});
+let openverseCache = JSON.parse(localStorage.getItem('hb_openverse_cache')) || {};
 
 function buildSearchQuery(name = '', category = '') {
   const cleanName = String(name || '')
@@ -1348,7 +1331,7 @@ async function prepareSellerProductSubmission(rawProduct = {}) {
   };
 }
 
-let currentUser = readJsonStorage('hb_user', null);
+let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
 let activeCollege = getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE);
 let allFood = [];
 let activeCategory = 'All';
@@ -1379,9 +1362,9 @@ let isDraggingCrop = false;
 let dragStartX = 0;
 let dragStartY = 0;
 
-let orderChats = readJsonStorage('hb_order_chats', {});
-let orderStartTimes = readJsonStorage('hb_order_starts', {});
-let orderDeliveredTimes = readJsonStorage('hb_order_delivered_at', {});
+let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
+let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
+let orderDeliveredTimes = JSON.parse(localStorage.getItem('hb_order_delivered_at')) || {};
 
 function saveLocalState() {
   localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
@@ -2748,24 +2731,15 @@ function closeAllProfileMenus() {
   });
 }
 
-function closeCustomerNotifMenu() {
-  const dropdown = document.getElementById('customer-notif-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
-}
-
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.profile-menu-wrap')) {
     closeAllProfileMenus();
-  }
-  if (!e.target.closest('.cust-notif-wrap')) {
-    closeCustomerNotifMenu();
   }
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeAllProfileMenus();
-    closeCustomerNotifMenu();
   }
 });
 
@@ -4513,42 +4487,6 @@ Object.assign(window, {
   saveUserProfile,
   toggleProfileMenu,
   closeAllProfileMenus,
-  closeCustomerNotifMenu,
-  toggleCustomerNotifMenu: typeof window.toggleCustomerNotifMenu === 'function'
-    ? window.toggleCustomerNotifMenu
-    : (e) => {
-        if (e) e.stopPropagation();
-        closeAllProfileMenus();
-        const dropdown = document.getElementById('customer-notif-dropdown');
-        if (dropdown) dropdown.classList.toggle('hidden');
-      },
-  markAllCustomerNotifsRead: typeof window.markAllCustomerNotifsRead === 'function'
-    ? window.markAllCustomerNotifsRead
-    : () => {
-        const badge = document.getElementById('customer-notif-badge');
-        if (badge) {
-          badge.textContent = '0';
-          badge.classList.add('hidden');
-        }
-      },
-  closeCustomerNotifMenu,
-  toggleCustomerNotifMenu: typeof window.toggleCustomerNotifMenu === 'function'
-    ? window.toggleCustomerNotifMenu
-    : (e) => {
-        if (e) e.stopPropagation();
-        closeAllProfileMenus();
-        const dropdown = document.getElementById('customer-notif-dropdown');
-        if (dropdown) dropdown.classList.toggle('hidden');
-      },
-  markAllCustomerNotifsRead: typeof window.markAllCustomerNotifsRead === 'function'
-    ? window.markAllCustomerNotifsRead
-    : () => {
-        const badge = document.getElementById('customer-notif-badge');
-        if (badge) {
-          badge.textContent = '0';
-          badge.classList.add('hidden');
-        }
-      },
   handleCustomerProfilePhotoSelect,
   clearCustomerProfilePhoto,
   handleCropZoomChange,
@@ -4560,102 +4498,5 @@ Object.assign(window, {
   captureLiveCameraFrame,
   closeLiveCameraModal,
   acceptAllCookiesAndCache,
-  declineOptionalCookies,
-  triggerAppUpdate
+  declineOptionalCookies
 });
-
-async function checkAppUpdateAvailability() {
-  const isCapacitorNative =
-    Boolean(window.Capacitor?.isNativePlatform?.()) ||
-    window.location.protocol === 'capacitor:';
-
-  const bannerEl = document.getElementById('app-update-footer-banner');
-  const badgeEl = document.getElementById('app-update-badge');
-
-  if (!isCapacitorNative) {
-    if (bannerEl) bannerEl.classList.add('hidden');
-    return;
-  }
-
-  try {
-    const res = await fetch('https://oncampusfood.me/api/health', { cache: 'no-store' });
-    if (!res.ok) return;
-    const data = await res.json();
-    const serverTimeStr = data?.time;
-    if (!serverTimeStr) return;
-
-    const serverTime = new Date(serverTimeStr).getTime();
-    const localVersion = Number(localStorage.getItem('ocf_app_version')) || 0;
-
-    if (localVersion === 0) {
-      localStorage.setItem('ocf_app_version', String(serverTime));
-      if (bannerEl) bannerEl.classList.add('hidden');
-    } else if (serverTime > localVersion + 60000) {
-      if (bannerEl) bannerEl.classList.remove('hidden');
-      if (badgeEl) badgeEl.classList.remove('hidden');
-    } else {
-      if (bannerEl) bannerEl.classList.add('hidden');
-    }
-  } catch (err) {
-    // Silent catch
-  }
-}
-
-async function triggerAppUpdate(event) {
-  if (event) event.preventDefault();
-
-  const iconEl = document.getElementById('app-update-icon');
-  if (iconEl) iconEl.classList.add('spin-updating');
-
-  const badgeEl = document.getElementById('app-update-badge');
-  if (badgeEl) badgeEl.classList.add('hidden');
-
-  showQuotaOrAuthNotice('Checking & fetching live web updates...', false, true);
-
-  const timeStamp = Date.now();
-  localStorage.setItem('ocf_app_version', String(timeStamp));
-
-  try {
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
-    }
-    if (navigator.serviceWorker) {
-      const registrations = await navigator.serviceWorker.getRegistrations();
-      for (const reg of registrations) {
-        await reg.unregister();
-      }
-    }
-  } catch (err) {
-    console.warn('[App Update] Cache clear error:', err);
-  }
-
-  setTimeout(() => {
-    const bannerEl = document.getElementById('app-update-footer-banner');
-    if (bannerEl) bannerEl.classList.add('hidden');
-    showQuotaOrAuthNotice('App updated successfully! Reloading...', false, true);
-    try {
-      const cleanPath = window.location.pathname || '/';
-      window.location.replace(cleanPath + '?v=' + timeStamp);
-    } catch (e) {
-      window.location.reload();
-    }
-  }, 700);
-}
-
-function initUpdateBannerVisibility() {
-  checkAppUpdateAvailability();
-}
-
-window.triggerAppUpdate = triggerAppUpdate;
-window.checkAppUpdateAvailability = checkAppUpdateAvailability;
-window.initUpdateBannerVisibility = initUpdateBannerVisibility;
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initUpdateBannerVisibility);
-} else {
-  initUpdateBannerVisibility();
-}
-
-setTimeout(checkAppUpdateAvailability, 2000);
-setInterval(checkAppUpdateAvailability, 60000);
