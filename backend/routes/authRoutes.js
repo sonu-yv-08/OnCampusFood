@@ -2,8 +2,9 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
+const { sdk, TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
 const { sendMail } = require('../mailer');
+const { invalidateShopStateCache } = require('./foodRoutes');
 
 const router = express.Router();
 
@@ -21,6 +22,7 @@ const ALLOWED_USER_FIELDS = new Set([
   'password',
   'phone',
   'whatsappNumber',
+  'appwriteUserId',
   'authProvider',
   'passwordSetByUser',
   'isEmailVerified',
@@ -35,8 +37,12 @@ const ALLOWED_USER_FIELDS = new Set([
   'sellerUpiId',
   'upiId',
   'profilePhoto',
+  'verificationPhoto',
+  'hasHumanFace',
   'isApproved',
   'sellerRequestPending',
+  'sellerRequestStatus',
+  'adminSellerChat',
   'createdAt'
 ]);
 
@@ -123,6 +129,9 @@ function sanitizeUserPayload(rawPayload = {}, { stripPhotoIfLong = false } = {})
   if (stripPhotoIfLong && typeof safe.profilePhoto === 'string' && safe.profilePhoto.length > 2000) {
     delete safe.profilePhoto;
   }
+  if (stripPhotoIfLong && typeof safe.verificationPhoto === 'string' && safe.verificationPhoto.length > 2000) {
+    delete safe.verificationPhoto;
+  }
   return safe;
 }
 
@@ -148,8 +157,12 @@ function resolveRoleForUser(userOrEmail, existingDbRole = DEFAULT_USER_ROLE, all
 function serializeUser(user, resolvedRole) {
   const role = resolvedRole || resolveRoleForUser(user, user.role, true);
   const isPendingSeller = isPendingSellerRecord(user);
-  const authProvider = String(user.authProvider || 'email');
-  const hasPassword = Boolean(user.passwordSetByUser === true || !authProvider.includes('google'));
+  const authProvider = String(user.authProvider || 'email').toLowerCase();
+  const hasPassword = Boolean(
+    user.passwordSetByUser === true ||
+    authProvider.includes('email') ||
+    !authProvider.includes('google')
+  );
   const holderName = String(user.sellerUpiHolderName || user.upiHolderName || '').trim();
   const upiVal = String(user.sellerUpiId || user.upiId || '').trim();
 
@@ -175,7 +188,8 @@ function serializeUser(user, resolvedRole) {
     upiHolderName: holderName,
     sellerUpiId: upiVal,
     upiId: upiVal,
-    profilePhoto: user.profilePhoto || ''
+    profilePhoto: user.profilePhoto || '',
+    hasHumanFace: Boolean(user.hasHumanFace)
   };
 }
 
@@ -222,6 +236,10 @@ async function safeUpdateUserRow(userId, updates) {
         delete payload.profilePhoto;
         continue;
       }
+      if (typeof payload.verificationPhoto === 'string' && payload.verificationPhoto.length > 2000) {
+        delete payload.verificationPhoto;
+        continue;
+      }
       throw err;
     }
   }
@@ -231,8 +249,23 @@ async function safeUpdateUserRow(userId, updates) {
 async function findUserByEmail(email) {
   const clean = validateEmail(email);
   if (!clean) return null;
+  try {
+    const matched = await listRows(TABLES.users, [sdk.Query.equal('email', clean), sdk.Query.limit(1)]);
+    if (matched.length > 0) return matched[0];
+  } catch {
+    // Fallback to full paginated scan if email index/query is unavailable
+  }
   const rows = await listRows(TABLES.users);
   return rows.find(u => String(u.email || '').trim().toLowerCase() === clean) || null;
+}
+
+function pruneExpiredEmailVerifications() {
+  const now = Date.now();
+  for (const [tok, rec] of pendingEmailVerifications.entries()) {
+    if (!rec || now > rec.expiresAt) {
+      pendingEmailVerifications.delete(tok);
+    }
+  }
 }
 
 function authenticate(req, res, next) {
@@ -247,6 +280,23 @@ function authenticate(req, res, next) {
     return res.status(401).json({ message: 'Session expired. Please login again.' });
   }
 }
+
+router.get('/me', authenticate, async (req, res) => {
+  try {
+    const user = await getRow(TABLES.users, req.auth.id);
+    if (!user) {
+      return res.status(401).json({ message: 'Session expired. Please login again.' });
+    }
+    const role = resolveRoleForUser(user, user.role, true);
+    if (role === 'admin' && String(req.auth?.role || '').toLowerCase() !== 'admin') {
+      return res.json({ user: serializeUser(user, DEFAULT_USER_ROLE) });
+    }
+    return res.json({ user: serializeUser(user, role) });
+  } catch (err) {
+    console.error('GET /api/auth/me Error:', err.message);
+    return res.status(500).json({ message: 'Could not verify session.' });
+  }
+});
 
 router.get('/appwrite-config', (req, res) => {
   res.json({
@@ -285,6 +335,7 @@ router.post('/send-verification', async (req, res) => {
       return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
+    pruneExpiredEmailVerifications();
     const token = crypto.randomBytes(24).toString('hex');
     pendingEmailVerifications.set(token, {
       email: cleanEmail,
@@ -502,7 +553,7 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const user = await findUserByEmail(targetEmail);
-    if (!user) {
+    if (!user || (decoded?.id && getDocId(user) !== String(decoded.id))) {
       return res.status(404).json({ message: 'User not found!' });
     }
 
@@ -768,20 +819,36 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     }
 
     const updates = {};
-    if (req.body.name) updates.name = String(req.body.name).trim().slice(0, 150);
+    if (req.body.name !== undefined) {
+      const cleanName = String(req.body.name || '').trim().slice(0, 150);
+      if (!cleanName) return res.status(400).json({ message: 'Name cannot be empty.' });
+      updates.name = cleanName;
+    }
     if (req.body.phone !== undefined) {
-      const p = normalizePhone(req.body.phone);
-      updates.phone = p;
-      updates.whatsappNumber = p;
+      const rawPhone = String(req.body.phone || '').trim();
+      if (rawPhone) {
+        const p = normalizePhone(rawPhone);
+        if (!p) {
+          return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number.' });
+        }
+        updates.phone = p;
+        updates.whatsappNumber = p;
+      } else {
+        updates.phone = '';
+        updates.whatsappNumber = '';
+      }
     }
     if (req.body.college !== undefined) updates.college = String(req.body.college).trim().slice(0, 150);
     if (req.body.hostelTower !== undefined) updates.hostelTower = String(req.body.hostelTower).trim().slice(0, 100);
     if (req.body.roomNumber !== undefined) updates.roomNumber = String(req.body.roomNumber).trim().slice(0, 50);
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
     if (req.body.shopOpen !== undefined) {
-      updates.shopOpen = typeof req.body.shopOpen === 'boolean'
-        ? req.body.shopOpen
-        : String(req.body.shopOpen).toLowerCase() === 'true';
+      const existingRole = resolveRoleForUser(existing, existing.role, true);
+      if (existingRole === 'seller' || callerRole === 'admin') {
+        updates.shopOpen = typeof req.body.shopOpen === 'boolean'
+          ? req.body.shopOpen
+          : String(req.body.shopOpen).toLowerCase() === 'true';
+      }
     }
 
     const rawHolder = req.body.sellerUpiHolderName ?? req.body.upiHolderName;
@@ -807,6 +874,9 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         updates.profilePhoto = photoVal;
       }
     }
+    if (req.body.hasHumanFace !== undefined) {
+      updates.hasHumanFace = Boolean(req.body.hasHumanFace);
+    }
 
     let passwordUpdated = false;
     if (req.body.newPassword !== undefined && String(req.body.newPassword).length > 0) {
@@ -827,7 +897,11 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     }
 
     const updated = await safeUpdateUserRow(targetId, updates);
+    if (updates.shopOpen !== undefined) {
+      invalidateShopStateCache();
+    }
     const role = resolveRoleForUser(updated, updated.role, true);
+    const updatedProvider = String(updated.authProvider || 'email').toLowerCase();
     res.json({
       message: passwordUpdated
         ? 'Profile & password saved! You can now log in with your email and password too.'
@@ -837,8 +911,11 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         shopOpen: role === 'seller'
           ? (typeof updates.shopOpen === 'boolean' ? updates.shopOpen : Boolean(updated.shopOpen))
           : false,
-        hasPassword: passwordUpdated ? true : Boolean(updated.passwordSetByUser || !String(updated.authProvider || '').includes('google')),
-        profilePhoto: String(req.body.profilePhoto ?? updated.profilePhoto ?? '')
+        hasPassword: passwordUpdated
+          ? true
+          : Boolean(updated.passwordSetByUser === true || updatedProvider.includes('email') || !updatedProvider.includes('google')),
+        profilePhoto: String(req.body.profilePhoto ?? updated.profilePhoto ?? ''),
+        hasHumanFace: typeof updates.hasHumanFace === 'boolean' ? updates.hasHumanFace : Boolean(updated.hasHumanFace)
       }
     });
   } catch (err) {
@@ -868,15 +945,27 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Shop Name and a valid 10-digit mobile number are required!' });
     }
 
-    const updated = await safeUpdateUserRow(targetId, {
+    const reqUpdates = {
       role: DEFAULT_USER_ROLE,
       shopName: shopName.slice(0, 150),
       shopOpen: false,
       phone,
       whatsappNumber: phone,
       isApproved: false,
-      sellerRequestPending: true
-    });
+      sellerRequestPending: true,
+      sellerRequestStatus: 'pending'
+    };
+    if (req.body.college) {
+      reqUpdates.college = String(req.body.college).trim().slice(0, 150);
+    }
+    if (req.body.verificationPhoto) {
+      const vp = String(req.body.verificationPhoto).trim();
+      if (vp.length <= 2000) reqUpdates.verificationPhoto = vp;
+    }
+    if (req.body.isLiveCameraVerified !== undefined) {
+      reqUpdates.hasHumanFace = Boolean(req.body.isLiveCameraVerified);
+    }
+    const updated = await safeUpdateUserRow(targetId, reqUpdates);
 
     res.json({
       message: 'Seller request submitted! You can continue as a normal customer until admin approval.',
@@ -946,22 +1035,27 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
           role: DEFAULT_USER_ROLE,
           shopOpen: false,
           isApproved: true,
-          sellerRequestPending: false
+          sellerRequestPending: false,
+          sellerRequestStatus: 'none'
         }
       : nextRole === 'seller'
         ? {
             role: 'seller',
             isApproved: typeof req.body?.isApproved === 'boolean' ? req.body.isApproved : true,
-            sellerRequestPending: false
+            sellerRequestPending: false,
+            sellerRequestStatus: 'approved',
+            ...(req.body?.shopName ? { shopName: String(req.body.shopName).trim().slice(0, 150) } : {})
           }
         : {
             role: 'admin',
             shopOpen: false,
             isApproved: true,
-            sellerRequestPending: false
+            sellerRequestPending: false,
+            sellerRequestStatus: 'none'
           };
 
     const updated = await safeUpdateUserRow(targetId, roleUpdates);
+    invalidateShopStateCache();
     res.json({
       message: `User role updated to ${nextRole}.`,
       role: nextRole,

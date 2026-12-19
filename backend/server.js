@@ -10,9 +10,13 @@ const expressRateLimitPkg = require('express-rate-limit');
 const rateLimit = expressRateLimitPkg.rateLimit || expressRateLimitPkg;
 require('./appwrite');
 
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const authRoutes = require('./routes/authRoutes');
 const foodRoutes = require('./routes/foodRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+
+const feedbackStore = [];
 
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
@@ -136,6 +140,57 @@ if (!isProd) {
 app.use('/api/auth', authRoutes);
 app.use('/api/food', foodRoutes);
 app.use('/api/orders', orderRoutes);
+
+function requireAdminForFeedback(req, res, next) {
+  const header = String(req.headers.authorization || '');
+  if (!header.startsWith('Bearer ')) {
+    return res.status(401).json({ message: 'Login required.' });
+  }
+  const secret = String(process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    return res.status(500).json({ message: 'Server configuration error.' });
+  }
+  try {
+    const decoded = jwt.verify(header.slice(7), secret);
+    if (String(decoded?.role || '').toLowerCase() !== 'admin') {
+      return res.status(403).json({ message: 'Admin only.' });
+    }
+    req.auth = decoded;
+    return next();
+  } catch {
+    return res.status(401).json({ message: 'Session expired. Please login again.' });
+  }
+}
+
+app.post('/api/feedback', (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 120);
+  const phone = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
+  const message = String(req.body?.message || '').trim().slice(0, 1000);
+  if (!name || !/^[6-9]\d{9}$/.test(phone) || !message) {
+    return res.status(400).json({ message: 'Valid name, 10-digit phone, and feedback message are required.' });
+  }
+  const entry = {
+    id: `fb_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    name,
+    phone,
+    message,
+    role: String(req.body?.role || 'guest').trim().slice(0, 30),
+    college: String(req.body?.college || '').trim().slice(0, 150),
+    at: Date.now()
+  };
+  feedbackStore.unshift(entry);
+  if (feedbackStore.length > 200) feedbackStore.length = 200;
+  return res.status(201).json({ ok: true, feedback: entry });
+});
+
+app.get('/api/feedback', requireAdminForFeedback, (req, res) => {
+  return res.json(feedbackStore);
+});
+
+app.delete('/api/feedback', requireAdminForFeedback, (req, res) => {
+  feedbackStore.length = 0;
+  return res.json({ ok: true, message: 'Feedbacks cleared.' });
+});
 
 app.use('/api', (req, res) => {
   return res.status(404).json({ message: FRIENDLY_ERROR_MSG });

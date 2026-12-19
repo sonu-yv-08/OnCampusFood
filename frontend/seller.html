@@ -576,29 +576,61 @@
   </footer>
 
   <script type="module">
-    import { Client, Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
+    import { Client, Storage, Account } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
-    const APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
-    const APPWRITE_PROJECT_ID = '6b1ee03500170d904dc6';
+    let APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
+    let APPWRITE_PROJECT_ID = '6b1ee03500170d904dc6';
     const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
+
+    const isLocalHostEarly =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    const CONFIG_API_URL = isLocalHostEarly ? 'http://localhost:5000/api' : '/api';
+    try {
+      const cfgRes = await fetch(`${CONFIG_API_URL}/config`, { cache: 'no-store' });
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        if (cfgData?.appwrite?.endpoint && cfgData?.appwrite?.projectId) {
+          APPWRITE_ENDPOINT = String(cfgData.appwrite.endpoint).trim();
+          APPWRITE_PROJECT_ID = String(cfgData.appwrite.projectId).trim();
+        }
+      }
+    } catch {}
 
     const _awClient = new Client()
       .setEndpoint(APPWRITE_ENDPOINT)
       .setProject(APPWRITE_PROJECT_ID);
     const _awStorage = new Storage(_awClient);
+    const _awAccount = new Account(_awClient);
+
+    function safeReadJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return parsed === null || parsed === undefined ? fallback : parsed;
+      } catch {
+        return fallback;
+      }
+    }
 
     async function uploadProductPhotoToBucket(dataUrl, sellerId = 'seller') {
       const clean = String(dataUrl || '').trim();
       if (!clean || !clean.startsWith('data:image/')) return clean;
 
-      const res = await fetch(clean);
-      const blob = await res.blob();
-      const safeId = String(sellerId || 'seller').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'seller';
-      const fileId = `prod_${safeId}_${Date.now()}`.slice(0, 36);
-      const fileObj = new File([blob], `${fileId}.jpg`, { type: blob.type || 'image/jpeg' });
+      try {
+        const res = await fetch(clean);
+        const blob = await res.blob();
+        const safeId = String(sellerId || 'seller').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'seller';
+        const fileId = `prod_${safeId}_${Date.now()}`.slice(0, 36);
+        const fileObj = new File([blob], `${fileId}.jpg`, { type: blob.type || 'image/jpeg' });
 
-      const created = await _awStorage.createFile(PRODUCT_PHOTO_BUCKET_ID, fileId, fileObj);
-      return `${APPWRITE_ENDPOINT}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${APPWRITE_PROJECT_ID}`;
+        const created = await _awStorage.createFile(PRODUCT_PHOTO_BUCKET_ID, fileId, fileObj);
+        return `${APPWRITE_ENDPOINT}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${APPWRITE_PROJECT_ID}`;
+      } catch (err) {
+        console.warn('Appwrite product photo upload fallback to compressed image:', err?.message || err);
+        return clean;
+      }
     }
 
     const FALLBACK_COLLEGES = [
@@ -677,8 +709,8 @@
       <option value="Marketplace">Marketplace</option>
     `;
 
-    let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
-    if (!currentUser || currentUser.role !== 'seller') {
+    let currentUser = safeReadJson('hb_user', null);
+    if (!currentUser || currentUser.role !== 'seller' || !localStorage.getItem('hb_token')) {
       sessionStorage.setItem('ocf_stay_storefront', '1');
       window.location.replace('./index.html?stay=1');
     }
@@ -693,9 +725,9 @@
     let sellerHumanFaceVerified = Boolean(currentUser?.profilePhoto && currentUser?.hasHumanFace);
     let activeCameraStream = null;
     let onLiveCameraCapturedCallback = null;
-    let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
-    let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
-    let sellerOrderDoneTimes = JSON.parse(localStorage.getItem(SELLER_ORDER_DONE_AT_KEY)) || {};
+    let orderChats = safeReadJson('hb_order_chats', {});
+    let adminSellerChats = safeReadJson('hb_admin_seller_chats', {});
+    let sellerOrderDoneTimes = safeReadJson(SELLER_ORDER_DONE_AT_KEY, {});
     let sellerAdminChatOpen = false;
     let sellerOrdersCache = [];
     let sellerMenuItemsCache = [];
@@ -740,7 +772,7 @@
         });
         const { ok, data } = await parseJsonSafe(res);
         if (!ok) {
-          alert(data?.message || 'Shop status DB mein save nahi hua.');
+          alert(data?.message || 'Could not save shop status. Please try again.');
           return;
         }
 
@@ -752,7 +784,7 @@
         } catch {}
         syncSellerShopToggleUI();
       } catch {
-        alert('Network error: shop status update nahi ho paya.');
+        alert('Network error: could not update shop status.');
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -930,24 +962,29 @@
             headers: getAuthHeaders(true),
             body: JSON.stringify(upiPayload)
           });
-          const { ok, data } = await parseJsonSafe(res);
+          const { ok, status, data } = await parseJsonSafe(res);
+          if (status === 401) {
+            handleSellerSessionExpired();
+            return;
+          }
+          if (!ok) {
+            showSellerUpiInlineError(true, data?.message || 'Could not save UPI details. Please try again.');
+            return;
+          }
           currentUser = {
             ...currentUser,
-            ...(ok && data?.user ? data.user : {}),
+            ...(data?.user ? data.user : {}),
             ...upiPayload
           };
         } else {
-          currentUser = { ...currentUser, ...upiPayload };
+          return alert('Session expired. Please log in again.');
         }
 
         localStorage.setItem('hb_user', JSON.stringify(currentUser));
         syncSellerUpiCardUI();
-        setSellerUpiStatusNote(`Saved carefully: ${upiHolderName} · ${validUpi}`);
+        setSellerUpiStatusNote(`Saved: ${upiHolderName} · ${validUpi}`);
       } catch {
-        currentUser = { ...currentUser, ...upiPayload };
-        localStorage.setItem('hb_user', JSON.stringify(currentUser));
-        syncSellerUpiCardUI();
-        setSellerUpiStatusNote(`Saved locally: ${upiHolderName} · ${validUpi}`);
+        showSellerUpiInlineError(true, 'Network error: could not save UPI details to server.');
       } finally {
         if (btnEl) {
           btnEl.disabled = false;
@@ -1463,18 +1500,41 @@
       document.getElementById('seller-profile-modal').classList.add('hidden');
     }
 
+    function normalizeIndianPhone(rawPhone = '') {
+      const digits = String(rawPhone || '').replace(/\D/g, '');
+      let normalized = '';
+      if (digits.length === 10) normalized = digits;
+      else if (digits.length === 12 && digits.startsWith('91')) normalized = digits.slice(2);
+      else if (digits.length > 10 && digits.startsWith('0')) normalized = digits.slice(-10);
+      if (!/^[6-9]\d{9}$/.test(normalized) || /^(\d)\1{9}$/.test(normalized)) return '';
+      return normalized;
+    }
+
+    function handleSellerSessionExpired() {
+      stopLiveCameraStream();
+      sessionStorage.removeItem('ocf_stay_storefront');
+      try {
+        localStorage.removeItem('hb_user');
+        localStorage.removeItem('hb_token');
+      } catch {}
+      currentUser = null;
+      alert('Your session has expired. Please log in again.');
+      window.location.replace('./index.html');
+    }
+
     async function saveSellerProfile(e) {
       e.preventDefault();
       const name = document.getElementById('sprof-name').value.trim();
       const shopName = document.getElementById('sprof-shop').value.trim();
-      const phone = document.getElementById('sprof-phone').value.trim();
+      const rawPhone = document.getElementById('sprof-phone').value.trim();
+      const phone = normalizeIndianPhone(rawPhone);
       const college = setSelectedCollege(document.getElementById('sprof-college').value);
       const hasFaceConfirmed = Boolean(sellerProfilePhotoDataUrl && document.getElementById('sprof-face-confirm')?.checked);
       const newPassword = document.getElementById('sprof-new-password')?.value || '';
       const confirmPassword = document.getElementById('sprof-confirm-password')?.value || '';
 
       if (!name || !shopName) return alert('Name and Shop Name are required.');
-      if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
+      if (rawPhone && !phone) {
         return alert('Enter a valid 10-digit Indian mobile number.');
       }
       if ((newPassword || confirmPassword) && !validateSellerPasswordLive()) return;
@@ -1550,6 +1610,9 @@
         }
       } catch {}
 
+      try {
+        await _awAccount.deleteSession('current');
+      } catch {}
       try {
         localStorage.setItem(getSellerShopOpenStorageKey(), '0');
       } catch {}
@@ -1772,8 +1835,16 @@
     }
 
     function renderSellerMenuList(items) {
-      const uid = getUserId(currentUser);
-      const myItems = (Array.isArray(items) ? items : []).filter(f => f.sellerId === uid);
+      const uid = String(getUserId(currentUser) || '').trim().toLowerCase();
+      const myShop = String(currentUser?.shopName || '').trim().toLowerCase();
+      const myItems = (Array.isArray(items) ? items : []).filter(f => {
+        if (!f) return false;
+        const itemSellerId = String(f.sellerId || '').trim().toLowerCase();
+        const itemShop = String(f.shopName || '').trim().toLowerCase();
+        if (uid && itemSellerId && itemSellerId === uid) return true;
+        if (myShop && itemShop && itemShop === myShop) return true;
+        return false;
+      });
       sellerMenuItemsCache = myItems;
 
       const countEl = document.getElementById('seller-listed-count');
@@ -1857,19 +1928,34 @@
     }
 
     async function toggleStock(id) {
-      await fetch(`${API_URL}/food/toggle/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(false)
-      });
-      loadSellerMenu();
+      try {
+        const res = await fetch(`${API_URL}/food/toggle/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(false)
+        });
+        if (res.status === 401) return handleSellerSessionExpired();
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data?.message || 'Could not update stock status.');
+        loadSellerMenu();
+      } catch {
+        alert('Network error: could not update stock status.');
+      }
     }
 
     async function deleteFood(id) {
-      await fetch(`${API_URL}/food/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(false)
-      });
-      loadSellerMenu();
+      if (!confirm('Delete this product from your menu?')) return;
+      try {
+        const res = await fetch(`${API_URL}/food/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: getAuthHeaders(false)
+        });
+        if (res.status === 401) return handleSellerSessionExpired();
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data?.message || 'Could not delete product.');
+        loadSellerMenu();
+      } catch {
+        alert('Network error: could not delete product.');
+      }
     }
 
     function getStatusBadgeClass(status) {
@@ -2139,16 +2225,25 @@
       const body = {};
       if (orderStatus) body.orderStatus = orderStatus;
       if (paymentStatus) body.paymentStatus = paymentStatus;
-      if (isTerminalOrderStatus(orderStatus)) {
-        sellerOrderDoneTimes[String(orderId)] = Date.now();
-        saveSellerOrderDoneTimes();
+      try {
+        const res = await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify(body)
+        });
+        if (res.status === 401) return handleSellerSessionExpired();
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data?.message || 'Could not update order status.');
+        }
+        if (isTerminalOrderStatus(orderStatus)) {
+          sellerOrderDoneTimes[String(orderId)] = Date.now();
+          saveSellerOrderDoneTimes();
+        }
+        loadSellerOrders();
+      } catch {
+        alert('Network error: could not update order status.');
       }
-      await fetch(`${API_URL}/orders/status/${encodeURIComponent(orderId)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify(body)
-      });
-      loadSellerOrders();
     }
 
     async function closeOrderBySeller(orderId) {
@@ -2276,7 +2371,11 @@
         const res = await fetch(`${API_URL}/orders?role=seller&userId=${encodeURIComponent(uid)}`, {
           headers: getAuthHeaders(false)
         });
-        const { ok, data: orders } = await parseJsonSafe(res);
+        const { ok, status, data: orders } = await parseJsonSafe(res);
+        if (status === 401) {
+          handleSellerSessionExpired();
+          return;
+        }
         if (!ok || !Array.isArray(orders)) return;
 
         sellerOrdersCache = orders;

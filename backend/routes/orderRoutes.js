@@ -79,10 +79,9 @@ async function getCallerUser(req) {
   const user = await getRow(TABLES.users, req.auth.id);
   if (!user) return null;
   const email = String(user.email || '').trim().toLowerCase();
-  const isAdmin =
-    ADMIN_EMAIL_SET.has(email) ||
-    String(req.auth?.role || '').trim().toLowerCase() === 'admin';
-  const role = isAdmin ? 'admin' : (String(user.role || '').trim().toLowerCase() || 'customer');
+  const dbRole = String(user.role || '').trim().toLowerCase() || 'customer';
+  const isAdmin = ADMIN_EMAIL_SET.has(email) || dbRole === 'admin';
+  const role = isAdmin ? 'admin' : dbRole;
   return { ...user, role };
 }
 
@@ -191,7 +190,13 @@ router.post('/place', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Your cart is empty or the item limit has been exceeded!' });
     }
 
-    const dbFoodRows = await listRows(TABLES.foodItems).catch(() => []);
+    let dbFoodRows = [];
+    try {
+      dbFoodRows = await listRows(TABLES.foodItems);
+    } catch (dbErr) {
+      console.error('Place Order food lookup failed:', dbErr.message);
+      return res.status(503).json({ message: 'Could not verify menu prices right now. Please try again.' });
+    }
     const foodById = new Map();
     const foodByName = new Map();
     for (const f of dbFoodRows) {
@@ -252,7 +257,18 @@ router.post('/place', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Valid 12-digit UPI UTR number required.' });
     }
 
-    const orderPlacedAt = Number(placedAt) > 0 ? Number(placedAt) : Date.now();
+    if (method === 'UPI_QR') {
+      try {
+        const existingOrders = await listRows(TABLES.orders);
+        const dup = existingOrders.find(o => String(o?.utrNumber || '').trim() === cleanUtr);
+        if (dup) {
+          return res.status(409).json({ message: 'This UPI UTR number has already been used for another order.' });
+        }
+      } catch {}
+    }
+
+    // Always use server timestamp to prevent client spoofing the 2-minute cancel window
+    const orderPlacedAt = Date.now();
     const resolvedSellerIds = verifiedSellerIds.size > 0
       ? Array.from(verifiedSellerIds)
       : (Array.isArray(sellerIds) && sellerIds.length
@@ -409,8 +425,11 @@ router.post('/admin-seller-chat/:sellerId', authenticate, async (req, res) => {
       time: Date.now()
     });
 
-    // Keep latest 100 messages so JSON stays compact in Appwrite
+    // Keep latest messages compact so JSON fits safely inside Appwrite column size (4000)
     if (messages.length > 100) messages = messages.slice(-100);
+    while (messages.length > 1 && JSON.stringify(messages).length > 3850) {
+      messages.shift();
+    }
     adminSellerChatCache.set(sellerId, messages);
 
     try {
@@ -536,6 +555,11 @@ router.post(['/:id/chat', '/:id/messages'], authenticate, async (req, res) => {
       text: messageText,
       time: Date.now()
     });
+
+    // Keep chat compact so JSON fits safely inside Appwrite orders.chat column size (1500)
+    while (chat.length > 1 && JSON.stringify(chat).length > 1420) {
+      chat.shift();
+    }
 
     await safeUpdateOrderRow(orderId, { chat: JSON.stringify(chat) });
     res.json({ message: 'Sent', chat });

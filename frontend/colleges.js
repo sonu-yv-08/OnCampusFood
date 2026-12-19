@@ -57,8 +57,14 @@ export function renderCollegeSelectOptions(selectEl, selectedVal = DEFAULT_COLLE
   const list = Array.from(new Set([...COLLEGES, current].filter(Boolean)));
 
   const placeholderOption = `<option value="">Select College</option>`;
+  const escapeOpt = (v) => String(v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
   const collegeOptions = list
-    .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
+    .map(c => `<option value="${escapeOpt(c)}">${escapeOpt(c)}</option>`)
     .join('');
 
   selectEl.innerHTML = placeholderOption + collegeOptions;

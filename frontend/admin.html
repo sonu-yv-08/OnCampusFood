@@ -264,7 +264,18 @@
       window.location.hostname === '127.0.0.1';
     const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
 
-    let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+    function safeReadJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return parsed === null || parsed === undefined ? fallback : parsed;
+      } catch {
+        return fallback;
+      }
+    }
+
+    let currentUser = safeReadJson('hb_user', null);
     let adminPollStarted = false;
     let isLoadingAdminData = false;
 
@@ -370,10 +381,16 @@
       }).join('');
     }
 
-    function clearAdminFeedbacks() {
+    async function clearAdminFeedbacks() {
       if (!confirm('Clear all saved user feedbacks?')) return;
       try {
         localStorage.removeItem('ocf_user_feedback_v1');
+      } catch {}
+      try {
+        await fetch(`${API_URL}/feedback`, {
+          method: 'DELETE',
+          headers: getAuthHeaders(false)
+        });
       } catch {}
       renderAdminFeedbacks();
     }
@@ -492,11 +509,11 @@
       window.location.href = './index.html?stay=1';
     }
 
-    let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
-    let adminSellerChats = JSON.parse(localStorage.getItem('hb_admin_seller_chats')) || {};
+    let orderChats = safeReadJson('hb_order_chats', {});
+    let adminSellerChats = safeReadJson('hb_admin_seller_chats', {});
     let openAdminSellerChatId = '';
     let openAdminSellerChatLabel = 'Seller';
-    let settledPayouts = JSON.parse(localStorage.getItem('hb_settled_payouts')) || {};
+    let settledPayouts = safeReadJson('hb_settled_payouts', {});
 
     function getAuthHeaders(includeJson = true) {
       const headers = {};
@@ -534,7 +551,12 @@
       const reqStatus = String(u?.sellerRequestStatus || u?.sellerStatus || u?.status || '').trim().toLowerCase();
       if (role === 'seller' && !isTruthyApproved(u?.isApproved)) return true;
       if (reqStatus === 'pending' || reqStatus === 'requested') return true;
-      if (u?.isSellerRequestPending === true || String(u?.isSellerRequestPending).toLowerCase() === 'true') return true;
+      if (
+        u?.sellerRequestPending === true ||
+        String(u?.sellerRequestPending).toLowerCase() === 'true' ||
+        u?.isSellerRequestPending === true ||
+        String(u?.isSellerRequestPending).toLowerCase() === 'true'
+      ) return true;
       return false;
     }
 
@@ -771,30 +793,30 @@
       const updated = { name, phone, college };
       try {
         const uid = getUserId(currentUser);
-        if (uid) {
-          const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
-            method: 'PUT',
-            headers: getAuthHeaders(true),
-            body: JSON.stringify(updated)
-          });
-          const { ok, data } = await parseJsonSafe(res);
-          if (ok && data?.user) {
-            currentUser = { ...currentUser, ...data.user, ...updated };
-          } else {
-            currentUser = { ...currentUser, ...updated };
-          }
-        } else {
-          currentUser = { ...currentUser, ...updated };
+        if (!uid) {
+          return alert('Admin session missing. Please log in again.');
         }
+        const res = await fetch(`${API_URL}/auth/profile/${encodeURIComponent(uid)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify(updated)
+        });
+        const { ok, status, data } = await parseJsonSafe(res);
+        if (status === 401 || status === 403) {
+          closeAdminProfileModal();
+          showStrictAdminModal('Admin session expired or unauthorized. Please verify again.');
+          return;
+        }
+        if (!ok) {
+          return alert(data?.message || 'Could not update admin profile.');
+        }
+        currentUser = { ...currentUser, ...(data?.user || {}), ...updated };
         localStorage.setItem('hb_user', JSON.stringify(currentUser));
         refreshAdminProfileButton();
         closeAdminProfileModal();
         alert('Admin profile updated!');
       } catch {
-        currentUser = { ...currentUser, ...updated };
-        localStorage.setItem('hb_user', JSON.stringify(currentUser));
-        refreshAdminProfileButton();
-        closeAdminProfileModal();
+        alert('Network error: could not save admin profile.');
       } finally {
         btn.disabled = false;
         btn.innerText = 'Save Profile';
@@ -1010,7 +1032,12 @@
         ]);
         const usersParsed = await parseJsonSafe(usersRes);
         const ordersParsed = await parseJsonSafe(ordersRes);
-        if (usersParsed.status === 401 || usersParsed.status === 403) {
+        if (
+          usersParsed.status === 401 ||
+          usersParsed.status === 403 ||
+          ordersParsed.status === 401 ||
+          ordersParsed.status === 403
+        ) {
           showStrictAdminModal('Admin session expired or unauthorized. Enter Admin Email, Password, and Master Key.');
           return;
         }
@@ -1221,29 +1248,37 @@
 
     async function removeSellerToCustomer(id, name) {
       if (!confirm(`Convert ${name} from Seller back to Customer (Student)? Their account stays active as a customer.`)) return;
-      const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({ role: 'customer', reason: 'demoted' })
-      });
-      const { ok, data } = await parseJsonSafe(res);
-      if (!ok) return alert(data.message || 'Could not update role.');
-      alert(data.message || 'Converted back to Customer.');
-      loadAdminData();
+      try {
+        const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ role: 'customer', reason: 'demoted' })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data.message || 'Could not update role.');
+        alert(data.message || 'Converted back to Customer.');
+        loadAdminData();
+      } catch (err) {
+        alert('Error updating role: ' + (err?.message || 'Network error'));
+      }
     }
 
     async function promoteCustomerToSeller(id, name) {
       const shopName = prompt(`Enter Shop / Canteen Name for ${name}:`, `${name}'s Kitchen`);
       if (!shopName || !shopName.trim()) return;
-      const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
-      });
-      const { ok, data } = await parseJsonSafe(res);
-      if (!ok) return alert(data.message || 'Could not promote user.');
-      alert(data.message || 'User promoted to Seller.');
-      loadAdminData();
+      try {
+        const res = await fetch(`${API_URL}/auth/set-role/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ role: 'seller', shopName: shopName.trim() })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) return alert(data.message || 'Could not promote user.');
+        alert(data.message || 'User promoted to Seller.');
+        loadAdminData();
+      } catch (err) {
+        alert('Error promoting user: ' + (err?.message || 'Network error'));
+      }
     }
 
     Object.assign(window, {

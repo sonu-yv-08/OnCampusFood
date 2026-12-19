@@ -1,6 +1,17 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
-const FRIENDLY_ERROR_MSG = 'Oops! Somethings Went Wrong try again or try after sometime.';
+const FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again or try after sometime.';
+
+function safeReadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed === null || parsed === undefined ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
 
 const FALLBACK_COLLEGES = [
   'SRM University-AP',
@@ -294,8 +305,8 @@ function renderFriendlyErrorUI(containerIdOrEl, onRetry) {
   container.innerHTML = `
     <div style="background:#fff;border:2px solid #16a34a;border-radius:16px;padding:24px;text-align:center;max-width:360px;margin:16px auto;box-shadow:0 8px 24px rgba(0,0,0,0.08);">
       <div style="font-size:2.2rem;margin-bottom:8px;">😅</div>
-      <div style="font-weight:800;font-size:1.15rem;color:#111827;margin-bottom:4px;">Oops! Kuch galat ho gaya</div>
-      <div style="font-size:0.9rem;color:#4b5563;margin-bottom:16px;">Dobara try karo</div>
+      <div style="font-weight:800;font-size:1.15rem;color:#111827;margin-bottom:4px;">Oops! Something went wrong</div>
+      <div style="font-size:0.9rem;color:#4b5563;margin-bottom:16px;">Please try again</div>
       <button type="button" class="ocf-inline-retry" style="background:#ea580c;color:#fff;border:none;border-radius:999px;padding:10px 22px;font-weight:700;cursor:pointer;">Try again</button>
     </div>
   `;
@@ -882,7 +893,27 @@ function showNewPasswordModal(emailFromUrl = '') {
     }
 
     try {
-      const result = await completeAppwritePasswordRecovery(p1, emailFromUrl);
+      const resetParams = new URLSearchParams(window.location.search);
+      const resetUserId = (resetParams.get('userId') || '').trim();
+      const resetSecret = (resetParams.get('secret') || '').trim();
+      let result = null;
+
+      if (!resetUserId && resetSecret) {
+        // Backend JWT password reset flow
+        const res = await fetch(`${API_URL}/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ secret: resetSecret, newPassword: p1 })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          throw new Error(data?.message || 'Password reset link is invalid or expired.');
+        }
+        result = { recovered: true, email: emailFromUrl };
+      } else {
+        result = await completeAppwritePasswordRecovery(p1, emailFromUrl);
+      }
+
       window.history.replaceState({}, '', './index.html');
       modal.remove();
 
@@ -1127,7 +1158,7 @@ function getFallbackImageByName(name = '', category = '') {
   return IMG_POOL.chips;
 }
 
-let openverseCache = JSON.parse(localStorage.getItem('hb_openverse_cache')) || {};
+let openverseCache = safeReadJson('hb_openverse_cache', {});
 
 function buildSearchQuery(name = '', category = '') {
   const cleanName = String(name || '')
@@ -1331,7 +1362,11 @@ async function prepareSellerProductSubmission(rawProduct = {}) {
   };
 }
 
-let currentUser = JSON.parse(localStorage.getItem('hb_user')) || null;
+let currentUser = safeReadJson('hb_user', null);
+if (currentUser && !localStorage.getItem('hb_token')) {
+  currentUser = null;
+  try { localStorage.removeItem('hb_user'); } catch {}
+}
 let activeCollege = getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE);
 let allFood = [];
 let activeCategory = 'All';
@@ -1362,9 +1397,9 @@ let isDraggingCrop = false;
 let dragStartX = 0;
 let dragStartY = 0;
 
-let orderChats = JSON.parse(localStorage.getItem('hb_order_chats')) || {};
-let orderStartTimes = JSON.parse(localStorage.getItem('hb_order_starts')) || {};
-let orderDeliveredTimes = JSON.parse(localStorage.getItem('hb_order_delivered_at')) || {};
+let orderChats = safeReadJson('hb_order_chats', {});
+let orderStartTimes = safeReadJson('hb_order_starts', {});
+let orderDeliveredTimes = safeReadJson('hb_order_delivered_at', {});
 
 function saveLocalState() {
   localStorage.setItem('hb_order_chats', JSON.stringify(orderChats));
@@ -2531,11 +2566,10 @@ async function completeOAuthLoginIfReturned() {
 
 async function handlePasswordRecoveryReturnIfAny() {
   const params = new URLSearchParams(window.location.search);
-  const userId = params.get('userId');
   const secret = params.get('secret');
   const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
   const isReset = params.get('resetPassword') === '1';
-  if (!isReset || !userId || !secret) return;
+  if (!isReset || !secret) return;
 
   showNewPasswordModal(emailFromUrl);
 }
@@ -2545,21 +2579,38 @@ async function handleEmailVerificationReturnIfAny() {
   if (initParams.get('verifyEmail') !== '1') return;
 
   const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
+  const verifiedFlag = initParams.get('verified') === 'true';
 
   try {
     let verStatus = { emailVerified: false, email: returnedEmail, uid: '' };
 
-    try {
-      const linkRes = await completeAppwriteEmailLinkFromUrl();
-      if (linkRes?.emailVerified) {
-        verStatus = {
-          emailVerified: true,
-          email: String(linkRes.email || returnedEmail || '').trim().toLowerCase(),
-          uid: linkRes.uid || ''
-        };
+    if (verifiedFlag && returnedEmail) {
+      try {
+        const res = await fetch(`${API_URL}/auth/check-verification`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: returnedEmail })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (ok && data?.emailVerified) {
+          verStatus = { emailVerified: true, email: returnedEmail, uid: '' };
+        }
+      } catch {}
+    }
+
+    if (!verStatus.emailVerified) {
+      try {
+        const linkRes = await completeAppwriteEmailLinkFromUrl();
+        if (linkRes?.emailVerified) {
+          verStatus = {
+            emailVerified: true,
+            email: String(linkRes.email || returnedEmail || '').trim().toLowerCase(),
+            uid: linkRes.uid || ''
+          };
+        }
+      } catch {
+        // Link may already be consumed; check current status below
       }
-    } catch {
-      // Link may already be consumed; check current status below
     }
 
     if (!verStatus.emailVerified) {
@@ -2571,6 +2622,20 @@ async function handleEmailVerificationReturnIfAny() {
           uid: checked.uid || ''
         };
       }
+    }
+
+    if (!verStatus.emailVerified && returnedEmail) {
+      try {
+        const res = await fetch(`${API_URL}/auth/check-verification`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: returnedEmail })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (ok && data?.emailVerified) {
+          verStatus = { emailVerified: true, email: returnedEmail, uid: '' };
+        }
+      } catch {}
     }
 
     window.history.replaceState({}, '', './index.html');
@@ -2626,6 +2691,40 @@ async function handleEmailVerificationReturnIfAny() {
   }
 }
 
+async function validateSessionOnLoad() {
+  const token = localStorage.getItem('hb_token');
+  if (!token) {
+    if (currentUser) {
+      currentUser = null;
+      try { localStorage.removeItem('hb_user'); } catch {}
+      updateUIByRole();
+    }
+    return;
+  }
+  try {
+    const res = await fetch(`${API_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.status === 401) {
+      currentUser = null;
+      try {
+        localStorage.removeItem('hb_user');
+        localStorage.removeItem('hb_token');
+      } catch {}
+      updateUIByRole();
+      return;
+    }
+    const { ok, data } = await parseJsonSafe(res);
+    if (ok && data?.user) {
+      currentUser = data.user;
+      try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+      updateUIByRole();
+    }
+  } catch {
+    // Keep cached session during transient network errors
+  }
+}
+
 async function initApp() {
   if (redirectByRoleIfNeeded()) return;
   decorateRequiredFieldStars();
@@ -2640,6 +2739,7 @@ async function initApp() {
   await completeOAuthLoginIfReturned();
   await handlePasswordRecoveryReturnIfAny();
   await handleEmailVerificationReturnIfAny();
+  await validateSessionOnLoad();
 
   const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
   if (categorySelect) {
@@ -2692,9 +2792,16 @@ async function initApp() {
     }
   });
 
+  let lastLiveIdsSignature = '';
   setInterval(() => {
     updateLiveCancelCountdowns();
-    if (latestOrdersCache.length) {
+    if (!latestOrdersCache.length) return;
+    const liveSig = latestOrdersCache
+      .filter(isOrderCurrentlyLive)
+      .map(o => `${getOrderId(o)}:${o.orderStatus}`)
+      .join('|');
+    if (liveSig !== lastLiveIdsSignature) {
+      lastLiveIdsSignature = liveSig;
       renderCustomerOrders(latestOrdersCache);
     }
   }, 1000);
@@ -3186,7 +3293,30 @@ async function sendEmailVerificationLink() {
       return;
     }
 
-    const res = await sendAppwriteEmailLink(email);
+    let res = null;
+    try {
+      res = await sendAppwriteEmailLink(email);
+    } catch (awErr) {
+      const awText = String(awErr?.message || '').toLowerCase();
+      if (awText.includes('already') && (awText.includes('exist') || awText.includes('register'))) {
+        throw awErr;
+      }
+      // Fallback to backend verification email if Appwrite Magic URL fails
+      const fbRes = await fetch(`${API_URL}/auth/send-verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const fbParsed = await parseJsonSafe(fbRes);
+      if (fbRes.status === 409) {
+        redirectToLoginForExistingEmail(email, fbParsed.data?.message || 'This email is already registered. Please log in.');
+        return;
+      }
+      if (!fbParsed.ok) {
+        throw new Error(fbParsed.data?.message || awErr?.message || 'Could not send verification link.');
+      }
+      res = { sent: true, emailVerified: false, message: fbParsed.data?.message };
+    }
     if (res?.emailVerified === true) {
       setSignupVerifiedConfirmed(res.uid, email);
       btn.innerText = 'Verified ✓';
@@ -3242,11 +3372,24 @@ async function verifyEmailClickStatus(silent = false) {
   }
 
   try {
-    const status = await checkAppwriteEmailVerified(email);
+    const status = await checkAppwriteEmailVerified(email).catch(() => ({ emailVerified: false }));
     if (status?.emailVerified === true) {
       setSignupVerifiedConfirmed(status.uid, email);
       return true;
     }
+    // Also check backend verification status (handles cross-device / backend verify links)
+    try {
+      const beRes = await fetch(`${API_URL}/auth/check-verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const { ok, data } = await parseJsonSafe(beRes);
+      if (ok && data?.emailVerified === true) {
+        setSignupVerifiedConfirmed('', email);
+        return true;
+      }
+    } catch {}
     if (!silent) {
       showQuotaOrAuthNotice('Email is not verified yet. Please click the link in your email inbox.', false);
     }
@@ -3275,6 +3418,26 @@ async function handleAuth(e) {
     submitBtn.innerText = 'Sending Reset Link...';
 
     try {
+      // Call backend forgot-password first (covers all users registered in DB)
+      const fbRes = await fetch(`${API_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const { ok, status, data } = await parseJsonSafe(fbRes);
+      if (ok) {
+        showQuotaOrAuthNotice(
+          data?.message || `Password reset link sent to ${email}! Open your email and click the link to set a new password.`,
+          false,
+          true
+        );
+        openAuthModal('login');
+        return;
+      }
+      if (status === 403 || status === 404 || status === 429) {
+        throw new Error(data?.message || 'Could not send password reset link.');
+      }
+      // Fallback to Appwrite recovery only if backend mail service failed
       await sendAppwritePasswordResetLink(email);
       showQuotaOrAuthNotice(`Password reset link sent to ${email}! Open your email and click the link to set a new password.`, false, true);
       openAuthModal('login');
@@ -3295,48 +3458,51 @@ async function handleAuth(e) {
     }
 
     try {
-      let awLoginCheck = { verified: false, emailVerified: false };
-      try {
-        awLoginCheck = await verifyAppwritePasswordLogin(email, password);
-      } catch {}
-
       const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          password,
-          appwritePasswordVerified: Boolean(awLoginCheck?.verified)
-        })
+        body: JSON.stringify({ email, password })
       });
       const { ok, status, data } = await parseJsonSafe(res);
       if (!ok) {
-        return showQuotaOrAuthNotice(
-          data?.message || 'Incorrect email or password. Please try again.',
-          isQuotaLimitResponse(status, data?.message)
-        );
-      }
-
-      const statusCheck = awLoginCheck?.verified
-        ? awLoginCheck
-        : await checkAppwriteEmailVerified(email).catch(() => ({ emailVerified: false }));
-
-      if (statusCheck.emailVerified && !data.user.isEmailVerified) {
-        data.user.isEmailVerified = true;
-        fetch(`${API_URL}/auth/sync-email-verified`, {
-          method: 'POST',
-          headers: getAuthHeaders(true),
-          body: JSON.stringify({ email })
-        }).catch(() => {});
+        const msg = String(data?.message || 'Incorrect email or password. Please try again.');
+        if (status === 403 && msg.toLowerCase().includes('master key')) {
+          showQuotaOrAuthNotice('Admin login requires your Master Key. Redirecting to Admin Panel...', false, false);
+          setTimeout(() => { window.location.href = './admin.html'; }, 800);
+          return;
+        }
+        return showQuotaOrAuthNotice(msg, isQuotaLimitResponse(status, msg));
       }
 
       sessionStorage.removeItem('ocf_stay_storefront');
-      localStorage.setItem('hb_user', JSON.stringify(data.user));
       if (data.token) localStorage.setItem('hb_token', data.token);
+      localStorage.setItem('hb_user', JSON.stringify(data.user));
       currentUser = data.user;
-      if (typeof currentUser?.college === 'string') {
+
+      if (typeof currentUser?.college === 'string' && currentUser.college.trim()) {
         activeCollege = setSelectedCollege(currentUser.college);
       }
+
+      if (!data.user.isEmailVerified && data.token) {
+        checkAppwriteEmailVerified(email)
+          .then((statusCheck) => {
+            if (statusCheck?.emailVerified) {
+              data.user.isEmailVerified = true;
+              currentUser.isEmailVerified = true;
+              try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+              fetch(`${API_URL}/auth/sync-email-verified`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${data.token}`
+                },
+                body: JSON.stringify({ email })
+              }).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+
       closeModals();
       updateUIByRole();
       fetchFood();
@@ -3687,7 +3853,7 @@ function renderFoodGrid(items) {
     return `
       <article class="food-card ${canOrder ? '' : 'sold-out'}">
         <div class="food-img-wrap">
-          <img src="${safeImg}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${getFallbackImageByName(item.name, normCat)}';" />
+          <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(getFallbackImageByName(item.name, normCat))}';" />
           <span class="cat-tag">${escapeHtml(normCat)}</span>
           ${item.isTop && canOrder ? `<span class="bestseller-tag">★ Top Seller</span>` : ''}
           ${canOrder
@@ -3703,7 +3869,7 @@ function renderFoodGrid(items) {
           <div class="food-bottom">
             <span class="price">₹${item.price}</span>
             ${canOrder
-              ? `<button type="button" class="btn-primary" style="padding:7px 14px; font-size:0.84rem;" onclick="addToCart('${item._id}')">+ Add</button>`
+              ? `<button type="button" class="btn-primary" style="padding:7px 14px; font-size:0.84rem;" onclick="addToCart('${escapeHtml(String(item._id).replace(/'/g, "\\'"))}')">+ Add</button>`
               : `<button type="button" class="btn-disabled" disabled>Unavailable</button>`}
           </div>
         </div>
@@ -4132,14 +4298,18 @@ async function cancelCustomerOrder(orderId) {
       headers: getAuthHeaders(true),
       body: JSON.stringify({ orderStatus: 'Cancelled by Customer' })
     });
-    await parseJsonSafe(res);
+    const { ok, data } = await parseJsonSafe(res);
+    if (!ok) {
+      return showQuotaOrAuthNotice(data?.message || 'Could not cancel this order.', false);
+    }
+    order.orderStatus = 'Cancelled by Customer';
+    persistRecentLiveOrders(latestOrdersCache);
+    renderCustomerOrders(latestOrdersCache);
+    showQuotaOrAuthNotice('Order cancelled successfully.', false, true);
   } catch (err) {
     console.error('Cancel sync:', err);
+    showQuotaOrAuthNotice('Network error: could not cancel order. Please try again.', false);
   }
-
-  order.orderStatus = 'Cancelled by Customer';
-  persistRecentLiveOrders(latestOrdersCache);
-  renderCustomerOrders(latestOrdersCache);
 }
 
 function isUserNearChatBottom(listEl, threshold = 70) {
@@ -4200,24 +4370,26 @@ function renderChatBox(order, canSend, viewerRole = 'customer') {
     }
   }
 
+  const safeOidAttr = escapeHtml(orderId);
+  const safeOidJs = escapeHtml(String(orderId).replace(/'/g, "\\'"));
   return `
     <div class="order-chat-box">
       <div class="chat-header-row">
         <span class="chat-title">Order Chat</span>
         <span class="chat-live-pill">Realtime</span>
       </div>
-      <div class="chat-messages" id="chat-list-${orderId}">${formatChatMessagesHtml(orderId, viewerRole)}</div>
+      <div class="chat-messages" id="chat-list-${safeOidAttr}">${formatChatMessagesHtml(orderId, viewerRole)}</div>
       ${canSend ? `
         <div class="chat-input-row">
-          <input type="text" id="chat-input-${orderId}" placeholder="Message about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${orderId}','${viewerRole}');}" />
-          <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${orderId}','${viewerRole}')">Send</button>
+          <input type="text" id="chat-input-${safeOidAttr}" placeholder="Message about delivery..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendOrderChat('${safeOidJs}','${escapeHtml(viewerRole)}');}" />
+          <button type="button" class="btn-primary chat-send-btn" onclick="sendOrderChat('${safeOidJs}','${escapeHtml(viewerRole)}')">Send</button>
         </div>
       ` : ''}
       <div class="chat-whatsapp-footer">
         <button
           type="button"
           class="chat-whatsapp-link"
-          onclick="openWhatsappForOrder('${escapeHtml(String(orderId))}')"
+          onclick="openWhatsappForOrder('${safeOidJs}')"
         >
           <span>Chat on WhatsApp</span>
           <span aria-hidden="true">↗</span>
@@ -4410,7 +4582,17 @@ async function loadOrders() {
     const res = await fetch(`${API_URL}/orders?role=customer&userId=${encodeURIComponent(uid)}`, {
       headers: getAuthHeaders(false)
     });
-    const { ok, data: orders } = await parseJsonSafe(res);
+    const { ok, status, data: orders } = await parseJsonSafe(res);
+    if (status === 401) {
+      currentUser = null;
+      try {
+        localStorage.removeItem('hb_user');
+        localStorage.removeItem('hb_token');
+      } catch {}
+      updateUIByRole();
+      showQuotaOrAuthNotice('Session expired. Please log in again.', false);
+      return;
+    }
     if (!ok || !Array.isArray(orders)) {
       const fallbackList = latestOrdersCache.length ? latestOrdersCache : recentLocal;
       if (fallbackList.length) {

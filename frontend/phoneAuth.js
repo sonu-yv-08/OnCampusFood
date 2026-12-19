@@ -1,6 +1,9 @@
 import { Client, Account, ID, OAuthProvider } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
 const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
+const API_BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? 'http://localhost:5000/api'
+  : '/api';
 
 let cachedClient = null;
 let cachedAccount = null;
@@ -54,7 +57,7 @@ function normalizeAuthError(err, fallbackMsg) {
 
 async function loadAppwriteConfig() {
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
+    const res = await fetch(`${API_BASE}/config`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data?.appwrite?.endpoint && data?.appwrite?.projectId) {
@@ -199,7 +202,8 @@ export async function completePasswordResetFromUrl(newPassword) {
   const secret = (params.get('secret') || '').trim();
   const emailFromUrl = String(params.get('email') || '').trim().toLowerCase();
 
-  if (!userId || !secret) {
+  const isResetFlow = Boolean(userId && secret);
+  if (!isResetFlow) {
     return { completed: false, email: emailFromUrl };
   }
 
@@ -223,7 +227,7 @@ export async function completePasswordResetFromUrl(newPassword) {
 
     // Sync new password hash into backend users table if Appwrite session JWT is active
     if (resolvedEmail && appwriteJwt) {
-      await fetch('/api/auth/sync-appwrite-password', {
+      const syncRes = await fetch(`${API_BASE}/auth/sync-appwrite-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -231,7 +235,13 @@ export async function completePasswordResetFromUrl(newPassword) {
           newPassword,
           appwriteJwt
         })
-      }).catch(() => {});
+      });
+      if (!syncRes.ok) {
+        const errData = await syncRes.json().catch(() => ({}));
+        throw new Error(errData?.message || 'Password updated in Auth, but failed to sync with login server. Please try again.');
+      }
+    } else if (resolvedEmail) {
+      throw new Error('Could not verify your session to sync the new password. Please request a new reset link.');
     }
 
     return { completed: true, recovered: true, email: resolvedEmail };
@@ -329,7 +339,7 @@ export async function signInWithGoogleOAuth() {
   const failureUrl = `${window.location.origin}/index.html?oauth=failed`;
 
   try {
-    account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
+    await account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
   } catch (err) {
     throw normalizeAuthError(err, 'Could not start Google Sign-In.');
   }

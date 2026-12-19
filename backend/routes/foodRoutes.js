@@ -18,6 +18,10 @@ const ADMIN_EMAIL_SET = new Set(
 
 let sellerShopStateCache = { expiresAt: 0, map: new Map() };
 
+function invalidateShopStateCache() {
+  sellerShopStateCache = { expiresAt: 0, map: new Map() };
+}
+
 function authenticate(req, res, next) {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) {
@@ -64,10 +68,9 @@ async function getCallerUser(req) {
   const user = await getRow(TABLES.users, req.auth.id);
   if (!user) return null;
   const email = String(user.email || '').trim().toLowerCase();
-  const isAdmin =
-    ADMIN_EMAIL_SET.has(email) ||
-    String(req.auth?.role || '').trim().toLowerCase() === 'admin';
-  const role = isAdmin ? 'admin' : (String(user.role || '').trim().toLowerCase() || 'customer');
+  const dbRole = String(user.role || '').trim().toLowerCase() || 'customer';
+  const isAdmin = ADMIN_EMAIL_SET.has(email) || dbRole === 'admin';
+  const role = isAdmin ? 'admin' : dbRole;
   return { ...user, role, id: getDocId(user) };
 }
 
@@ -334,3 +337,4 @@ router.delete('/:id', authenticate, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.invalidateShopStateCache = invalidateShopStateCache;
