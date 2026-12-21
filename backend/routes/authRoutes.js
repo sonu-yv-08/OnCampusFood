@@ -63,8 +63,24 @@ const ADMIN_EMAIL_SET = new Set(
 const consumedVerifyJtis = new Set();
 const MAX_CONSUMED_VERIFY_JTIS = 10000;
 const verifiedEmailsSet = new Set();
+const VERIFY_RESEND_COOLDOWN_MS = 40 * 1000;
+const lastVerifySentByEmail = new Map();
+const MAX_VERIFY_COOLDOWN_ENTRIES = 10000;
 let smtpBackoffUntil = 0;
 const SMTP_BACKOFF_MS = 2 * 60 * 1000;
+
+function recordVerifyEmailSent(cleanEmail, now = Date.now()) {
+  lastVerifySentByEmail.set(cleanEmail, now);
+  if (lastVerifySentByEmail.size > MAX_VERIFY_COOLDOWN_ENTRIES) {
+    for (const [k, ts] of lastVerifySentByEmail.entries()) {
+      if (now - ts >= VERIFY_RESEND_COOLDOWN_MS) lastVerifySentByEmail.delete(k);
+    }
+    if (lastVerifySentByEmail.size > MAX_VERIFY_COOLDOWN_ENTRIES) {
+      const oldest = lastVerifySentByEmail.keys().next().value;
+      if (oldest) lastVerifySentByEmail.delete(oldest);
+    }
+  }
+}
 
 function isSmtpNetworkFailure(err) {
   const code = String(err?.code || '').toUpperCase();
@@ -539,6 +555,19 @@ router.post('/send-verification', async (req, res) => {
       return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
+    const lastSentAt = lastVerifySentByEmail.get(cleanEmail) || 0;
+    const elapsedMs = Date.now() - lastSentAt;
+    if (lastSentAt > 0 && elapsedMs < VERIFY_RESEND_COOLDOWN_MS) {
+      const retryAfterSec = Math.max(1, Math.ceil((VERIFY_RESEND_COOLDOWN_MS - elapsedMs) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        code: 'VERIFY_RESEND_COOLDOWN',
+        retryAfterSec,
+        cooldownSeconds: Math.ceil(VERIFY_RESEND_COOLDOWN_MS / 1000),
+        message: `Please wait ${retryAfterSec}s before sending another verification link.`
+      });
+    }
+
     const jti = crypto.randomBytes(16).toString('hex');
     const token = jwt.sign(
       {
@@ -573,10 +602,12 @@ router.post('/send-verification', async (req, res) => {
       `
     });
     smtpBackoffUntil = 0;
+    recordVerifyEmailSent(cleanEmail);
 
     res.json({
       message: `Verification link has been sent to ${cleanEmail}! Valid for 60 minutes.`,
-      emailVerified: false
+      emailVerified: false,
+      cooldownSeconds: Math.ceil(VERIFY_RESEND_COOLDOWN_MS / 1000)
     });
   } catch (err) {
     if (isSmtpNetworkFailure(err)) {

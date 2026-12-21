@@ -1579,11 +1579,14 @@ let pendingTotal = 0;
 let visibleLimit = 36;
 let latestOrdersCache = [];
 
+const VERIFY_RESEND_COOLDOWN_SEC = 40;
+const VERIFY_COOLDOWN_STORAGE_KEY = 'ocf_verify_resend_until_v1';
 let isSignupEmailVerified = false;
 let verifiedSignupUid = '';
 let verifiedSignupEmail = '';
 let verifiedSignupProof = '';
 let verifyPollTimer = null;
+let verifyCooldownTimer = null;
 
 let lastBackPressAt = 0;
 let allowBrowserExit = false;
@@ -3614,6 +3617,7 @@ async function initApp() {
             resetSignupVerificationState();
           }
         }
+        syncVerifySendButtonCooldown();
       }
     });
   }
@@ -3958,6 +3962,105 @@ function updateMobileBar() {
   }
 }
 
+function stopVerifyCooldownTimer() {
+  if (verifyCooldownTimer) {
+    clearInterval(verifyCooldownTimer);
+    verifyCooldownTimer = null;
+  }
+}
+
+function readVerifyCooldownMap() {
+  const now = Date.now();
+  try {
+    const raw = JSON.parse(localStorage.getItem(VERIFY_COOLDOWN_STORAGE_KEY) || '{}');
+    if (!raw || typeof raw !== 'object') return {};
+    const pruned = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const ts = Number(v);
+      if (k && Number.isFinite(ts) && ts > now) pruned[k] = ts;
+    }
+    return pruned;
+  } catch {
+    return {};
+  }
+}
+
+function getVerifyCooldownRemainingSec(email = '') {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return 0;
+  const map = readVerifyCooldownMap();
+  const until = Number(map[clean] || 0);
+  if (!until || until <= Date.now()) return 0;
+  return Math.max(1, Math.ceil((until - Date.now()) / 1000));
+}
+
+function setVerifyCooldownUntil(email, seconds = VERIFY_RESEND_COOLDOWN_SEC) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return;
+  const safeSec = Math.max(1, Math.ceil(Number(seconds) || VERIFY_RESEND_COOLDOWN_SEC));
+  const map = readVerifyCooldownMap();
+  map[clean] = Date.now() + safeSec * 1000;
+  try { localStorage.setItem(VERIFY_COOLDOWN_STORAGE_KEY, JSON.stringify(map)); } catch {}
+}
+
+function hasPreviouslySentVerifyLink(email = '') {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return false;
+  try {
+    const raw = localStorage.getItem(VERIFY_COOLDOWN_STORAGE_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw);
+    if (map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, clean)) {
+      return true;
+    }
+  } catch {}
+  try {
+    const draft = JSON.parse(localStorage.getItem(SIGNUP_DRAFT_KEY) || 'null');
+    if (draft?.awaitingVerification && String(draft?.email || '').trim().toLowerCase() === clean) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function syncVerifySendButtonCooldown() {
+  const btn = document.getElementById('send-otp-btn');
+  if (!btn) return 0;
+  if (authMode !== 'register') {
+    stopVerifyCooldownTimer();
+    return 0;
+  }
+  const email = String(document.getElementById('auth-email')?.value || '').trim().toLowerCase();
+  if (isSignupEmailVerified && email && email === verifiedSignupEmail) {
+    stopVerifyCooldownTimer();
+    btn.disabled = true;
+    btn.innerText = 'Verified ✓';
+    return 0;
+  }
+  const remaining = getVerifyCooldownRemainingSec(email);
+  if (remaining > 0) {
+    btn.disabled = true;
+    btn.innerText = `Resend in ${remaining}s`;
+    if (!verifyCooldownTimer) {
+      verifyCooldownTimer = setInterval(() => {
+        const left = syncVerifySendButtonCooldown();
+        if (left <= 0) stopVerifyCooldownTimer();
+      }, 1000);
+    }
+    return remaining;
+  }
+  stopVerifyCooldownTimer();
+  btn.disabled = false;
+  btn.innerText = hasPreviouslySentVerifyLink(email) ? 'Resend Link' : 'Send Verification Link';
+  return 0;
+}
+
+function startVerifyResendCooldown(email, seconds = VERIFY_RESEND_COOLDOWN_SEC) {
+  setVerifyCooldownUntil(email, seconds);
+  stopVerifyCooldownTimer();
+  syncVerifySendButtonCooldown();
+}
+
 function stopVerifyPolling() {
   if (verifyPollTimer) {
     clearInterval(verifyPollTimer);
@@ -3993,6 +4096,7 @@ function resetSignupVerificationState() {
     badge.className = 'verify-badge';
     badge.innerText = 'Status: Not Verified — Click "Send Verification Link", then click the link in your email.';
   }
+  syncVerifySendButtonCooldown();
 }
 
 function setSignupVerifiedConfirmed(uid, email, proof = '') {
@@ -4019,6 +4123,7 @@ function setSignupVerifiedConfirmed(uid, email, proof = '') {
     submitBtn.disabled = false;
     submitBtn.innerText = 'Create Account';
   }
+  syncVerifySendButtonCooldown();
 }
 
 function syncSignupDetectedCollegeUI() {
@@ -4166,11 +4271,13 @@ function openAuthModal(mode, opts = {}) {
     restoreSignupDraftFields(opts.overrideEmail || '');
     resetSignupVerificationState();
     syncSignupDetectedCollegeUI();
+    syncVerifySendButtonCooldown();
     const currentTypedEmail = (document.getElementById('auth-email')?.value || '').trim().toLowerCase();
     if (currentTypedEmail) {
       verifyEmailClickStatus(true);
     }
   } else {
+    stopVerifyCooldownTimer();
     const detBox = document.getElementById('auth-detected-college-box');
     if (detBox) detBox.classList.add('hidden');
     if (!opts.preserveEmail) {
@@ -4196,6 +4303,7 @@ function closeModals() {
     saveSignupDraftFields();
   }
   stopVerifyPolling();
+  stopVerifyCooldownTimer();
   closeLiveCameraModal();
   closeProfileCropperModal();
   closeAllProfileMenus();
@@ -4299,6 +4407,13 @@ async function sendEmailVerificationLink() {
     return showQuotaOrAuthNotice('Please enter a valid email address.', false);
   }
 
+  const remainingCooldown = getVerifyCooldownRemainingSec(email);
+  if (remainingCooldown > 0) {
+    syncVerifySendButtonCooldown();
+    showQuotaOrAuthNotice(`Please wait ${remainingCooldown}s before sending another verification link.`, false);
+    return;
+  }
+
   const btn = document.getElementById('send-otp-btn');
   const hint = document.getElementById('otp-hint');
   btn.disabled = true;
@@ -4306,8 +4421,9 @@ async function sendEmailVerificationLink() {
 
   try {
     let res = null;
+    let cooldownSec = VERIFY_RESEND_COOLDOWN_SEC;
     try {
-      // Single fast request: /send-verification checks duplicate email (409) & sends scanner-proof 60m link.
+      // Single fast request: /send-verification checks duplicate email (409), 40s cooldown (429), & sends scanner-proof 60m link.
       // Matches backend mailer hard timeout (10s) to avoid premature abort + duplicate Appwrite email.
       const beRes = await fetchWithTimeout(`${API_URL}/auth/send-verification`, {
         method: 'POST',
@@ -4320,16 +4436,23 @@ async function sendEmailVerificationLink() {
         return;
       }
       if (beRes.status === 429) {
-        throw new Error(beParsed.data?.message || 'Too many verification requests. Please wait a few minutes and try again.');
+        const retrySec = Number(beParsed.data?.retryAfterSec || beRes.headers.get('Retry-After') || 0);
+        if (retrySec > 0) {
+          startVerifyResendCooldown(email, retrySec);
+        }
+        const rateErr = new Error(beParsed.data?.message || 'Too many verification requests. Please wait a few minutes and try again.');
+        rateErr.noFallback = true;
+        throw rateErr;
       }
       if (beParsed.ok) {
+        cooldownSec = Number(beParsed.data?.cooldownSeconds) || VERIFY_RESEND_COOLDOWN_SEC;
         res = { sent: true, emailVerified: false, message: beParsed.data?.message };
       } else {
         throw new Error(beParsed.data?.message || 'Backend verification email unavailable.');
       }
     } catch (beErr) {
       const beText = String(beErr?.message || '').toLowerCase();
-      if (beText.includes('too many') || (beText.includes('already') && (beText.includes('exist') || beText.includes('register')))) {
+      if (beErr?.noFallback || beText.includes('too many') || (beText.includes('already') && (beText.includes('exist') || beText.includes('register')))) {
         throw beErr;
       }
       // Fast fallback to Appwrite Magic URL (over HTTPS, instant delivery)
@@ -4342,9 +4465,9 @@ async function sendEmailVerificationLink() {
     } else {
       resetSignupVerificationState();
       saveSignupDraftFields({ awaitingVerification: true });
-      hint.innerText = `Verification link sent to ${email}. Valid for 60 min (check Spam too). After verifying, return here — status updates automatically.`;
+      startVerifyResendCooldown(email, cooldownSec);
+      hint.innerText = `Verification link sent to ${email}. Valid for 60 min (check Spam too). You can resend after ${cooldownSec}s if needed.`;
       hint.style.color = 'var(--forest)';
-      btn.innerText = 'Resend Link';
       startVerifyPolling();
     }
   } catch (err) {
@@ -4359,10 +4482,9 @@ async function sendEmailVerificationLink() {
     );
     hint.innerText = readable;
     hint.style.color = 'var(--crimson)';
-    btn.innerText = 'Send Verification Link';
     showQuotaOrAuthNotice(readable, false);
   } finally {
-    btn.disabled = false;
+    syncVerifySendButtonCooldown();
   }
 }
 

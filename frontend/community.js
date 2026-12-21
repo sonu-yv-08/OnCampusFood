@@ -305,20 +305,24 @@
         ? 'ADMIN'
         : (m.senderRole === 'seller' ? 'SELLER' : '');
       const repBadge = m.reportCount > 0 ? `<span class="ocf-comm-flag">${m.reportCount} reported</span>` : '';
+      const reportBtn = !m.isOwn
+        ? `<button type="button" class="ocf-comm-link-btn ocf-comm-inline-report" title="Report message" onclick="reportCommunityMessage('${esc(jsArg(m.id))}')">Report</button>`
+        : '';
+      const deleteBtn = m.canDelete
+        ? `<button type="button" class="ocf-comm-icon-btn danger" aria-label="Delete message" title="Delete message" onclick="deleteCommunityMessage('${esc(jsArg(m.id))}')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></button>`
+        : '';
       return `
-        <div class="ocf-comm-msg${m.isOwn ? ' is-own' : ''}">
+        <div class="ocf-comm-msg${m.isOwn ? ' is-own' : ''}${m.hasImage ? ' has-img' : ''}">
           <div class="ocf-comm-msg-meta">
-            <strong>${esc(m.senderName)}</strong>
+            <strong class="ocf-comm-sender">${esc(m.senderName)}</strong>
             ${roleTag ? `<span class="ocf-comm-role">${roleTag}</span>` : ''}
             ${repBadge}
             <span class="ocf-comm-time">${esc(formatRelative(m.createdAt))}</span>
+            ${reportBtn}
+            ${deleteBtn}
           </div>
           ${m.text ? `<div class="ocf-comm-msg-text">${esc(m.text)}</div>` : ''}
           ${m.hasImage ? `<img class="ocf-comm-msg-img hidden" data-cimg-id="${esc(m.id)}" alt="Community photo" loading="lazy" />` : ''}
-          <div class="ocf-comm-msg-actions">
-            ${!m.isOwn ? `<button type="button" class="ocf-comm-link-btn" onclick="reportCommunityMessage('${esc(jsArg(m.id))}')">Report</button>` : ''}
-            ${m.canDelete ? `<button type="button" class="ocf-comm-link-btn danger" onclick="deleteCommunityMessage('${esc(jsArg(m.id))}')">Delete</button>` : ''}
-          </div>
         </div>
       `;
     }).join('');
