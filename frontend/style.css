@@ -4109,10 +4109,58 @@ html.ocf-is-native-app footer.site-footer {
   display: none !important;
 }
 
-/* Native App / APK Only: hide passive instruction/meta lines on small phone screens */
+/* Native App / APK Only: hide passive instruction/meta lines & web-only Download App links */
 html.ocf-is-native-app .catalog-meta-bar,
-html.ocf-is-native-app .ocf-hint-text {
+html.ocf-is-native-app .ocf-hint-text,
+html.ocf-is-native-app .web-only-download-app {
   display: none !important;
+}
+
+/* Browser-only Download App button (Hero + Footer) */
+.hero-download-app-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  background: #1C1714;
+  color: #FAF7F2;
+  border: 1px solid #1C1714;
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.hero-download-app-btn:hover {
+  background: #E8481D;
+  border-color: #E8481D;
+  color: #FFFFFF;
+  transform: translateY(-1px);
+}
+
+.hero-download-app-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(250, 247, 242, 0.16);
+  color: #FAF7F2;
+  letter-spacing: 0.02em;
+}
+
+.footer-download-app-link {
+  color: #1C1714;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.footer-download-app-link:hover {
+  color: #E8481D;
 }
 
 /* Campus Community Chat (Flat Editorial, 48h TTL, Drive Compressed Images) */
@@ -4289,6 +4337,7 @@ html.ocf-is-native-app .ocf-hint-text {
   max-height: 105px;
   border-radius: 6px;
   object-fit: cover;
+  cursor: zoom-in;
   border: 1px solid rgba(230, 222, 212, 0.45);
 }
 
@@ -4525,4 +4574,64 @@ html.ocf-is-native-app .ocf-hint-text {
   padding: 8px 14px;
   font-size: 0.84rem;
   flex-shrink: 0;
+}
+
+.ocf-comm-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top, 0px)) 14px max(18px, env(safe-area-inset-bottom, 0px));
+  background: rgba(18, 14, 11, 0.94);
+  backdrop-filter: blur(4px);
+}
+
+.ocf-comm-lightbox.hidden {
+  display: none !important;
+}
+
+.ocf-comm-lightbox-bar {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.ocf-comm-lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 247, 242, 0.28);
+  background: rgba(28, 23, 20, 0.82);
+  color: #FAF7F2;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.ocf-comm-lightbox-btn:hover {
+  background: #E8481D;
+  border-color: #E8481D;
+  color: #FFFFFF;
+}
+
+.ocf-comm-lightbox-img {
+  max-width: 96vw;
+  max-height: calc(100dvh - 88px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }

@@ -191,6 +191,27 @@
     </div>
   </div>
 
+  <div id="ocf-comm-lightbox" class="ocf-comm-lightbox hidden" role="dialog" aria-modal="true" aria-label="Full screen photo" onclick="if (event.target === this) closeCommunityImageLightbox()">
+    <div class="ocf-comm-lightbox-bar">
+      <button type="button" class="ocf-comm-lightbox-btn" id="ocf-comm-lb-download" aria-label="Download photo" title="Download photo" onclick="downloadCommunityLightboxImage()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <path d="M5 20h14"></path>
+        </svg>
+      </button>
+      <button type="button" class="ocf-comm-lightbox-btn" id="ocf-comm-lb-close" aria-label="Minimize photo" title="Close full screen" onclick="closeCommunityImageLightbox()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="4 14 10 14 10 20"></polyline>
+          <polyline points="20 10 14 10 14 4"></polyline>
+          <line x1="14" y1="10" x2="21" y2="3"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+        </svg>
+      </button>
+    </div>
+    <img id="ocf-comm-lightbox-img" class="ocf-comm-lightbox-img" src="" alt="Full screen community photo" />
+  </div>
+
   <script src="./community.js"></script>
 </body>
 </html>

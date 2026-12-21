@@ -10,6 +10,8 @@
   let pendingImageName = '';
   let activeObjectUrls = [];
   let imageBlobCache = new Map(); // msgId -> objectUrl
+  let imageBlobDataCache = new Map(); // msgId -> { blob, objectUrl, mime }
+  let activeLightboxMsgId = '';
   let isSending = false;
   let activeCameraStream = null;
   let activeCameraFacingMode = 'environment';
@@ -283,9 +285,11 @@
       });
       if (!res.ok) return;
       const blob = await res.blob();
+      const mime = String(blob.type || 'image/jpeg').toLowerCase();
       const objUrl = URL.createObjectURL(blob);
       activeObjectUrls.push(objUrl);
       imageBlobCache.set(msgId, objUrl);
+      imageBlobDataCache.set(msgId, { blob, objectUrl: objUrl, mime });
       imgEl.src = objUrl;
       imgEl.classList.remove('hidden');
     } catch {}
@@ -322,7 +326,7 @@
             ${deleteBtn}
           </div>
           ${m.text ? `<div class="ocf-comm-msg-text">${esc(m.text)}</div>` : ''}
-          ${m.hasImage ? `<img class="ocf-comm-msg-img hidden" data-cimg-id="${esc(m.id)}" alt="Community photo" loading="lazy" />` : ''}
+          ${m.hasImage ? `<img class="ocf-comm-msg-img hidden" data-cimg-id="${esc(m.id)}" alt="Community photo" role="button" tabindex="0" title="Tap to view full screen" loading="lazy" onclick="openCommunityImageLightbox('${esc(jsArg(m.id))}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommunityImageLightbox('${esc(jsArg(m.id))}');}" />` : ''}
         </div>
       `;
     }).join('');
@@ -474,6 +478,8 @@
         URL.revokeObjectURL(imageBlobCache.get(id));
         imageBlobCache.delete(id);
       }
+      imageBlobDataCache.delete(id);
+      if (activeLightboxMsgId === id) closeCommunityImageLightbox();
       await loadMessages(true);
     } catch {
       showStatus('Network error.', 'bad');
@@ -492,16 +498,124 @@
     window.location.href = './index.html?stay=1';
   }
 
+  function isNativeShell() {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+        return true;
+      }
+      const p = window.location.protocol;
+      if (p === 'capacitor:' || p === 'ionic:' || p === 'file:') return true;
+      const h = window.location.hostname;
+      if ((h === 'localhost' || h === '127.0.0.1') && !window.location.port) return true;
+    } catch {}
+    return false;
+  }
+
+  function mimeToExt(mime = '') {
+    const m = String(mime || '').toLowerCase();
+    if (m.includes('png')) return 'png';
+    if (m.includes('webp')) return 'webp';
+    return 'jpg';
+  }
+
+  function openCommunityImageLightbox(msgId) {
+    const cleanId = String(msgId || '').trim();
+    if (!cleanId) return;
+    const entry = imageBlobDataCache.get(cleanId);
+    const objUrl = entry?.objectUrl || imageBlobCache.get(cleanId) || '';
+    if (!objUrl) return;
+    const modal = document.getElementById('ocf-comm-lightbox');
+    const imgEl = document.getElementById('ocf-comm-lightbox-img');
+    if (!modal || !imgEl) return;
+    activeLightboxMsgId = cleanId;
+    imgEl.src = objUrl;
+    modal.classList.remove('hidden');
+  }
+
+  function closeCommunityImageLightbox() {
+    activeLightboxMsgId = '';
+    const modal = document.getElementById('ocf-comm-lightbox');
+    const imgEl = document.getElementById('ocf-comm-lightbox-img');
+    if (modal) modal.classList.add('hidden');
+    if (imgEl) imgEl.src = '';
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(new Error('Could not read photo data.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function downloadCommunityLightboxImage() {
+    const msgId = activeLightboxMsgId;
+    if (!msgId) return;
+    const entry = imageBlobDataCache.get(msgId);
+    if (!entry?.blob || !entry?.objectUrl) {
+      showStatus('Photo is still loading. Please try again.', 'warn');
+      return;
+    }
+
+    const mime = entry.mime || entry.blob.type || 'image/jpeg';
+    const ext = mimeToExt(mime);
+    const safeId = String(msgId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'photo';
+    const filename = `oncampusfood-${safeId}-${Date.now()}.${ext}`;
+
+    // 1. Native Android APK bridge -> saves directly into Gallery (Pictures/OnCampusFood)
+    try {
+      if (window.AndroidAuth && typeof window.AndroidAuth.saveImage === 'function') {
+        const dataUrl = await blobToDataUrl(entry.blob);
+        const queued = window.AndroidAuth.saveImage(dataUrl, filename);
+        if (queued) {
+          showStatus('Photo saved to your Gallery (Pictures/OnCampusFood).', 'ok');
+          return;
+        }
+      }
+    } catch {}
+
+    // 2. Native iOS / mobile Share Sheet fallback (Save Image to Photos)
+    if (isNativeShell() && typeof File === 'function' && navigator.share) {
+      try {
+        const fileObj = new File([entry.blob], filename, { type: mime });
+        if (!navigator.canShare || navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj], title: 'OnCampusFood Photo' });
+          return;
+        }
+      } catch (shareErr) {
+        if (shareErr?.name === 'AbortError') return;
+      }
+    }
+
+    // 3. Standard Web Browser download (desktop + mobile)
+    try {
+      const a = document.createElement('a');
+      a.href = entry.objectUrl;
+      a.download = filename;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 250);
+      showStatus('Photo download started.', 'ok');
+    } catch {
+      showStatus('Could not save photo on this device.', 'bad');
+    }
+  }
+
   function cleanupCommunitySession() {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
     closeCommunityLiveCamera();
+    closeCommunityImageLightbox();
     clearPendingImage();
     activeObjectUrls.forEach((u) => URL.revokeObjectURL(u));
     activeObjectUrls = [];
     imageBlobCache = new Map();
+    imageBlobDataCache = new Map();
   }
 
   function openCommunityModal() {
@@ -518,6 +632,11 @@
 
   function handleCameraEscapeKey(e) {
     if (e.key === 'Escape') {
+      const lbModal = document.getElementById('ocf-comm-lightbox');
+      if (lbModal && !lbModal.classList.contains('hidden')) {
+        closeCommunityImageLightbox();
+        return;
+      }
       const camModal = document.getElementById('ocf-comm-camera-modal');
       if (camModal && !camModal.classList.contains('hidden')) {
         closeCommunityLiveCamera();
@@ -556,6 +675,9 @@
     clearCommunityPendingImage: clearPendingImage,
     updateCommunityCharCount,
     reportCommunityMessage,
-    deleteCommunityMessage
+    deleteCommunityMessage,
+    openCommunityImageLightbox,
+    closeCommunityImageLightbox,
+    downloadCommunityLightboxImage
   });
 })();

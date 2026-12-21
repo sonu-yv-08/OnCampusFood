@@ -32,6 +32,10 @@ const RECENT_LIVE_ORDERS_KEY = 'ocf_recent_live_orders_v1';
 const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
 const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
 
+// Public GitHub Release APK direct download link (browser-only Download App button)
+const APK_DOWNLOAD_URL = 'https://github.com/sonu-yv-08/oncampusfood-app-releases/releases/download/v1.0.0/oncampusfood-app.apk';
+const IS_APK_DOWNLOAD_PLACEHOLDER = /YOUR_GITHUB_USERNAME|YOUR_APK_REPO/i.test(APK_DOWNLOAD_URL);
+
 const TERMINAL_ORDER_STATUSES = new Set([
   'Delivered',
   'Closed',
@@ -3574,7 +3578,40 @@ async function handleNativeDeepLink(rawQuery) {
   }
 }
 
+function setupWebDownloadAppLinks() {
+  const els = document.querySelectorAll('[data-download-app-link], .web-only-download-app');
+  if (isNativeApp()) {
+    els.forEach((el) => {
+      el.classList.add('hidden');
+      if (typeof el.remove === 'function') el.remove();
+    });
+    return;
+  }
+  const safeUrl = (() => {
+    try {
+      const parsed = new URL(APK_DOWNLOAD_URL);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  document.querySelectorAll('[data-download-app-link]').forEach((linkEl) => {
+    if (safeUrl) linkEl.setAttribute('href', safeUrl);
+    if (!linkEl._downloadAppBound) {
+      linkEl._downloadAppBound = true;
+      linkEl.addEventListener('click', (e) => {
+        if (IS_APK_DOWNLOAD_PLACEHOLDER || !safeUrl) {
+          e.preventDefault();
+          showQuotaOrAuthNotice('Android APK download link will be added soon! Check back shortly.', false, true);
+        }
+      });
+    }
+  });
+}
+
 async function initApp() {
+  setupWebDownloadAppLinks();
   const lockedAtBoot = enforceLockedCollegeFromUser(currentUser);
   if (!lockedAtBoot && activeCollege && !isCollegeLive(activeCollege)) {
     activeCollege = setSelectedCollege('');
