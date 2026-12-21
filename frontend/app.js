@@ -34,6 +34,9 @@ const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' 
 
 // Public GitHub Release APK direct download link (browser-only Download App button)
 const APK_DOWNLOAD_URL = 'https://github.com/sonu-yv-08/oncampusfood-app-releases/releases/download/v1.0.0/oncampusfood-app.apk';
+// Repo stays private until 5 Jan 2027 (IST) — button auto-activates at launch without redeploying
+const APK_PUBLIC_AT_ISO = '2027-01-05T00:00:00+05:30';
+const APK_PUBLIC_AT_MS = Date.parse(APK_PUBLIC_AT_ISO);
 const IS_APK_DOWNLOAD_PLACEHOLDER = /YOUR_GITHUB_USERNAME|YOUR_APK_REPO/i.test(APK_DOWNLOAD_URL);
 
 const TERMINAL_ORDER_STATUSES = new Set([
@@ -3578,6 +3581,12 @@ async function handleNativeDeepLink(rawQuery) {
   }
 }
 
+function isApkDownloadLive(nowMs = Date.now()) {
+  if (IS_APK_DOWNLOAD_PLACEHOLDER) return false;
+  if (Number.isFinite(APK_PUBLIC_AT_MS) && nowMs < APK_PUBLIC_AT_MS) return false;
+  return true;
+}
+
 function setupWebDownloadAppLinks() {
   const els = document.querySelectorAll('[data-download-app-link], .web-only-download-app');
   if (isNativeApp()) {
@@ -3596,14 +3605,32 @@ function setupWebDownloadAppLinks() {
     }
   })();
 
+  const liveNow = Boolean(safeUrl) && isApkDownloadLive();
+
   document.querySelectorAll('[data-download-app-link]').forEach((linkEl) => {
-    if (safeUrl) linkEl.setAttribute('href', safeUrl);
+    if (liveNow) {
+      linkEl.setAttribute('href', safeUrl);
+      linkEl.setAttribute('target', '_blank');
+      linkEl.setAttribute('rel', 'noopener noreferrer');
+      linkEl.setAttribute('aria-disabled', 'false');
+    } else {
+      linkEl.setAttribute('href', '#');
+      linkEl.removeAttribute('target');
+      linkEl.setAttribute('aria-disabled', 'true');
+    }
+    const tagEl = linkEl.querySelector('.hero-download-app-tag');
+    if (tagEl) {
+      tagEl.innerText = liveNow ? 'Android APK' : 'Live 5 Jan';
+    }
     if (!linkEl._downloadAppBound) {
       linkEl._downloadAppBound = true;
       linkEl.addEventListener('click', (e) => {
-        if (IS_APK_DOWNLOAD_PLACEHOLDER || !safeUrl) {
+        if (!safeUrl || !isApkDownloadLive()) {
           e.preventDefault();
-          showQuotaOrAuthNotice('Android APK download link will be added soon! Check back shortly.', false, true);
+          const msg = IS_APK_DOWNLOAD_PLACEHOLDER
+            ? 'Android APK download link will be added soon! Check back shortly.'
+            : 'Android App is launching on 5 Jan 2027! Download will activate automatically then.';
+          showQuotaOrAuthNotice(msg, false, true);
         }
       });
     }
