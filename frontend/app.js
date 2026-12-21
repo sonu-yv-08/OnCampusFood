@@ -1,7 +1,7 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 import { getExactProductImage } from './productImages.js';
 import { detectSingleHumanFace } from './faceCheck.js';
-import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail } from './colleges.js';
+import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail, getDetectedCollegeForEmail } from './colleges.js';
 const FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again or try after sometime.';
 
 function safeReadJson(key, fallback) {
@@ -1538,6 +1538,39 @@ if (currentUser && !localStorage.getItem('hb_token')) {
   try { localStorage.removeItem('hb_user'); } catch {}
 }
 let activeCollege = getSelectedCollege(DEFAULT_COLLEGE);
+
+function getUserCollegeLockInfo(user = currentUser) {
+  if (!user || user.role === 'admin') {
+    return { locked: false, college: '', allowedColleges: [] };
+  }
+  const matches = getMatchingCollegesForEmail(user.email || '');
+  if (matches.length === 1) {
+    return { locked: true, college: matches[0], allowedColleges: matches };
+  }
+  if (user.collegeLocked === true && String(user.college || '').trim()) {
+    const col = String(user.college).trim();
+    return { locked: true, college: col, allowedColleges: [col] };
+  }
+  return { locked: false, college: String(user.college || '').trim(), allowedColleges: matches };
+}
+
+function enforceLockedCollegeFromUser(user = currentUser) {
+  const info = getUserCollegeLockInfo(user);
+  if (info.locked && info.college) {
+    if (user) {
+      user.college = info.college;
+      user.collegeLocked = true;
+      user.detectedCollege = info.college;
+      user.allowedColleges = info.allowedColleges;
+      try { localStorage.setItem('hb_user', JSON.stringify(user)); } catch {}
+    }
+    activeCollege = setSelectedCollege(info.college);
+    return info.college;
+  }
+  return '';
+}
+
+enforceLockedCollegeFromUser(currentUser);
 let allFood = [];
 let activeCategory = 'All';
 let cart = [];
@@ -2347,21 +2380,34 @@ function showCollegeSoonNotice(collegeName = '') {
 function renderCollegePickerList(query = '') {
   const listEl = document.getElementById('college-picker-list');
   if (!listEl) return;
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  if (lockInfo.locked && lockInfo.college) {
+    const dom = (COLLEGE_EMAIL_DOMAINS[lockInfo.college] || [])[0] || '';
+    listEl.innerHTML = `<div class="nav-college-option active is-locked" aria-selected="true" aria-disabled="true">
+      <span class="nav-college-opt-row">
+        <span class="nav-college-opt-name">🔒 ${escapeHtml(lockInfo.college)}</span>
+        <span class="nav-college-lock-badge">Locked to Email</span>
+      </span>
+      ${dom ? `<span class="nav-college-opt-domain">@${escapeHtml(dom)}</span>` : ''}
+    </div>`;
+    return;
+  }
+  const sourceColleges = lockInfo.allowedColleges.length > 1 ? lockInfo.allowedColleges : COLLEGES;
   const q = String(query || '').trim().toLowerCase();
   const matches = q
-    ? COLLEGES.filter(c => {
+    ? sourceColleges.filter(c => {
         if (c.toLowerCase().includes(q)) return true;
         const ds = COLLEGE_EMAIL_DOMAINS[c] || [];
         return ds.some(d => d.toLowerCase().includes(q));
       })
-    : COLLEGES;
+    : sourceColleges;
 
   if (!matches.length) {
     listEl.innerHTML = `<div class="nav-college-empty">No college found for "${escapeHtml(query)}"</div>`;
     return;
   }
 
-  const showReset = !q || 'select college'.includes(q) || 'all colleges'.includes(q);
+  const showReset = lockInfo.allowedColleges.length <= 1 && (!q || 'select college'.includes(q) || 'all colleges'.includes(q));
   const resetHtml = showReset
     ? `<button type="button" class="nav-college-option${!activeCollege ? ' active' : ''}" role="option" aria-selected="${!activeCollege}" onclick="selectCollegeFromPicker('')">
       <span class="nav-college-opt-name">Select College</span>
@@ -2370,7 +2416,8 @@ function renderCollegePickerList(query = '') {
     : '';
 
   listEl.innerHTML = resetHtml + matches.map(c => {
-    const live = isCollegeLive(c);
+    const isAllowedForUser = lockInfo.allowedColleges.length > 1;
+    const live = isAllowedForUser || isCollegeLive(c);
     const isSelected = live && c === activeCollege;
     const dom = (COLLEGE_EMAIL_DOMAINS[c] || [])[0] || '';
     const safeJs = escapeHtml(c.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
@@ -2405,6 +2452,12 @@ function positionCollegePickerPanel() {
 
 function toggleCollegePicker(event) {
   if (event) event.stopPropagation();
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  if (lockInfo.locked && lockInfo.college) {
+    closeCollegePicker();
+    showQuotaOrAuthNotice(`Your college is locked to ${lockInfo.college} based on your college email ID.`, false, true);
+    return;
+  }
   const panel = document.getElementById('college-picker-panel');
   const btn = document.getElementById('college-picker-btn');
   const searchEl = document.getElementById('college-search-input');
@@ -2434,7 +2487,18 @@ function closeCollegePicker() {
 }
 
 function selectCollegeFromPicker(college) {
-  if (college && !isCollegeLive(college)) {
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  if (lockInfo.locked && lockInfo.college) {
+    closeCollegePicker();
+    showQuotaOrAuthNotice(`Your college is locked to ${lockInfo.college} based on your college email ID.`, false, true);
+    return;
+  }
+  if (lockInfo.allowedColleges.length > 1) {
+    if (!college || !lockInfo.allowedColleges.some(c => c.toLowerCase() === String(college).toLowerCase())) {
+      showQuotaOrAuthNotice(`Your email ID only allows: ${lockInfo.allowedColleges.join(' or ')}.`, false);
+      return;
+    }
+  } else if (college && !isCollegeLive(college)) {
     showCollegeSoonNotice(college);
     return;
   }
@@ -2466,16 +2530,53 @@ function handleCollegeSearch(query = '') {
 }
 
 function syncCollegeDropdownUI() {
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  if (lockInfo.locked && lockInfo.college) {
+    activeCollege = setSelectedCollege(lockInfo.college);
+  }
   const sel = document.getElementById('college-selector');
+  const pickerBtn = document.getElementById('college-picker-btn');
+  const pickerLbl = document.getElementById('college-picker-label');
+  const caret = pickerBtn?.querySelector('.nav-college-caret');
   if (sel) {
     renderCollegeSelectOptions(sel, activeCollege);
-    const pickerLbl = document.getElementById('college-picker-label');
-    if (pickerLbl) pickerLbl.innerText = activeCollege || 'Select College';
+    sel.disabled = Boolean(lockInfo.locked && lockInfo.college);
+  }
+  if (pickerLbl) {
+    pickerLbl.innerText = lockInfo.locked && lockInfo.college
+      ? `🔒 ${lockInfo.college}`
+      : (activeCollege || 'Select College');
+  }
+  if (pickerBtn) {
+    const isLocked = Boolean(lockInfo.locked && lockInfo.college);
+    pickerBtn.disabled = isLocked;
+    pickerBtn.classList.toggle('is-college-locked', isLocked);
+    pickerBtn.setAttribute('aria-disabled', isLocked ? 'true' : 'false');
+    pickerBtn.title = isLocked
+      ? `Auto-locked to ${lockInfo.college} from your college email ID (non-changeable)`
+      : 'Select College';
+    if (isLocked) closeCollegePicker();
+  }
+  if (caret) {
+    caret.classList.toggle('hidden', Boolean(lockInfo.locked && lockInfo.college));
   }
 }
 
 function handleCollegeChange(newCollege) {
-  if (newCollege && !isCollegeLive(newCollege)) {
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  if (lockInfo.locked && lockInfo.college) {
+    activeCollege = setSelectedCollege(lockInfo.college);
+    syncCollegeDropdownUI();
+    showQuotaOrAuthNotice(`Your college is locked to ${lockInfo.college} based on your college email ID.`, false, true);
+    return;
+  }
+  if (lockInfo.allowedColleges.length > 1) {
+    if (!newCollege || !lockInfo.allowedColleges.some(c => c.toLowerCase() === String(newCollege).toLowerCase())) {
+      syncCollegeDropdownUI();
+      showQuotaOrAuthNotice(`Your email ID only allows: ${lockInfo.allowedColleges.join(' or ')}.`, false);
+      return;
+    }
+  } else if (newCollege && !isCollegeLive(newCollege)) {
     showCollegeSoonNotice(newCollege);
     syncCollegeDropdownUI();
     return;
@@ -2637,7 +2738,10 @@ function openProfileModal() {
   if (!modal) return;
 
   customerProfilePhotoDataUrl = currentUser.profilePhoto || '';
-  const userCollege = getSelectedCollege(currentUser.college || activeCollege);
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  const userCollege = lockInfo.locked && lockInfo.college
+    ? lockInfo.college
+    : getSelectedCollege(currentUser.college || activeCollege);
   const role = currentUser.role || 'customer';
 
   document.getElementById('profile-name').value = currentUser.name || '';
@@ -2648,7 +2752,31 @@ function openProfileModal() {
   }
   document.getElementById('profile-role').value = role.toUpperCase();
   document.getElementById('profile-phone').value = getProfilePhoneNumber(currentUser);
-  renderCollegeSelectOptions(document.getElementById('profile-college'), userCollege);
+  const profileCollegeEl = document.getElementById('profile-college');
+  const profileCollegeLbl = document.querySelector('label[for="profile-college"]');
+  if (profileCollegeEl) {
+    if (lockInfo.locked && lockInfo.college) {
+      profileCollegeEl.innerHTML = `<option value="${escapeHtml(lockInfo.college)}">🔒 ${escapeHtml(lockInfo.college)}</option>`;
+      profileCollegeEl.value = lockInfo.college;
+      profileCollegeEl.disabled = true;
+      profileCollegeEl.title = `Auto-locked to ${lockInfo.college} based on your college email ID (non-changeable)`;
+      if (profileCollegeLbl) profileCollegeLbl.innerText = `College (Locked to ${lockInfo.college})`;
+    } else if (lockInfo.allowedColleges.length > 1) {
+      const chosen = lockInfo.allowedColleges.find(c => c.toLowerCase() === String(userCollege || '').toLowerCase()) || lockInfo.allowedColleges[0];
+      profileCollegeEl.innerHTML = lockInfo.allowedColleges
+        .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+        .join('');
+      profileCollegeEl.value = chosen;
+      profileCollegeEl.disabled = false;
+      profileCollegeEl.title = 'Choose from campuses matching your official email domain';
+      if (profileCollegeLbl) profileCollegeLbl.innerText = 'College (Matching your email domain)';
+    } else {
+      renderCollegeSelectOptions(profileCollegeEl, userCollege);
+      profileCollegeEl.disabled = false;
+      profileCollegeEl.title = '';
+      if (profileCollegeLbl) profileCollegeLbl.innerText = 'College';
+    }
+  }
 
   document.getElementById('profile-tower').value = currentUser.hostelTower || '';
   document.getElementById('profile-room').value = currentUser.roomNumber || '';
@@ -2699,7 +2827,13 @@ async function saveUserProfile(e) {
   const name = document.getElementById('profile-name').value.trim();
   const rawPhone = document.getElementById('profile-phone').value.trim();
   const phone = normalizeIndianPhone(rawPhone);
-  const college = setSelectedCollege(document.getElementById('profile-college').value);
+  const lockInfo = getUserCollegeLockInfo(currentUser);
+  const rawSelectedCollege = String(document.getElementById('profile-college')?.value || '').trim();
+  const targetCollegeVal = lockInfo.locked && lockInfo.college ? lockInfo.college : rawSelectedCollege;
+  if (!lockInfo.locked && lockInfo.allowedColleges.length > 1 && targetCollegeVal && !lockInfo.allowedColleges.some(c => c.toLowerCase() === targetCollegeVal.toLowerCase())) {
+    return showQuotaOrAuthNotice(`Your email ID only allows: ${lockInfo.allowedColleges.join(' or ')}.`, false);
+  }
+  const college = setSelectedCollege(targetCollegeVal);
   const hostelTower = document.getElementById('profile-tower').value.trim();
   const roomNumber = document.getElementById('profile-room').value.trim();
   const shopName = document.getElementById('profile-shop').value.trim();
@@ -2755,7 +2889,7 @@ async function saveUserProfile(e) {
       const { newPassword: _omitPass, ...safeLocalFields } = updatedFields;
       const serverPhoto = data?.user?.profilePhoto !== undefined
         ? String(data.user.profilePhoto || '')
-        : (data?.photoSaved === false ? String(currentUser.profilePhoto || '') : resolvedPhoto);
+        : (data?.photoSaved === false ? String(currentUser.profilePhoto || '') : resolvedPhotoUrl);
       currentUser = {
         ...currentUser,
         ...data.user,
@@ -3093,10 +3227,11 @@ async function finishGoogleBackendLogin(googleUser) {
   sessionStorage.removeItem('ocf_stay_storefront');
   localStorage.setItem('hb_user', JSON.stringify(data.user));
   if (data.token) localStorage.setItem('hb_token', data.token);
-  currentUser = data.user;
-  if (typeof currentUser?.college === 'string' && currentUser.college) {
-    activeCollege = setSelectedCollege(currentUser.college);
-  }
+    currentUser = data.user;
+    enforceLockedCollegeFromUser(currentUser);
+    if (!getUserCollegeLockInfo(currentUser).locked && typeof currentUser?.college === 'string' && currentUser.college) {
+      activeCollege = setSelectedCollege(currentUser.college);
+    }
   closeModals();
   updateUIByRole();
   fetchFood();
@@ -3232,7 +3367,7 @@ async function handleEmailVerificationReturnIfAny(customParams = null) {
 
     if (!verStatus.emailVerified) {
       try {
-        const linkRes = await completeAppwriteEmailLinkFromUrl();
+        const linkRes = await completeAppwriteEmailLinkFromUrl(customParams);
         if (linkRes?.emailVerified) {
           verStatus = {
             emailVerified: true,
@@ -3386,6 +3521,7 @@ async function validateSessionOnLoad() {
     const { ok, data } = await parseJsonSafe(res);
     if (ok && data?.user) {
       currentUser = data.user;
+      enforceLockedCollegeFromUser(currentUser);
       try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
       updateUIByRole();
     }
@@ -3436,7 +3572,8 @@ async function handleNativeDeepLink(rawQuery) {
 }
 
 async function initApp() {
-  if (activeCollege && !isCollegeLive(activeCollege)) {
+  const lockedAtBoot = enforceLockedCollegeFromUser(currentUser);
+  if (!lockedAtBoot && activeCollege && !isCollegeLive(activeCollege)) {
     activeCollege = setSelectedCollege('');
   }
   if (redirectByRoleIfNeeded()) return;
@@ -3469,10 +3606,13 @@ async function initApp() {
   const emailEl = document.getElementById('auth-email');
   if (emailEl) {
     emailEl.addEventListener('input', () => {
-      if (authMode === 'register' && isSignupEmailVerified) {
-        const currentTyped = emailEl.value.trim().toLowerCase();
-        if (currentTyped !== verifiedSignupEmail) {
-          resetSignupVerificationState();
+      if (authMode === 'register') {
+        syncSignupDetectedCollegeUI();
+        if (isSignupEmailVerified) {
+          const currentTyped = emailEl.value.trim().toLowerCase();
+          if (currentTyped !== verifiedSignupEmail) {
+            resetSignupVerificationState();
+          }
         }
       }
     });
@@ -3749,7 +3889,8 @@ async function submitBecomeSeller(e) {
       false
     );
   }
-  const matchedSellerCollege = allowedSellerColleges.find(
+  const detectedSellerCollege = allowedSellerColleges.length === 1 ? allowedSellerColleges[0] : '';
+  const matchedSellerCollege = detectedSellerCollege || allowedSellerColleges.find(
     c => c.toLowerCase() === String(activeCollege || currentUser?.college || '').trim().toLowerCase()
   );
   if (!matchedSellerCollege) {
@@ -3880,6 +4021,81 @@ function setSignupVerifiedConfirmed(uid, email, proof = '') {
   }
 }
 
+function syncSignupDetectedCollegeUI() {
+  const regFields = document.getElementById('register-fields');
+  const emailEl = document.getElementById('auth-email');
+  if (!regFields || !emailEl) return;
+
+  let box = document.getElementById('auth-detected-college-box');
+  if (authMode !== 'register') {
+    if (box) box.classList.add('hidden');
+    return;
+  }
+
+  const typedEmail = String(emailEl.value || '').trim().toLowerCase();
+  const matches = typedEmail.includes('@') ? getMatchingCollegesForEmail(typedEmail) : [];
+  if (!matches.length) {
+    if (box) box.classList.add('hidden');
+    return;
+  }
+
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'auth-detected-college-box';
+    box.className = 'auth-detected-college-box';
+    const otpSection = document.getElementById('otp-section');
+    if (otpSection && otpSection.parentNode) {
+      otpSection.parentNode.insertBefore(box, otpSection);
+    } else {
+      regFields.appendChild(box);
+    }
+  }
+
+  if (matches.length === 1) {
+    const colName = matches[0];
+    box.innerHTML = `<span class="auth-detected-college-lock" aria-hidden="true">🔒</span><div class="auth-detected-college-copy"><strong>${escapeHtml(colName)}</strong><small>Auto-detected from your college email &amp; locked</small></div>`;
+    box.classList.remove('hidden');
+  } else {
+    const prevSel = document.getElementById('auth-detected-college-select');
+    const prevVal = prevSel ? String(prevSel.value || '').trim() : String(activeCollege || '').trim();
+    const chosen = matches.find(c => c.toLowerCase() === prevVal.toLowerCase()) || matches[0];
+    box.innerHTML = `<span class="auth-detected-college-lock" aria-hidden="true">🏫</span><div class="auth-detected-college-copy"><small>Select campus matching your email domain:</small><select id="auth-detected-college-select" class="auth-detected-college-select">${matches.map(c => `<option value="${escapeHtml(c)}"${c === chosen ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select></div>`;
+    box.classList.remove('hidden');
+  }
+}
+
+function getSignupResolvedCollege(email, role) {
+  const matches = getMatchingCollegesForEmail(email);
+  if (matches.length === 1) {
+    return { ok: true, college: matches[0], locked: true, matches };
+  }
+  if (matches.length > 1) {
+    const selVal = String(document.getElementById('auth-detected-college-select')?.value || '').trim();
+    const candidate = selVal || String(activeCollege || '').trim();
+    const matched = matches.find(c => c.toLowerCase() === candidate.toLowerCase());
+    if (!matched) {
+      return { ok: false, message: `Please select your campus matching your email ID (${matches.join(' or ')}).`, matches };
+    }
+    return { ok: true, college: matched, locked: false, matches };
+  }
+  if (role === 'seller') {
+    return {
+      ok: false,
+      message: 'Only official college email IDs can register as a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
+      matches
+    };
+  }
+  if (activeCollege && !isEmailAllowedForCollege(email, activeCollege)) {
+    const hint = getCollegeEmailHint(activeCollege);
+    return {
+      ok: false,
+      message: `For ${activeCollege}, please use your official college email (${hint}).`,
+      matches
+    };
+  }
+  return { ok: true, college: String(activeCollege || '').trim(), locked: false, matches };
+}
+
 function openAuthModal(mode, opts = {}) {
   const prevMode = authMode;
   if (prevMode === 'register' && mode !== 'register') {
@@ -3949,11 +4165,14 @@ function openAuthModal(mode, opts = {}) {
   if (isRegister) {
     restoreSignupDraftFields(opts.overrideEmail || '');
     resetSignupVerificationState();
+    syncSignupDetectedCollegeUI();
     const currentTypedEmail = (document.getElementById('auth-email')?.value || '').trim().toLowerCase();
     if (currentTypedEmail) {
       verifyEmailClickStatus(true);
     }
   } else {
+    const detBox = document.getElementById('auth-detected-college-box');
+    if (detBox) detBox.classList.add('hidden');
     if (!opts.preserveEmail) {
       const emailEl = document.getElementById('auth-email');
       if (emailEl && prevMode === 'register') emailEl.value = '';
@@ -4041,6 +4260,10 @@ async function handleGoogleSignIn() {
     localStorage.setItem('hb_user', JSON.stringify(data.user));
     if (data.token) localStorage.setItem('hb_token', data.token);
     currentUser = data.user;
+    enforceLockedCollegeFromUser(currentUser);
+    if (!getUserCollegeLockInfo(currentUser).locked && typeof currentUser?.college === 'string' && currentUser.college.trim()) {
+      activeCollege = setSelectedCollege(currentUser.college);
+    }
     closeModals();
     updateUIByRole();
     fetchFood();
@@ -4085,12 +4308,12 @@ async function sendEmailVerificationLink() {
     let res = null;
     try {
       // Single fast request: /send-verification checks duplicate email (409) & sends scanner-proof 60m link.
-      // Tight 6s timeout avoids long "Sending..." hangs if SMTP is slow or blocked on host.
+      // Matches backend mailer hard timeout (10s) to avoid premature abort + duplicate Appwrite email.
       const beRes = await fetchWithTimeout(`${API_URL}/auth/send-verification`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
-      }, 6000);
+      }, 11500);
       const beParsed = await parseJsonSafe(beRes);
       if (beRes.status === 409) {
         redirectToLoginForExistingEmail(email, beParsed.data?.message || 'This email is already registered. Please log in.');
@@ -4226,7 +4449,7 @@ async function handleAuth(e) {
     submitBtn.innerText = 'Sending Reset Link...';
 
     try {
-      // Call backend forgot-password first with tight 6s timeout (avoids long hang if SMTP is slow/blocked)
+      // Call backend forgot-password first with 11.5s timeout matching mailer hard timeout (10s)
       let fbRes = null;
       let fbParsed = { ok: false, status: 503, data: {} };
       try {
@@ -4234,7 +4457,7 @@ async function handleAuth(e) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email })
-        }, 6000);
+        }, 11500);
         fbParsed = await parseJsonSafe(fbRes);
       } catch {
         // Timeout or transient network failure -> fall back to Appwrite recovery immediately
@@ -4301,8 +4524,8 @@ async function handleAuth(e) {
       if (data.token) localStorage.setItem('hb_token', data.token);
       localStorage.setItem('hb_user', JSON.stringify(data.user));
       currentUser = data.user;
-
-      if (typeof currentUser?.college === 'string' && currentUser.college.trim()) {
+      enforceLockedCollegeFromUser(currentUser);
+      if (!getUserCollegeLockInfo(currentUser).locked && typeof currentUser?.college === 'string' && currentUser.college.trim()) {
         activeCollege = setSelectedCollege(currentUser.college);
       }
 
@@ -4353,24 +4576,11 @@ async function handleAuth(e) {
   const termsCheckbox = document.getElementById('auth-terms-agree');
 
   if (!name) return showQuotaOrAuthNotice('Please enter your full name.', false);
-  if (role === 'seller') {
-    const sellerColleges = getMatchingCollegesForEmail(email);
-    if (!sellerColleges.length) {
-      return showQuotaOrAuthNotice(
-        'Only official college email IDs can register as a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
-        false
-      );
-    }
-    if (!activeCollege || !sellerColleges.some(c => c.toLowerCase() === activeCollege.toLowerCase())) {
-      return showQuotaOrAuthNotice(
-        `Your seller email ID only allows: ${sellerColleges.join(' or ')}. Please select that college.`,
-        false
-      );
-    }
-  } else if (activeCollege && !isEmailAllowedForCollege(email, activeCollege)) {
-    const hint = getCollegeEmailHint(activeCollege);
-    return showQuotaOrAuthNotice(`For ${activeCollege}, please use your official college email (${hint}).`, false);
+  const signupCollegeInfo = getSignupResolvedCollege(email, role);
+  if (!signupCollegeInfo.ok) {
+    return showQuotaOrAuthNotice(signupCollegeInfo.message, false);
   }
+  const resolvedSignupCollege = signupCollegeInfo.college;
   if (!phone) {
     return showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number.', false);
   }
@@ -4404,7 +4614,7 @@ async function handleAuth(e) {
       isEmailVerified: true,
       agreedToTerms: true,
       role,
-      college: activeCollege,
+      college: resolvedSignupCollege,
       hostelTower,
       roomNumber,
       shopName
@@ -4734,10 +4944,16 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
 function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
+    const lockInfo = getUserCollegeLockInfo(currentUser);
     const colLabel = getSelectedCollege(activeCollege) || 'your selected college';
-    const emptyMsg = activeCategory === 'Marketplace'
-      ? `No Marketplace products added by sellers for ${escapeHtml(colLabel)} yet.`
-      : `No products listed for ${escapeHtml(colLabel)} right now.`;
+    let emptyMsg = '';
+    if (activeCategory === 'Marketplace') {
+      emptyMsg = `No Marketplace products added by sellers for ${escapeHtml(colLabel)} yet.`;
+    } else if (lockInfo.locked && lockInfo.college && !isCollegeLive(lockInfo.college)) {
+      emptyMsg = `${escapeHtml(lockInfo.college)} is auto-locked to your college email ID. No products are live on this campus yet — check back soon!`;
+    } else {
+      emptyMsg = `No products listed for ${escapeHtml(colLabel)} right now.`;
+    }
     grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">${emptyMsg}</p></div>`;
     return;
   }

@@ -1041,14 +1041,16 @@
           return [];
         }
         const preferredClean = String(preferredVal || '').trim();
-        const chosen = allowed.find(c => c.toLowerCase() === preferredClean.toLowerCase()) || allowed[0];
+        const chosen = allowed.length === 1
+          ? allowed[0]
+          : (allowed.find(c => c.toLowerCase() === preferredClean.toLowerCase()) || allowed[0]);
         selectEl.innerHTML = allowed
-          .map(c => `<option value="${escapeOpt(c)}">${escapeOpt(c)}</option>`)
+          .map(c => `<option value="${escapeOpt(c)}">${allowed.length === 1 ? '🔒 ' : ''}${escapeOpt(c)}</option>`)
           .join('');
         selectEl.value = chosen;
         selectEl.disabled = allowed.length === 1;
         selectEl.title = allowed.length === 1
-          ? 'Locked to the college matching your login email domain'
+          ? 'Locked to the college matching your login email domain (non-changeable)'
           : 'Choose from campuses matching your login email domain';
         return allowed;
       }
@@ -1058,17 +1060,32 @@
       return null;
     }
 
+    function enforceLockedSellerCollege() {
+      if (!currentUser || currentUser.role === 'admin') return '';
+      const allowed = getMatchingCollegesForEmail(currentUser.email || '');
+      if (allowed.length === 1) {
+        const lockedCol = allowed[0];
+        currentUser.college = lockedCol;
+        currentUser.collegeLocked = true;
+        try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+        setSelectedCollege(lockedCol);
+        return lockedCol;
+      }
+      return '';
+    }
+
     function lockSellerCollegeDropdown(collegeVal) {
+      const enforced = enforceLockedSellerCollege();
       const sel = document.getElementById('seller-product-college');
       if (!sel) return;
-      const lockedCol = String(currentUser?.college || collegeVal || '').trim();
+      const lockedCol = String(enforced || currentUser?.college || collegeVal || '').trim();
       const allowed = applyRestrictedSellerCollegeOptions(sel, lockedCol);
       const lbl = document.querySelector('label[for="seller-product-college"]');
       if (Array.isArray(allowed)) {
         if (!allowed.length) {
           if (lbl) lbl.innerText = 'Target College * (College email ID required)';
         } else if (allowed.length === 1) {
-          if (lbl) lbl.innerText = `Target College * (Locked to ${allowed[0]})`;
+          if (lbl) lbl.innerText = `Target College * (🔒 Locked to ${allowed[0]})`;
         } else if (lbl) {
           lbl.innerText = 'Target College * (Matching your email domain)';
         }
@@ -2071,10 +2088,20 @@
       document.getElementById('sprof-name').value = currentUser.name || '';
       document.getElementById('sprof-shop').value = currentUser.shopName || '';
       document.getElementById('sprof-phone').value = currentUser.phone || '';
-      applyRestrictedSellerCollegeOptions(
+      const allowedProfCols = applyRestrictedSellerCollegeOptions(
         document.getElementById('sprof-college'),
         currentUser.college || getSelectedCollege(DEFAULT_COLLEGE)
       );
+      const sprofColLbl = document.querySelector('label[for="sprof-college"]');
+      if (sprofColLbl) {
+        if (Array.isArray(allowedProfCols) && allowedProfCols.length === 1) {
+          sprofColLbl.innerText = `Default College (🔒 Locked to ${allowedProfCols[0]})`;
+        } else if (Array.isArray(allowedProfCols) && allowedProfCols.length > 1) {
+          sprofColLbl.innerText = 'Default College (Matching your email domain)';
+        } else {
+          sprofColLbl.innerText = 'Default College';
+        }
+      }
 
       const p1 = document.getElementById('sprof-new-password');
       const p2 = document.getElementById('sprof-confirm-password');
@@ -2145,13 +2172,15 @@
       const shopName = document.getElementById('sprof-shop').value.trim();
       const rawPhone = document.getElementById('sprof-phone').value.trim();
       const phone = normalizeIndianPhone(rawPhone);
-      const rawCollegeVal = String(document.getElementById('sprof-college').value || '').trim();
+      let rawCollegeVal = String(document.getElementById('sprof-college').value || '').trim();
       if (currentUser?.role !== 'admin') {
         const allowedCols = getMatchingCollegesForEmail(currentUser?.email || '');
         if (!allowedCols.length) {
           return alert('Only official college email IDs can select a college. Normal email accounts (like Gmail/Yahoo) are not allowed.');
         }
-        if (!allowedCols.some(c => c.toLowerCase() === rawCollegeVal.toLowerCase())) {
+        if (allowedCols.length === 1) {
+          rawCollegeVal = allowedCols[0];
+        } else if (!allowedCols.some(c => c.toLowerCase() === rawCollegeVal.toLowerCase())) {
           return alert(`You can only choose the college matching your login email (${allowedCols.join(' or ')}).`);
         }
       }
@@ -2528,7 +2557,12 @@
       const btn = document.getElementById('publish-dish-btn');
       const presetVal = document.getElementById('food-preset').value;
       const isOther = presetVal === 'OTHER';
-      const targetCollege = String(document.getElementById('seller-product-college').value || '').trim();
+      const allowedForProd = currentUser?.role === 'admin'
+        ? null
+        : getMatchingCollegesForEmail(currentUser?.email || '');
+      const targetCollege = Array.isArray(allowedForProd) && allowedForProd.length === 1
+        ? allowedForProd[0]
+        : String(document.getElementById('seller-product-college').value || '').trim();
       const presetNameLocked = !isOther && presetVal ? presetVal.split('|')[0].trim() : '';
       const dishName = presetNameLocked || document.getElementById('food-name').value.trim();
       const dishPrice = Number(document.getElementById('food-price').value);
@@ -3346,6 +3380,7 @@
           return;
         }
         currentUser = { ...currentUser, ...data.user };
+        enforceLockedSellerCollege();
         try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
         sellerProfilePhotoDataUrl = currentUser.profilePhoto || '';
         sellerHumanFaceVerified = Boolean(currentUser.profilePhoto && currentUser.hasHumanFace);

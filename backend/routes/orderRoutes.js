@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const jwt = require('jsonwebtoken');
 const { TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
+const { resolveCollegeForUserRecord } = require('../collegeMatcher');
 
 const router = express.Router();
 
@@ -113,7 +114,10 @@ async function getCallerUser(req) {
   const dbRole = String(user.role || '').trim().toLowerCase() || 'customer';
   const isAdmin = ADMIN_EMAIL_SET.has(email);
   const role = isAdmin ? 'admin' : (dbRole === 'seller' ? 'seller' : 'customer');
-  return { ...user, role };
+  const resolvedCollege = isAdmin
+    ? String(user.college || '').trim()
+    : resolveCollegeForUserRecord(email, user.college).college;
+  return { ...user, role, college: resolvedCollege };
 }
 
 function parseOrderSellerIds(order, parsedItems = []) {
@@ -418,7 +422,7 @@ router.post('/place', authenticate, async (req, res) => {
       customerId: callerId,
       customerName: String(customerName || caller.name || 'Student').trim().slice(0, 150),
       customerPhone: cleanCustomerPhone,
-      college: String(college || caller.college || '').trim().slice(0, 150),
+      college: String(caller.role !== 'admin' && caller.college ? caller.college : (college || caller.college || '')).trim().slice(0, 150),
       deliveryAddress: String(deliveryAddress || '').trim().slice(0, 255),
       items: serializedItems,
       sellerId: resolvedSellerIds[0] ? String(resolvedSellerIds[0]).slice(0, 100) : 'campus_store',

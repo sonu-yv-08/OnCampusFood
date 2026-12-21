@@ -3077,6 +3077,85 @@ input:focus, select:focus {
   cursor: pointer;
 }
 
+.nav-college-trigger.is-college-locked,
+.nav-college-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.92;
+  background: #f5ede3;
+  border-color: #d6c8b7;
+  color: #1c1714;
+}
+
+.nav-college-lock-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f5ede3;
+  color: #5d534b;
+  white-space: nowrap;
+}
+
+.auth-detected-college-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f5ede3;
+  border: 1px solid #e0d3c3;
+  font-size: 0.84rem;
+  color: #1c1714;
+}
+
+.auth-detected-college-box.hidden {
+  display: none !important;
+}
+
+.auth-detected-college-lock {
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.auth-detected-college-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.auth-detected-college-copy strong {
+  font-size: 0.86rem;
+  color: #1c1714;
+}
+
+.auth-detected-college-copy small {
+  font-size: 0.74rem;
+  color: #5d534b;
+}
+
+.auth-detected-college-select {
+  margin-top: 3px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #d6c8b7;
+  background: #ffffff;
+  color: #1c1714;
+  font-size: 0.84rem;
+}
+
+#profile-college:disabled,
+#sprof-college:disabled {
+  cursor: not-allowed;
+  opacity: 0.9;
+  background: #f5ede3;
+  color: #1c1714;
+}
+
 #college-picker-label {
   overflow: hidden;
   text-overflow: ellipsis;

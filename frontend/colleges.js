@@ -443,25 +443,63 @@ export function getMatchingCollegesForEmail(email = '') {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const atIdx = cleanEmail.lastIndexOf('@');
   if (atIdx === -1) return [];
-  const domain = cleanEmail.slice(atIdx + 1);
+  const domain = cleanEmail.slice(atIdx + 1).replace(/\.+$/, '');
   if (!domain) return [];
-  const matches = [];
+
+  let bestLen = 0;
+  const bestMatches = [];
   for (const [collegeName, allowedDomains] of Object.entries(COLLEGE_EMAIL_DOMAINS)) {
     if (!Array.isArray(allowedDomains) || !allowedDomains.length) continue;
-    if (allowedDomains.some(d => domain === d || domain.endsWith(`.${d}`))) {
-      matches.push(collegeName);
+    let collegeBestLen = 0;
+    for (const rawDomain of allowedDomains) {
+      const d = String(rawDomain || '').trim().toLowerCase();
+      if (!d) continue;
+      if (domain === d || domain.endsWith(`.${d}`)) {
+        if (d.length > collegeBestLen) collegeBestLen = d.length;
+      }
+    }
+    if (collegeBestLen > 0) {
+      if (collegeBestLen > bestLen) {
+        bestLen = collegeBestLen;
+        bestMatches.length = 0;
+        bestMatches.push(collegeName);
+      } else if (collegeBestLen === bestLen) {
+        bestMatches.push(collegeName);
+      }
     }
   }
-  return matches;
+  return bestMatches;
+}
+
+export function getDetectedCollegeForEmail(email = '') {
+  const matches = getMatchingCollegesForEmail(email);
+  return matches.length === 1 ? matches[0] : '';
+}
+
+export function resolveEmailCollegeInfo(email = '') {
+  const matches = getMatchingCollegesForEmail(email);
+  return {
+    matches,
+    detectedCollege: matches.length === 1 ? matches[0] : '',
+    isLocked: matches.length === 1
+  };
 }
 
 export function isEmailAllowedForCollege(email = '', college = '') {
-  const allowed = getAllowedDomainsForCollege(college);
+  const cleanCollege = String(college || '').trim();
+  const matching = getMatchingCollegesForEmail(email);
+  if (matching.length === 1) {
+    return matching[0].toLowerCase() === cleanCollege.toLowerCase();
+  }
+  if (matching.length > 1) {
+    return matching.some(c => c.toLowerCase() === cleanCollege.toLowerCase());
+  }
+  const allowed = getAllowedDomainsForCollege(cleanCollege);
   if (!allowed.length) return true;
   const cleanEmail = String(email || '').trim().toLowerCase();
   const atIdx = cleanEmail.lastIndexOf('@');
   if (atIdx === -1) return false;
-  const domain = cleanEmail.slice(atIdx + 1);
+  const domain = cleanEmail.slice(atIdx + 1).replace(/\.+$/, '');
   return allowed.some(d => domain === d || domain.endsWith(`.${d}`));
 }
 

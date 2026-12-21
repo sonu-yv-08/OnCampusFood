@@ -140,8 +140,10 @@ export async function sendAppwriteEmailLink(email) {
 
 let activeVerifyLinkPromise = null;
 
-export async function completeEmailLinkFromUrl() {
-  const params = new URLSearchParams(window.location.search);
+export async function completeEmailLinkFromUrl(customParams = null) {
+  const params = customParams instanceof URLSearchParams
+    ? customParams
+    : new URLSearchParams(window.location.search);
   const isVerifyFlow = params.get('verifyEmail') === '1';
   const userId = (params.get('userId') || params.get('uid') || '').trim();
   const secret = (params.get('secret') || params.get('token') || '').trim();

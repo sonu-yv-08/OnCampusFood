@@ -6,6 +6,11 @@ const { sdk, client, TABLES, listRows, getRow, createRow, updateRow } = require(
 const appwriteUsersApi = new sdk.Users(client);
 const { sendMail } = require('../mailer');
 const { invalidateShopStateCache } = require('./foodRoutes');
+const {
+  COLLEGE_EMAIL_DOMAINS,
+  getMatchingCollegesForEmail,
+  resolveCollegeForUserRecord
+} = require('../collegeMatcher');
 
 const router = express.Router();
 
@@ -260,6 +265,11 @@ function serializeUser(user, resolvedRole) {
   );
   const holderName = String(user.sellerUpiHolderName || user.upiHolderName || '').trim();
   const upiVal = String(user.sellerUpiId || user.upiId || '').trim();
+  const isAdminUser = role === 'admin';
+  const emailCollege = resolveCollegeForUserRecord(user.email, user.college);
+  const resolvedCollege = isAdminUser
+    ? String(user.college || '').trim()
+    : (emailCollege.locked ? emailCollege.college : String(user.college || '').trim());
 
   return {
     id: getDocId(user),
@@ -274,7 +284,10 @@ function serializeUser(user, resolvedRole) {
     isApproved: role === 'seller' ? Boolean(user.isApproved) : (isPendingSeller ? false : true),
     sellerRequestPending: role === 'customer' ? isPendingSeller : false,
     sellerRequestStatus: role === 'seller' ? 'approved' : (isPendingSeller ? 'pending' : 'none'),
-    college: user.college || '',
+    college: resolvedCollege,
+    collegeLocked: !isAdminUser && emailCollege.locked,
+    detectedCollege: !isAdminUser ? emailCollege.detectedCollege : '',
+    allowedColleges: isAdminUser ? null : emailCollege.allowedColleges,
     hostelTower: user.hostelTower || '',
     roomNumber: user.roomNumber || '',
     shopName: user.shopName || '',
@@ -429,7 +442,7 @@ function buildVerifyConfirmPageHtml({ token, email }) {
     <h1>Confirm Your Email</h1>
     <p>Tap the button below to verify your email for OnCampusFood:</p>
     <div class="email">${safeEmail}</div>
-    <form method="POST" action="/api/auth/verify-email-link">
+    <form method="POST" action="/api/auth/verify-email-link" onsubmit="var b=this.querySelector('button');if(b){b.disabled=true;b.textContent='Verifying...';}">
       <input type="hidden" name="token" value="${safeToken}" />
       <button type="submit">Verify My Email</button>
     </form>
@@ -463,11 +476,22 @@ async function getVerifiedCaller(req) {
 
 router.get('/me', authenticate, async (req, res) => {
   try {
-    const user = await getRow(TABLES.users, req.auth.id);
+    let user = await getRow(TABLES.users, req.auth.id);
     if (!user) {
       return res.status(401).json({ message: 'Session expired. Please login again.' });
     }
     const role = resolveRoleForUser(user, user.role, true);
+    if (role !== 'admin') {
+      const emailCollege = resolveCollegeForUserRecord(user.email, user.college);
+      if (emailCollege.locked && String(user.college || '').trim() !== emailCollege.college) {
+        try {
+          user = await safeUpdateUserRow(getDocId(user), { college: emailCollege.college });
+        } catch (syncErr) {
+          console.warn('Auto-sync college on /me skipped:', syncErr?.message || syncErr);
+          user = { ...user, college: emailCollege.college };
+        }
+      }
+    }
     if (role === 'admin' && String(req.auth?.role || '').toLowerCase() !== 'admin') {
       return res.json({ user: serializeUser(user, DEFAULT_USER_ROLE) });
     }
@@ -736,24 +760,6 @@ router.post('/check-verification', async (req, res) => {
   }
 });
 
-const COLLEGE_EMAIL_DOMAINS = require('../collegeDomains.json');
-
-function getMatchingCollegesForEmail(email) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const atIdx = cleanEmail.lastIndexOf('@');
-  if (atIdx === -1) return [];
-  const domain = cleanEmail.slice(atIdx + 1);
-  if (!domain) return [];
-  const matches = [];
-  for (const [collegeName, allowedDomains] of Object.entries(COLLEGE_EMAIL_DOMAINS || {})) {
-    if (!Array.isArray(allowedDomains) || !allowedDomains.length) continue;
-    if (allowedDomains.some(d => domain === d || domain.endsWith('.' + d))) {
-      matches.push(collegeName);
-    }
-  }
-  return matches;
-}
-
 function checkSellerCollegeEmailDomain(email, college) {
   const matching = getMatchingCollegesForEmail(email);
   if (!matching.length) {
@@ -761,6 +767,9 @@ function checkSellerCollegeEmailDomain(email, college) {
       ok: false,
       message: 'Only official college email IDs can register as a seller or choose a college. Normal email accounts (like Gmail/Yahoo) are not allowed.'
     };
+  }
+  if (matching.length === 1) {
+    return { ok: true, college: matching[0], matching };
   }
   const cleanCollege = String(college || '').trim();
   if (!cleanCollege) {
@@ -780,9 +789,24 @@ function checkSellerCollegeEmailDomain(email, college) {
 }
 
 function checkCollegeEmailDomain(email, college) {
+  const matching = getMatchingCollegesForEmail(email);
+  if (matching.length === 1) {
+    return { ok: true, college: matching[0], locked: true };
+  }
   const cleanCollege = String(college || '').trim();
+  if (matching.length > 1) {
+    if (!cleanCollege) return { ok: true, college: '', locked: false };
+    const canonical = matching.find(c => c.toLowerCase() === cleanCollege.toLowerCase());
+    if (!canonical) {
+      return {
+        ok: false,
+        message: `Your email ID only allows: ${matching.join(' or ')}.`
+      };
+    }
+    return { ok: true, college: canonical, locked: false };
+  }
   const allowed = COLLEGE_EMAIL_DOMAINS[cleanCollege];
-  if (!allowed || !allowed.length) return { ok: true };
+  if (!allowed || !allowed.length) return { ok: true, college: cleanCollege, locked: false };
   const cleanEmail = String(email || '').trim().toLowerCase();
   const atIdx = cleanEmail.lastIndexOf('@');
   const domain = atIdx === -1 ? '' : cleanEmail.slice(atIdx + 1);
@@ -794,7 +818,7 @@ function checkCollegeEmailDomain(email, college) {
       message: `For ${cleanCollege}, please use your official college email (${hint}).`
     };
   }
-  return { ok: true };
+  return { ok: true, college: cleanCollege, locked: false };
 }
 
 // Signup Form: never allows self-assigning 'admin'; defaults to 'customer'
@@ -835,13 +859,15 @@ router.post('/register', async (req, res) => {
     const requestedRole = String(role || DEFAULT_USER_ROLE).trim().toLowerCase();
     const finalRole = requestedRole === 'seller' ? 'seller' : DEFAULT_USER_ROLE;
 
-    let finalCollege = String(college || '').trim().slice(0, 150);
+    let finalCollege = String(domainCheck.college || college || '').trim().slice(0, 150);
     if (finalRole === 'seller') {
-      const sellerDomainCheck = checkSellerCollegeEmailDomain(cleanEmail, college);
+      const sellerDomainCheck = checkSellerCollegeEmailDomain(cleanEmail, finalCollege);
       if (!sellerDomainCheck.ok) {
         return res.status(400).json({ message: sellerDomainCheck.message });
       }
       finalCollege = sellerDomainCheck.college.slice(0, 150);
+    } else if (domainCheck.locked && domainCheck.college) {
+      finalCollege = domainCheck.college.slice(0, 150);
     }
 
     const hashedPassword = await bcrypt.hash(rawPassword, BCRYPT_ROUNDS);
@@ -1184,10 +1210,22 @@ router.post('/login', async (req, res) => {
     }
 
     const userId = getDocId(user);
+    let currentUserRecord = user;
+    if (role !== 'admin') {
+      const emailCollege = resolveCollegeForUserRecord(cleanEmail, user.college);
+      if (emailCollege.locked && String(user.college || '').trim() !== emailCollege.college) {
+        try {
+          currentUserRecord = await safeUpdateUserRow(userId, { college: emailCollege.college });
+        } catch (syncErr) {
+          console.warn('Auto-sync college on login skipped:', syncErr?.message || syncErr);
+          currentUserRecord = { ...user, college: emailCollege.college };
+        }
+      }
+    }
     const token = jwt.sign({ id: userId, role }, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
     res.json({
       token,
-      user: serializeUser(user, role)
+      user: serializeUser(currentUserRecord, role)
     });
   } catch (err) {
     console.error('Login Error:', err.message);
@@ -1223,9 +1261,13 @@ router.post('/google', async (req, res) => {
       return res.status(403).json({ message: 'Email mismatch with verified Google account.' });
     }
 
+    const emailCollege = resolveCollegeForUserRecord(cleanEmail, req.body.college);
     let user = await findUserByEmail(cleanEmail);
     if (!user) {
       const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), BCRYPT_ROUNDS);
+      const initialCollege = emailCollege.locked
+        ? emailCollege.college
+        : (emailCollege.allowedColleges.length > 1 ? emailCollege.college : String(req.body.college || '').trim().slice(0, 150));
       const newUser = {
         name: String(verifiedAccount.name || req.body.name || cleanEmail.split('@')[0]).trim().slice(0, 150),
         email: cleanEmail,
@@ -1236,7 +1278,7 @@ router.post('/google', async (req, res) => {
         passwordSetByUser: false,
         isEmailVerified: true,
         role: DEFAULT_USER_ROLE,
-        college: String(req.body.college || '').trim().slice(0, 150),
+        college: initialCollege.slice(0, 150),
         hostelTower: '',
         roomNumber: '',
         shopName: '',
@@ -1252,6 +1294,14 @@ router.post('/google', async (req, res) => {
     const resolved = resolveRoleForUser(user, user.role, true);
     const finalRole = resolved === 'admin' ? DEFAULT_USER_ROLE : resolved;
     const userId = getDocId(user);
+    if (!isDesignatedAdmin(cleanEmail) && emailCollege.locked && String(user.college || '').trim() !== emailCollege.college) {
+      try {
+        user = await safeUpdateUserRow(userId, { college: emailCollege.college });
+      } catch (syncErr) {
+        console.warn('Auto-sync college on Google login skipped:', syncErr?.message || syncErr);
+        user = { ...user, college: emailCollege.college };
+      }
+    }
     const token = jwt.sign({ id: userId, role: finalRole }, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
     res.json({
       token,
@@ -1300,7 +1350,18 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         updates.whatsappNumber = '';
       }
     }
-    if (req.body.college !== undefined) {
+    const emailCollegeInfo = resolveCollegeForUserRecord(existing.email, existing.college);
+    if (callerRole !== 'admin' && emailCollegeInfo.locked) {
+      const submittedCollege = req.body.college !== undefined ? String(req.body.college || '').trim() : '';
+      if (submittedCollege && submittedCollege.toLowerCase() !== emailCollegeInfo.college.toLowerCase()) {
+        return res.status(403).json({
+          message: `Your college is automatically locked to ${emailCollegeInfo.college} based on your college email ID and cannot be changed.`
+        });
+      }
+      if (String(existing.college || '').trim() !== emailCollegeInfo.college || req.body.college !== undefined) {
+        updates.college = emailCollegeInfo.college.slice(0, 150);
+      }
+    } else if (req.body.college !== undefined) {
       const nextCollege = String(req.body.college).trim().slice(0, 150);
       const existingCollege = String(existing.college || '').trim();
       const isChangingCollege = nextCollege.toLowerCase() !== existingCollege.toLowerCase();
@@ -1481,11 +1542,22 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     };
     const requestedCollege = String(req.body.college || existing.college || '').trim();
     if (!verifiedCaller.isAdmin) {
-      const sellerDomainCheck = checkSellerCollegeEmailDomain(existing.email, requestedCollege);
-      if (!sellerDomainCheck.ok) {
-        return res.status(403).json({ message: sellerDomainCheck.message });
+      const sellerEmailInfo = resolveCollegeForUserRecord(existing.email, existing.college);
+      if (sellerEmailInfo.locked) {
+        const explicitReqCol = String(req.body.college || '').trim();
+        if (explicitReqCol && explicitReqCol.toLowerCase() !== sellerEmailInfo.college.toLowerCase()) {
+          return res.status(403).json({
+            message: `Your college is automatically locked to ${sellerEmailInfo.college} based on your college email ID.`
+          });
+        }
+        reqUpdates.college = sellerEmailInfo.college.slice(0, 150);
+      } else {
+        const sellerDomainCheck = checkSellerCollegeEmailDomain(existing.email, requestedCollege);
+        if (!sellerDomainCheck.ok) {
+          return res.status(403).json({ message: sellerDomainCheck.message });
+        }
+        reqUpdates.college = sellerDomainCheck.college.slice(0, 150);
       }
-      reqUpdates.college = sellerDomainCheck.college.slice(0, 150);
     } else if (req.body.college) {
       reqUpdates.college = String(req.body.college).trim().slice(0, 150);
     }

@@ -1,7 +1,7 @@
 ﻿const express = require('express');
 const jwt = require('jsonwebtoken');
 const { sdk, TABLES, listRows, getRow, createRow, updateRow, deleteRow } = require('../appwrite');
-const COLLEGE_EMAIL_DOMAINS = require('../collegeDomains.json');
+const { getMatchingCollegesForEmail, resolveCollegeForUserRecord } = require('../collegeMatcher');
 
 const router = express.Router();
 
@@ -25,22 +25,6 @@ function invalidateShopStateCache() {
 
 function normalizeProductName(raw) {
   return String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function getMatchingCollegesForEmail(email) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const atIdx = cleanEmail.lastIndexOf('@');
-  if (atIdx === -1) return [];
-  const domain = cleanEmail.slice(atIdx + 1);
-  if (!domain) return [];
-  const matches = [];
-  for (const [collegeName, allowedDomains] of Object.entries(COLLEGE_EMAIL_DOMAINS || {})) {
-    if (!Array.isArray(allowedDomains) || !allowedDomains.length) continue;
-    if (allowedDomains.some(d => domain === d || domain.endsWith('.' + d))) {
-      matches.push(collegeName);
-    }
-  }
-  return matches;
 }
 
 function isValidRowId(id) {
@@ -232,20 +216,31 @@ router.post('/add', authenticate, async (req, res) => {
 
     let verifiedCollege = String(req.body.college || caller.college || '').trim().slice(0, 150);
     if (caller.role !== 'admin') {
-      const matchingColleges = getMatchingCollegesForEmail(caller.email);
+      const emailCollegeInfo = resolveCollegeForUserRecord(caller.email, caller.college);
+      const matchingColleges = emailCollegeInfo.allowedColleges;
       if (!matchingColleges.length) {
         return res.status(403).json({
           message: 'Only official college email accounts can publish products. Normal email IDs (like Gmail/Yahoo) are not allowed.'
         });
       }
-      const requestedCollege = String(req.body.college || caller.college || '').trim();
-      const matchedTarget = matchingColleges.find(c => c.toLowerCase() === requestedCollege.toLowerCase());
-      if (!matchedTarget) {
-        return res.status(403).json({
-          message: `You can only list products for the college matching your login email (${matchingColleges.join(' or ')}).`
-        });
+      if (emailCollegeInfo.locked) {
+        const explicitReq = String(req.body.college || '').trim();
+        if (explicitReq && explicitReq.toLowerCase() !== emailCollegeInfo.college.toLowerCase()) {
+          return res.status(403).json({
+            message: `You can only list products for your locked college (${emailCollegeInfo.college}).`
+          });
+        }
+        verifiedCollege = emailCollegeInfo.college.slice(0, 150);
+      } else {
+        const requestedCollege = String(req.body.college || caller.college || '').trim();
+        const matchedTarget = matchingColleges.find(c => c.toLowerCase() === requestedCollege.toLowerCase());
+        if (!matchedTarget) {
+          return res.status(403).json({
+            message: `You can only list products for the college matching your login email (${matchingColleges.join(' or ')}).`
+          });
+        }
+        verifiedCollege = matchedTarget.slice(0, 150);
       }
-      verifiedCollege = matchedTarget.slice(0, 150);
     }
 
     // Prevent publishing the same product more than once per seller

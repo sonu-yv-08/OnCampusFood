@@ -8,6 +8,7 @@ const ipKeyGenerator = expressRateLimitPkg.ipKeyGenerator || ((ip) => ip);
 
 const { detectMagicMime } = require('../gdrive/documentService');
 const { sanitizeLogText } = require('../gdrive/redactor');
+const { resolveCollegeForUserRecord } = require('../../collegeMatcher');
 const {
   MESSAGE_TTL_MS,
   MAX_MESSAGES_PER_COLLEGE,
@@ -40,11 +41,14 @@ function createCommunityRouter({ store, driveClient, appwrite, adminEmailSet, jw
       const email = String(user.email || '').trim().toLowerCase();
       const isAdmin = Boolean(adminEmailSet.has(email) && String(decoded.role || '').toLowerCase() === 'admin');
       const role = isAdmin ? 'admin' : (String(user.role || '').toLowerCase() === 'seller' ? 'seller' : 'customer');
+      const effectiveCollege = isAdmin
+        ? String(user.college || '').trim()
+        : resolveCollegeForUserRecord(email, user.college).college;
       req.communityUser = {
         id: String(user._id || user.id || decoded.id),
         name: String(user.name || 'Student').trim().slice(0, 80),
         shopName: String(user.shopName || '').trim().slice(0, 80),
-        college: String(user.college || '').trim().slice(0, 150),
+        college: effectiveCollege.slice(0, 150),
         role,
         isAdmin
       };
