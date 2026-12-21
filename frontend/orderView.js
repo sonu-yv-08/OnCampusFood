@@ -13,7 +13,8 @@ function escapeOrderHtml(str = '') {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function getOrderDocId(order = {}) {
@@ -112,7 +113,7 @@ export function renderOrdersCollectionHtml(orders = [], helpers = {}) {
           ${canCancel ? `
             <div class="cancel-window-box" data-cancel-order-id="${escapeOrderHtml(orderId)}">
               <span>Cancel window: <strong data-cancel-timer>${escapeOrderHtml(formatCountdown(remMs))}</strong> left</span>
-              <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${escapeOrderHtml(orderId)}')">Cancel Order</button>
+              <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${escapeOrderHtml(orderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')">Cancel Order</button>
             </div>
           ` : ''}
           ${renderChatBox({ ...o, _id: orderId }, true, viewerRole)}

@@ -195,8 +195,279 @@
     ]
   }
   </script>
+  <style>
+    /* Native App / APK Only Welcome Splash (hidden on regular web browsers) */
+    #ocf-app-welcome {
+      display: none;
+    }
+    html.ocf-native-welcome,
+    html.ocf-native-welcome body {
+      overflow: hidden !important;
+    }
+    html.ocf-native-welcome #ocf-app-welcome {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px 24px 84px;
+      background-color: var(--bg, #FAF7F2);
+      background-image: none;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.55s ease, transform 0.55s ease, visibility 0.55s ease;
+    }
+    html.ocf-native-welcome #ocf-app-welcome.is-leaving {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: scale(1.04);
+    }
+    #ocf-app-welcome .ocf-welcome-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      max-width: 310px;
+      animation: ocfWelcomeRise 0.55s ease-out both;
+    }
+    #ocf-app-welcome .ocf-welcome-food {
+      width: min(50vw, 176px);
+      height: min(50vw, 176px);
+      border-radius: 50%;
+      object-fit: cover;
+      border: 4px solid #FFFFFF;
+      box-shadow: 0 10px 24px rgba(28, 23, 20, 0.12);
+      margin-bottom: 22px;
+      animation: ocfWelcomeRise 0.55s ease-out both, ocfWelcomeFloat 3.4s ease-in-out 0.55s infinite;
+    }
+    #ocf-app-welcome .ocf-welcome-title {
+      margin: 0;
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: clamp(2.2rem, 8.5vw, 3.05rem);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: var(--espresso, #1C1714);
+      animation: ocfWelcomeRise 0.55s ease-out 0.06s both;
+    }
+    #ocf-app-welcome .ocf-welcome-rule {
+      width: 38px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--brand, #E8481D);
+      margin: 12px auto 10px;
+      animation: ocfWelcomeRise 0.6s ease-out 0.12s both;
+    }
+    #ocf-app-welcome .ocf-welcome-tagline {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 0.96rem;
+      font-weight: 600;
+      color: var(--ink-secondary, #5D534B);
+      letter-spacing: 0.01em;
+      line-height: 1.38;
+      animation: ocfWelcomeRise 0.65s ease-out 0.18s both;
+    }
+    #ocf-app-welcome .ocf-welcome-spinner {
+      position: absolute;
+      bottom: max(36px, calc(env(safe-area-inset-bottom, 0px) + 28px));
+      left: 50%;
+      width: 26px;
+      height: 26px;
+      margin-left: -13px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(232, 72, 29, 0.2);
+      border-top-color: var(--brand, #E8481D);
+      border-right-color: var(--saffron, #F59E0B);
+      animation: ocfWelcomeSpin 0.85s linear infinite;
+      pointer-events: none;
+    }
+    @keyframes ocfWelcomeSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes ocfWelcomeFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes ocfWelcomeRise {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html.ocf-native-welcome #ocf-app-welcome {
+        transition: none;
+        transform: none;
+      }
+      #ocf-app-welcome .ocf-welcome-food,
+      #ocf-app-welcome .ocf-welcome-spinner,
+      #ocf-app-welcome .ocf-welcome-content,
+      #ocf-app-welcome .ocf-welcome-title,
+      #ocf-app-welcome .ocf-welcome-rule,
+      #ocf-app-welcome .ocf-welcome-tagline {
+        animation: none;
+      }
+    }
+
+    /* Compact 5-second Marketplace Info Popup (Web + App) */
+    .ocf-marketplace-popup {
+      position: fixed;
+      left: 50%;
+      bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 16px));
+      transform: translateX(-50%) translateY(14px);
+      width: min(92vw, 390px);
+      background: #FFFFFF;
+      color: var(--ink, #1E1916);
+      border: 1.5px solid var(--border, #E8DDD0);
+      border-left: 4px solid var(--brand, #E8481D);
+      border-radius: 14px;
+      padding: 12px 38px 12px 14px;
+      box-shadow: 0 10px 26px rgba(28, 23, 20, 0.14);
+      z-index: 9500;
+      font-size: 0.84rem;
+      line-height: 1.42;
+      font-weight: 600;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+    }
+    .ocf-marketplace-popup.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+    .ocf-marketplace-popup-title {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--brand, #E8481D);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 2px;
+    }
+    .ocf-marketplace-popup-close {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 24px;
+      height: 24px;
+      border: none;
+      border-radius: 999px;
+      background: var(--surface-warm, #F5EDE3);
+      color: var(--ink-secondary, #5D534B);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var isNative = false;
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+          isNative = true;
+        } else {
+          var proto = window.location.protocol;
+          var host = window.location.hostname;
+          if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') {
+            isNative = true;
+          } else if ((host === 'localhost' || host === '127.0.0.1') && !window.location.port) {
+            isNative = true;
+          }
+        }
+        if (!isNative) return;
+        document.documentElement.classList.add('ocf-is-native-app');
+
+        var qs = window.location.search || '';
+        if (qs.indexOf('stay=1') !== -1 || qs.indexOf('verifyEmail=1') !== -1 || qs.indexOf('verifyError=') !== -1 || qs.indexOf('resetPassword=1') !== -1 || qs.indexOf('oauth=') !== -1) {
+          return;
+        }
+
+        // Skip only during internal in-app navigation (logo click / returning from seller/admin/legal pages).
+        // When the user closes and reopens the app, document.referrer is empty, so Welcome ALWAYS shows for 5s.
+        var ref = String(document.referrer || '').toLowerCase();
+        var isInternalNav =
+          ref &&
+          (ref.indexOf(window.location.origin.toLowerCase()) === 0 ||
+            ref.indexOf('seller.html') !== -1 ||
+            ref.indexOf('admin.html') !== -1 ||
+            ref.indexOf('privacy.html') !== -1 ||
+            ref.indexOf('terms.html') !== -1 ||
+            ref.indexOf('refund-policy.html') !== -1);
+        if (isInternalNav) return;
+
+        document.documentElement.classList.add('ocf-native-welcome');
+
+        var resolveWelcome = null;
+        window.__ocfWelcomePromise = new Promise(function (resolve) {
+          resolveWelcome = resolve;
+        });
+
+        var dismissed = false;
+        function finishPromise() {
+          if (resolveWelcome) {
+            var fn = resolveWelcome;
+            resolveWelcome = null;
+            fn();
+          }
+        }
+
+        function dismissWelcome() {
+          if (dismissed) return;
+          dismissed = true;
+          var el = document.getElementById('ocf-app-welcome');
+          if (!el) {
+            document.documentElement.classList.remove('ocf-native-welcome');
+            finishPromise();
+            return;
+          }
+          el.classList.add('is-leaving');
+          finishPromise();
+          setTimeout(function () {
+            document.documentElement.classList.remove('ocf-native-welcome');
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, 580);
+        }
+
+        setTimeout(dismissWelcome, 3500);
+        // Safety fallback so main page is never blocked
+        setTimeout(function () {
+          document.documentElement.classList.remove('ocf-native-welcome');
+          finishPromise();
+        }, 5000);
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
+  <div id="ocf-app-welcome" role="status" aria-live="polite" aria-label="Welcome">
+    <div class="ocf-welcome-content">
+      <img src="./products/cheese-corn-maggi-bowl.jpg" alt="OnCampusFood" class="ocf-welcome-food" />
+      <div class="ocf-welcome-title">Welcome</div>
+      <span class="ocf-welcome-rule" aria-hidden="true"></span>
+      <p class="ocf-welcome-tagline">Knock knock! It's your food era.</p>
+    </div>
+    <span class="ocf-welcome-spinner" aria-hidden="true"></span>
+  </div>
+  <div id="ocf-marketplace-popup" class="ocf-marketplace-popup" role="dialog" aria-live="polite" aria-label="Marketplace info">
+    <button type="button" class="ocf-marketplace-popup-close" aria-label="Close" onclick="hideMarketplaceInfoPopup()">✕</button>
+    <div class="ocf-marketplace-popup-title">Campus Marketplace</div>
+    <div>You can sell your product as second hand — shoes, bags, scale, pen, makeup kit, etc. in this section.</div>
+  </div>
   <header class="navbar">
     <div class="nav-inner">
       <a href="./index.html" class="brand-logo-link" aria-label="OnCampusFood Home">
@@ -204,15 +475,19 @@
       </a>
 
       <nav id="nav-actions" class="nav-links" aria-label="Main Navigation">
-        <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)">
-          <option value="">Select College</option>
-          <option value="SRM University-AP">SRM University-AP</option>
-          <option value="VIT-AP University">VIT-AP University</option>
-          <option value="KL University">KL University</option>
-          <option value="Andhra University">Andhra University</option>
-          <option value="JNTUK Kakinada">JNTUK Kakinada</option>
-          <option value="IIT Bombay">IIT Bombay</option>
-        </select>
+        <div class="nav-college-wrap" id="college-picker-wrap">
+          <button type="button" id="college-picker-btn" class="btn-outline nav-btn nav-college-select nav-college-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleCollegePicker(event)">
+            <span id="college-picker-label">Select College</span>
+            <span class="nav-college-caret" aria-hidden="true">▾</span>
+          </button>
+          <select id="college-selector" class="hidden" aria-hidden="true" tabindex="-1" onchange="handleCollegeChange(this.value)"></select>
+          <div id="college-picker-panel" class="nav-college-panel hidden" role="dialog" aria-label="Search and select college">
+            <div class="nav-college-search-box">
+              <input id="college-search-input" type="search" class="nav-college-search-inner" placeholder="Search 100 colleges or @domain..." aria-label="Search colleges" autocomplete="off" oninput="renderCollegePickerList(this.value)" />
+            </div>
+            <div id="college-picker-list" class="nav-college-list" role="listbox"></div>
+          </div>
+        </div>
 
         <div class="cust-notif-wrap" id="customer-notif-wrap">
           <button type="button" class="btn-outline cust-notif-btn" aria-label="Campus Notifications" title="Campus Notifications" onclick="toggleCustomerNotifMenu(event)">
@@ -225,7 +500,11 @@
           <div id="customer-notif-dropdown" class="cust-notif-dropdown hidden">
             <div class="cust-notif-header">
               <strong style="font-size:0.86rem;">Campus Updates</strong>
-              <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+                <button type="button" style="border:none;background:none;color:#dc2626;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="clearAllCustomerNotifs()">Clear</button>
+                <button type="button" aria-label="Close Notifications" title="Close" style="border:none;background:none;color:#57534e;font-size:0.9rem;font-weight:700;cursor:pointer;padding:0 2px;line-height:1;" onclick="closeCustomerNotifMenu()">✕</button>
+              </div>
             </div>
             <div id="customer-notif-list" class="cust-notif-list">
               <div class="muted" style="font-size:0.8rem; text-align:center; padding:12px 0;">No new products in your campus yet.</div>
@@ -247,8 +526,8 @@
           <span class="live-pill">
             <span class="pulse-dot"></span> Campus Kitchens Open • Free Floor Delivery
           </span>
-          <h1>Late-night snacks, drinks &amp; meals, <em>at your room door.</em></h1>
-          <p>Skip the walk to the night canteen. Order straight from verified campus kitchens and Sell &amp; Buy Second hand product from MARKETPLACE Section.</p>
+          <h1>Love At First Bite ❤️ </h1>
+          <p>Don't let your stomach file a complaint at midnight! Order now!</p>
         </div>
 
         <div class="hero-metrics">
@@ -270,11 +549,12 @@
       <div class="toolbar">
         <div class="filter-pills">
           <button type="button" class="pill active" onclick="filterFood('All', this)">All Cravings</button>
+          <button type="button" class="pill pill-marketplace" onclick="filterFood('Marketplace', this)">Marketplace</button>
+          <button type="button" class="pill pill-community" onclick="window.location.href='./community.html'">Community</button>
           <button type="button" class="pill" onclick="filterFood('Snacks', this)">Chips &amp; Snacks</button>
           <button type="button" class="pill" onclick="filterFood('Biscuits', this)">Biscuits &amp; Cookies</button>
           <button type="button" class="pill" onclick="filterFood('Meals', this)">Meals &amp; Bowls</button>
           <button type="button" class="pill" onclick="filterFood('Beverages', this)">Coffee &amp; Drinks</button>
-          <button type="button" class="pill" onclick="filterFood('Marketplace', this)">Marketplace</button>
         </div>
         <div class="search-wrap">
           <span class="search-icon" aria-hidden="true">⌕</span>
@@ -283,7 +563,7 @@
       </div>
 
       <div class="catalog-meta-bar">
-        <span id="catalog-count-label" class="muted">Showing campus products</span>
+        <span id="catalog-count-label" class="muted">Loading...</span>
       </div>
 
       <div class="store-grid">
@@ -298,7 +578,7 @@
           <div class="cart-head">
             <div>
               <h3>Order Tray</h3>
-              <span class="muted" style="font-size:0.78rem;">Direct hostel room drop</span>
+              <span class="muted ocf-hint-text" style="font-size:0.78rem;">Room drop</span>
             </div>
             <span id="cart-count" class="count-chip">0 items</span>
           </div>
@@ -307,7 +587,7 @@
             <div class="empty-tray">
               <div class="empty-icon">🛒</div>
               <p><strong>Tray is empty</strong></p>
-              <span class="muted">Tap "+ Add" on any available item to start your order.</span>
+              <span class="muted ocf-hint-text">Tap "+ Add" to start.</span>
             </div>
           </div>
 
@@ -350,7 +630,7 @@
         <div class="panel-header-row">
           <div>
             <h3>Your Live Orders</h3>
-            <p class="muted">Cancel within 2 minutes if needed • Chat directly with the seller</p>
+            <p class="muted ocf-hint-text">2-min cancel · Seller chat</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn-outline" onclick="openFooterFeedbackModal()">Give FeedBack</button>
@@ -361,6 +641,18 @@
       </div>
     </section>
   </main>
+
+  <!-- APP-ONLY UPDATE BUTTON (never shown on web version; shown only inside APK when a newer version is available) -->
+  <div id="app-update-banner" class="hidden" role="region" aria-label="App Update Available" style="max-width:1200px; margin:14px auto 6px; padding:0 16px; text-align:center;">
+    <button
+      type="button"
+      id="app-update-btn"
+      style="display:inline-flex; align-items:center; justify-content:center; gap:8px; background:#2563eb; color:#ffffff; border:none; border-radius:12px; padding:12px 22px; font-family:inherit; font-size:0.95rem; font-weight:700; cursor:pointer; box-shadow:0 4px 14px rgba(37,99,235,0.32);"
+    >
+      Update App
+    </button>
+    <p id="app-update-note" class="muted hidden" style="margin:6px 0 0; font-size:0.8rem;"></p>
+  </div>
 
   <footer class="site-footer">
     <div class="footer-container">
@@ -425,6 +717,7 @@
         <input
           type="text"
           id="footer-feedback-name"
+          aria-label="Your Name"
           class="footer-feedback-input"
           required
           placeholder="Your Name"
@@ -432,6 +725,7 @@
         <input
           type="tel"
           id="footer-feedback-phone"
+          aria-label="10-Digit Phone Number"
           class="footer-feedback-input"
           maxlength="10"
           inputmode="numeric"
@@ -440,14 +734,15 @@
         />
         <textarea
           id="footer-feedback-text"
+          aria-label="Write your feedback"
           class="footer-feedback-textarea"
           rows="3"
           required
           placeholder="Write your feedback..."
         ></textarea>
-        <small id="footer-feedback-status" class="footer-feedback-status hidden"></small>
+        <small id="footer-feedback-status" class="footer-feedback-status hidden" role="status" aria-live="polite"></small>
         <button type="submit" id="footer-feedback-submit" class="btn-primary full" style="margin-top:10px; min-height:38px;">
-          Send
+          Send Feedback
         </button>
       </form>
     </div>
@@ -628,84 +923,134 @@
 
   <!-- AUTH MODAL -->
   <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-    <div class="modal-card">
-      <button type="button" class="close-btn" aria-label="Close Authentication Modal" onclick="closeModals()">✕</button>
-      <h3 id="auth-title">Welcome back</h3>
-      <p id="auth-subtitle" class="muted" style="margin-bottom:8px;">Sign in to order food to your hostel room.</p>
-      <form id="auth-form" onsubmit="handleAuth(event)">
-        <div id="register-fields" class="hidden">
-          <input type="text" id="auth-name" autocomplete="name" placeholder="Full Name" />
-          <input type="tel" id="auth-phone" maxlength="10" autocomplete="tel" placeholder="10-Digit Mobile Number (e.g. 9876543210)" />
-          <select id="auth-role" aria-label="Select Account Role" onchange="toggleRoleFields()">
-            <option value="customer">Student (Customer)</option>
-            <option value="seller">Canteen / Shop Owner (Seller)</option>
-          </select>
-          <div id="student-fields">
-            <input type="text" id="auth-tower" placeholder="Hostel Block / Tower (e.g. Block A)" />
-            <input type="text" id="auth-room" placeholder="Room Number (e.g. 305)" />
+    <div class="modal-card auth-modal-card">
+      <button type="button" class="close-btn auth-close-btn" aria-label="Close Authentication Modal" onclick="closeModals()">✕</button>
+
+      <aside class="auth-visual-panel" aria-hidden="true">
+        <div class="auth-visual-overlay"></div>
+        <div class="auth-visual-top">
+          <span class="auth-brand-tag">OnCampusFood</span>
+        </div>
+        <div class="auth-visual-bottom">
+          <p class="auth-visual-kicker">Late-night hostel kitchen</p>
+          <h4 class="auth-visual-headline">Hot rolls, Maggi bowls, Kurkure, chips, biscuits &amp; cold drinks at your room door.</h4>
+          <div class="auth-food-strip">
+            <div class="auth-food-mini">
+              <img src="./products/cheese-corn-maggi-bowl.jpg" alt="Maggi Bowls" loading="lazy" />
+              <span>Maggi Bowls</span>
+            </div>
+            <div class="auth-food-mini">
+              <img src="./products/paneer-tikka-roll.jpg" alt="Hot Rolls" loading="lazy" />
+              <span>Hot Rolls</span>
+            </div>
+            <div class="auth-food-mini">
+              <img src="./products/kurkure-masala-munch.jpg" alt="Kurkure" class="pack-img" loading="lazy" />
+              <span>Kurkure</span>
+            </div>
+            <div class="auth-food-mini">
+              <img src="./products/lays-magic-masala.jpg" alt="Chips" class="pack-img" loading="lazy" />
+              <span>Chips</span>
+            </div>
+            <div class="auth-food-mini">
+              <img src="./products/oreo-vanilla.jpg" alt="Biscuits" class="pack-img" loading="lazy" />
+              <span>Biscuits</span>
+            </div>
+            <div class="auth-food-mini">
+              <img src="./products/sting-energy-drink.jpg" alt="Cold Drinks" class="pack-img" loading="lazy" />
+              <span>Cold Drinks</span>
+            </div>
           </div>
-          <div id="seller-fields" class="hidden">
-            <input type="text" id="auth-shop" placeholder="Canteen / Shop Name" />
+          <div class="auth-perks-row">
+            <span class="auth-perk-chip">~10 min drop</span>
+            <span class="auth-perk-chip">₹0 delivery</span>
+            <span class="auth-perk-chip">Verified kitchens</span>
           </div>
         </div>
+      </aside>
 
-        <input type="email" id="auth-email" autocomplete="email" placeholder="Email Address" required />
-        <input type="password" id="auth-password" autocomplete="current-password" placeholder="Password" required />
+      <div class="auth-form-panel">
+        <div id="auth-tabs" class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" id="auth-tab-login" class="auth-tab-btn active" role="tab" aria-selected="true" onclick="openAuthModal('login')">Login</button>
+          <button type="button" id="auth-tab-register" class="auth-tab-btn" role="tab" aria-selected="false" onclick="openAuthModal('register')">Sign Up</button>
+        </div>
 
-        <div id="otp-section" class="hidden" style="margin-top:8px;">
-          <div class="otp-row">
-            <button type="button" id="send-otp-btn" class="btn-dark" style="flex:1;" onclick="sendEmailVerificationLink()">
-              Send Verification Link
+        <h3 id="auth-title">Welcome back</h3>
+        <p id="auth-subtitle" class="muted auth-subtitle">Sign in to order fresh food to your hostel room.</p>
+        <form id="auth-form" onsubmit="handleAuth(event)">
+          <div id="register-fields" class="hidden">
+            <input type="text" id="auth-name" autocomplete="name" placeholder="Full Name" />
+            <input type="tel" id="auth-phone" maxlength="10" autocomplete="tel" placeholder="10-Digit Mobile Number (e.g. 9876543210)" />
+            <select id="auth-role" aria-label="Select Account Role" onchange="toggleRoleFields()">
+              <option value="customer">Student (Customer)</option>
+              <option value="seller">Canteen / Shop Owner (Seller)</option>
+            </select>
+            <div id="student-fields">
+              <input type="text" id="auth-tower" placeholder="Hostel Block / Tower (e.g. Block A)" />
+              <input type="text" id="auth-room" placeholder="Room Number (e.g. 305)" />
+            </div>
+            <div id="seller-fields" class="hidden">
+              <input type="text" id="auth-shop" placeholder="Canteen / Shop Name" />
+            </div>
+          </div>
+
+          <input type="email" id="auth-email" autocomplete="email" placeholder="Email Address" required />
+          <input type="password" id="auth-password" autocomplete="current-password" placeholder="Password" required />
+
+          <div id="otp-section" class="hidden" style="margin-top:8px;">
+            <div class="otp-row">
+              <button type="button" id="send-otp-btn" class="btn-dark" style="flex:1;" onclick="sendEmailVerificationLink()">
+                Send Verification Link
+              </button>
+              <button type="button" id="check-verify-btn" class="btn-outline" onclick="verifyEmailClickStatus()">
+                Check Status
+              </button>
+            </div>
+            <div id="verify-status-badge" class="verify-badge">
+              Status: Not Verified — Click "Send Verification Link", then click the link in your email.
+            </div>
+            <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
+          </div>
+
+          <label id="terms-agree-wrap" class="terms-agree-box hidden">
+            <input type="checkbox" id="auth-terms-agree" />
+            <span>
+              I agree to the <a href="./terms.html" target="_blank" rel="noopener noreferrer">Terms &amp; Conditions</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+            </span>
+          </label>
+
+          <div id="auth-switch-links" class="auth-links-row">
+            <button type="button" id="forgot-toggle-btn" class="btn-link-inline" onclick="openAuthModal('forgot')">
+              Forgot Password?
             </button>
-            <button type="button" id="check-verify-btn" class="btn-outline" onclick="verifyEmailClickStatus()">
-              Check Status
+            <button type="button" id="back-login-btn" class="btn-link-muted hidden" onclick="openAuthModal('login')">
+              ← Back to Login
             </button>
           </div>
-          <div id="verify-status-badge" class="verify-badge">
-            Status: Not Verified — Click "Send Verification Link", then click the link in your email.
+
+          <button type="submit" id="auth-submit-btn" class="btn-primary full">Continue</button>
+
+          <div id="google-auth-wrap" class="google-auth-wrap">
+            <div class="or-divider">
+              <span></span>
+              <small>OR</small>
+              <span></span>
+            </div>
+            <button type="button" id="google-signin-btn" class="btn-google full" onclick="handleGoogleSignIn()">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.1C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.27 14.29c-.24-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.61H1.29A11.97 11.97 0 0 0 0 12c0 1.93.46 3.75 1.29 5.39l3.98-3.1z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.61l3.98 3.1c.95-2.85 3.6-4.96 6.73-4.96z"/>
+              </svg>
+              <span>Continue with Google</span>
+            </button>
           </div>
-          <p id="otp-hint" class="muted" style="font-size:0.78rem; margin-top:5px;"></p>
-        </div>
 
-        <label id="terms-agree-wrap" class="terms-agree-box hidden">
-          <input type="checkbox" id="auth-terms-agree" />
-          <span>
-            I agree to the <a href="./terms.html" target="_blank" rel="noopener noreferrer">Terms &amp; Conditions</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
-          </span>
-        </label>
-
-        <div id="auth-switch-links" class="auth-links-row">
-          <button type="button" id="forgot-toggle-btn" class="btn-link-inline" onclick="openAuthModal('forgot')">
-            Forgot Password?
-          </button>
-          <button type="button" id="back-login-btn" class="btn-link-muted hidden" onclick="openAuthModal('login')">
-            ← Back to Login
-          </button>
-        </div>
-
-        <button type="submit" id="auth-submit-btn" class="btn-primary full">Continue</button>
-
-        <div id="google-auth-wrap" class="google-auth-wrap">
-          <div class="or-divider">
-            <span></span>
-            <small>OR</small>
-            <span></span>
-          </div>
-          <button type="button" id="google-signin-btn" class="btn-google full" onclick="handleGoogleSignIn()">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.1C3.26 21.3 7.31 24 12 24z"/>
-              <path fill="#FBBC05" d="M5.27 14.29c-.24-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.61H1.29A11.97 11.97 0 0 0 0 12c0 1.93.46 3.75 1.29 5.39l3.98-3.1z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.61l3.98 3.1c.95-2.85 3.6-4.96 6.73-4.96z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </button>
-        </div>
-
-        <p id="auth-footer-policy-note" class="muted" style="font-size:0.74rem; margin-top:10px; text-align:center; line-height:1.4;">
-          By continuing, you agree to our <a href="./terms.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Terms</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Privacy Policy</a>.
-        </p>
-      </form>
+          <p id="auth-footer-policy-note" class="muted" style="font-size:0.74rem; margin-top:10px; text-align:center; line-height:1.4;">
+            By continuing, you agree to our <a href="./terms.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Terms</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">Privacy Policy</a>.
+          </p>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -764,115 +1109,9 @@
     </div>
   </div>
 
+  <script src="./footer-feedback.js"></script>
+  <script src="./community.js"></script>
   <script>
-    window.openFooterFeedbackModal = function () {
-      var m = document.getElementById('footer-feedback-modal');
-      var st = document.getElementById('footer-feedback-status');
-      var nameEl = document.getElementById('footer-feedback-name');
-      var phoneEl = document.getElementById('footer-feedback-phone');
-
-      if (st) {
-        st.textContent = '';
-        st.classList.add('hidden');
-      }
-
-      try {
-        var u = JSON.parse(localStorage.getItem('hb_user') || 'null');
-        if (u && typeof u === 'object') {
-          if (nameEl && !nameEl.value && u.name) nameEl.value = String(u.name).trim();
-          if (phoneEl && !phoneEl.value) {
-            var digits = String(u.phone || u.whatsappNumber || '').replace(/\D/g, '');
-            if (digits.length >= 10) phoneEl.value = digits.slice(-10);
-          }
-        }
-      } catch (err) {}
-
-      if (m) m.classList.remove('hidden');
-      nameEl?.focus();
-    };
-
-    window.closeFooterFeedbackModal = function () {
-      var m = document.getElementById('footer-feedback-modal');
-      if (m) m.classList.add('hidden');
-    };
-
-    window.submitFooterFeedback = function (e) {
-      if (e && e.preventDefault) e.preventDefault();
-      var nameEl = document.getElementById('footer-feedback-name');
-      var phoneEl = document.getElementById('footer-feedback-phone');
-      var txt = document.getElementById('footer-feedback-text');
-      var st = document.getElementById('footer-feedback-status');
-
-      var senderName = nameEl ? String(nameEl.value || '').trim() : '';
-      var senderPhone = phoneEl ? String(phoneEl.value || '').replace(/\D/g, '').trim() : '';
-      var val = txt ? String(txt.value || '').trim() : '';
-
-      if (!senderName) {
-        if (st) {
-          st.textContent = 'Please enter your name.';
-          st.classList.remove('hidden');
-        }
-        nameEl?.focus();
-        return;
-      }
-      if (!/^[6-9]\d{9}$/.test(senderPhone)) {
-        if (st) {
-          st.textContent = 'Please enter a valid 10-digit phone number.';
-          st.classList.remove('hidden');
-        }
-        phoneEl?.focus();
-        return;
-      }
-      if (!val) return;
-
-      var senderRole = 'guest';
-      var collegeName = '';
-      try {
-        var u = JSON.parse(localStorage.getItem('hb_user') || 'null');
-        if (u && typeof u === 'object') {
-          senderRole = String(u.role || 'customer').trim();
-          collegeName = String(u.college || '').trim();
-        }
-        if (!collegeName) {
-          collegeName = String(localStorage.getItem('ocf_selected_college') || '').trim();
-        }
-      } catch (err) {}
-
-      var entry = {
-        id: 'fb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-        name: senderName,
-        phone: senderPhone,
-        message: val,
-        role: senderRole,
-        college: collegeName,
-        at: Date.now()
-      };
-
-      try {
-        var list = JSON.parse(localStorage.getItem('ocf_user_feedback_v1') || '[]');
-        if (!Array.isArray(list)) list = [];
-        list.unshift(entry);
-        localStorage.setItem('ocf_user_feedback_v1', JSON.stringify(list.slice(0, 50)));
-      } catch (err) {}
-
-      try {
-        var apiBase = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-          ? 'http://localhost:5000/api'
-          : '/api';
-        fetch(apiBase + '/feedback', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(entry)
-        }).catch(function () {});
-      } catch (err) {}
-
-      if (st) {
-        st.textContent = 'Thanks! Feedback saved.';
-        st.classList.remove('hidden');
-      }
-      if (txt) txt.value = '';
-    };
-
     window.FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again.';
 
     window.renderFriendlyErrorCard = function (container, onRetry) {
@@ -1015,6 +1254,17 @@
           return n;
         });
         writeNotifs(updated);
+        window.renderCustomerNotifs();
+      };
+
+      window.closeCustomerNotifMenu = function () {
+        document.getElementById('customer-notif-dropdown')?.classList.add('hidden');
+      };
+
+      window.clearAllCustomerNotifs = function () {
+        try {
+          localStorage.setItem(NOTIF_KEY, JSON.stringify([]));
+        } catch (e) {}
         window.renderCustomerNotifs();
       };
 

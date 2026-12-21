@@ -33,3 +33,6 @@ android/local.properties
 android/.gradle/
 android/app/build/
 android/app/release/
+frontend/www/
+frontend/android/
+frontend/ios/

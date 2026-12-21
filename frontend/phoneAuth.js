@@ -1,9 +1,24 @@
 import { Client, Account, ID, OAuthProvider } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 
 const COOKIE_CONSENT_KEY = 'ocf_cookie_consent_v1';
-const API_BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ? 'http://localhost:5000/api'
-  : '/api';
+function isNativeApp() {
+  try {
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+      return true;
+    }
+    const proto = window.location.protocol;
+    if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return true;
+    const host = window.location.hostname;
+    if ((host === 'localhost' || host === '127.0.0.1') && !window.location.port) return true;
+  } catch {}
+  return false;
+}
+const APP_WEB_ORIGIN = isNativeApp() ? 'https://oncampusfood.me' : window.location.origin;
+const API_BASE = isNativeApp()
+  ? 'https://oncampusfood.me/api'
+  : ((window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ? 'http://localhost:5000/api'
+      : '/api');
 
 let cachedClient = null;
 let cachedAccount = null;
@@ -108,7 +123,7 @@ export async function sendAppwriteEmailLink(email) {
   }
 
   const account = await getAppwriteAccount();
-  const redirectUrl = `${window.location.origin}/index.html?verifyEmail=1&email=${encodeURIComponent(cleanEmail)}`;
+  const redirectUrl = `${APP_WEB_ORIGIN}/index.html?verifyEmail=1&email=${encodeURIComponent(cleanEmail)}`;
 
   try {
     await account.createMagicURLToken(ID.unique(), cleanEmail, redirectUrl, false);
@@ -123,6 +138,8 @@ export async function sendAppwriteEmailLink(email) {
   }
 }
 
+let activeVerifyLinkPromise = null;
+
 export async function completeEmailLinkFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const isVerifyFlow = params.get('verifyEmail') === '1';
@@ -134,25 +151,61 @@ export async function completeEmailLinkFromUrl() {
     return { completed: false, emailVerified: false, email: emailFromUrl };
   }
 
-  const account = await getAppwriteAccount();
-  try {
-    await account.updateMagicURLSession(userId, secret);
-    const me = await account.get();
-    const resolvedEmail = String(me?.email || emailFromUrl).trim().toLowerCase();
-    const isVerified = Boolean(resolvedEmail);
-    const jwtToken = await createSafeJwt(account);
+  if (activeVerifyLinkPromise) return activeVerifyLinkPromise;
 
-    return {
-      completed: true,
-      uid: me?.$id || userId,
-      email: resolvedEmail,
-      name: me?.name || '',
-      emailVerified: isVerified,
-      appwriteJwt: jwtToken
-    };
-  } catch (err) {
-    throw normalizeAuthError(err, 'Could not verify email link. The link may have expired.');
-  }
+  activeVerifyLinkPromise = (async () => {
+    const account = await getAppwriteAccount();
+    try {
+      // Avoid burning the single-use token if this browser is already verified for the same email
+      try {
+        const existingMe = await account.get();
+        const existingEmail = String(existingMe?.email || '').trim().toLowerCase();
+        if (existingEmail && (!emailFromUrl || existingEmail === emailFromUrl) && existingMe?.emailVerification === true) {
+          const jwtToken = await createSafeJwt(account);
+          return {
+            completed: true,
+            uid: existingMe?.$id || userId,
+            email: existingEmail,
+            name: existingMe?.name || '',
+            emailVerified: true,
+            appwriteJwt: jwtToken
+          };
+        }
+      } catch {}
+
+      try {
+        await account.updateMagicURLSession(userId, secret);
+      } catch (firstErr) {
+        const msg = `${String(firstErr?.type || '')} ${String(firstErr?.message || '')}`.toLowerCase();
+        if (msg.includes('session') && (msg.includes('active') || msg.includes('prohibited') || msg.includes('already'))) {
+          try { await account.deleteSession('current'); } catch {}
+          await account.updateMagicURLSession(userId, secret);
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const me = await account.get();
+      const resolvedEmail = String(me?.email || emailFromUrl).trim().toLowerCase();
+      const isVerified = Boolean(resolvedEmail && me?.emailVerification === true);
+      const jwtToken = await createSafeJwt(account);
+
+      return {
+        completed: true,
+        uid: me?.$id || userId,
+        email: resolvedEmail,
+        name: me?.name || '',
+        emailVerified: isVerified,
+        appwriteJwt: jwtToken
+      };
+    } catch (err) {
+      throw normalizeAuthError(err, 'Could not verify email link. If you requested a new link, open the newest email.');
+    } finally {
+      activeVerifyLinkPromise = null;
+    }
+  })();
+
+  return activeVerifyLinkPromise;
 }
 
 export async function checkAppwriteEmailVerified(expectedEmail = '') {
@@ -164,11 +217,14 @@ export async function checkAppwriteEmailVerified(expectedEmail = '') {
     const matchesEmail = !cleanExpected || actualEmail === cleanExpected;
     const isVerified = Boolean(matchesEmail && me?.emailVerification === true);
 
+    const jwtToken = isVerified ? await createSafeJwt(account) : '';
+
     return {
       verified: isVerified,
       uid: isVerified ? (me?.$id || '') : '',
       email: actualEmail,
-      emailVerified: isVerified
+      emailVerified: isVerified,
+      appwriteJwt: jwtToken
     };
   } catch {
     return { verified: false, uid: '', email: '', emailVerified: false };
@@ -182,7 +238,7 @@ export async function sendAppwritePasswordResetLink(email) {
   }
 
   const account = await getAppwriteAccount();
-  const redirectUrl = `${window.location.origin}/index.html?resetPassword=1&email=${encodeURIComponent(cleanEmail)}`;
+  const redirectUrl = `${APP_WEB_ORIGIN}/index.html?resetPassword=1&email=${encodeURIComponent(cleanEmail)}`;
 
   try {
     await account.createRecovery(cleanEmail, redirectUrl);
@@ -286,26 +342,52 @@ export async function verifyAppwritePasswordLogin(email, password) {
   }
 }
 
-export async function handleGoogleOAuthCallback() {
-  const params = new URLSearchParams(window.location.search);
-  const oauthStatus = params.get('oauth');
+export async function handleGoogleOAuthCallback(customParams = null) {
+  const isCustom = Boolean(customParams);
+  const params = customParams instanceof URLSearchParams
+    ? customParams
+    : new URLSearchParams(window.location.search);
+  const oauthStatus = String(params.get('oauth') || '').trim();
   const oauthError = params.get('error') || params.get('message') || '';
+  const userId = String(params.get('userId') || '').trim();
+  const secret = String(params.get('secret') || '').trim();
 
-  if (oauthStatus === 'google' || oauthStatus === 'failed') {
+  if (!isCustom && ['google', 'google_token', 'failed', 'app_failed'].includes(oauthStatus)) {
     window.history.replaceState({}, document.title, window.location.pathname);
   }
 
-  if (oauthStatus === 'failed') {
+  if (oauthStatus === 'failed' || oauthStatus === 'app_failed') {
     throw new Error(
       oauthError
         ? `Google Sign-In failed: ${decodeURIComponent(oauthError)}`
-        : 'Google Sign-In was cancelled or failed. Check Appwrite Google OAuth provider & allowed platforms.'
+        : 'Google Sign-In was cancelled or failed. Please try again.'
     );
   }
 
-  if (oauthStatus !== 'google') return null;
+  // App-initiated Google Sign-In finished in system browser -> hand token back to native app
+  if (oauthStatus === 'app_google' && userId && secret) {
+    return { handoffToApp: true, userId, secret };
+  }
+
+  if (oauthStatus !== 'google' && oauthStatus !== 'google_token') return null;
 
   const account = await getAppwriteAccount();
+
+  // Modern token-based OAuth callback (no third-party cookies required!)
+  if (userId && secret) {
+    try {
+      await account.createSession(userId, secret);
+    } catch (firstErr) {
+      const msg = `${String(firstErr?.type || '')} ${String(firstErr?.message || '')}`.toLowerCase();
+      if (msg.includes('session') && (msg.includes('active') || msg.includes('prohibited') || msg.includes('already'))) {
+        try { await account.deleteSession('current'); } catch {}
+        await account.createSession(userId, secret);
+      } else {
+        throw normalizeAuthError(firstErr, 'Could not complete Google Sign-In session.');
+      }
+    }
+  }
+
   let me = null;
   try {
     me = await account.get();
@@ -333,17 +415,49 @@ export async function handleGoogleOAuthCallback() {
 }
 
 export async function signInWithGoogleOAuth() {
-  const account = await getAppwriteAccount();
-  const allCookies = hasAcceptedAllCookies();
-  const successUrl = `${window.location.origin}/index.html?oauth=google${allCookies ? '' : '&essentialOnly=1'}`;
-  const failureUrl = `${window.location.origin}/index.html?oauth=failed`;
+  const cfg = await loadAppwriteConfig();
+  const baseEndpoint = String(cfg.endpoint || 'https://sgp.cloud.appwrite.io/v1').trim().replace(/\/+$/, '');
+  const projectId = String(cfg.projectId || '').trim();
+  if (!projectId) {
+    throw new Error('Appwrite project configuration is missing.');
+  }
+
+  const native = isNativeApp();
+  const successUrl = native
+    ? 'https://oncampusfood.me/index.html?oauth=app_google'
+    : `${APP_WEB_ORIGIN}/index.html?oauth=google_token`;
+  const failureUrl = native
+    ? 'https://oncampusfood.me/index.html?oauth=app_failed'
+    : `${APP_WEB_ORIGIN}/index.html?oauth=failed`;
+
+  const tokenOAuthUrl =
+    `${baseEndpoint}/account/tokens/oauth2/google` +
+    `?project=${encodeURIComponent(projectId)}` +
+    `&success=${encodeURIComponent(successUrl)}` +
+    `&failure=${encodeURIComponent(failureUrl)}`;
+
+  if (native) {
+    // Open in system Chrome browser so Google never rejects WebView with 403: disallowed_useragent
+    try {
+      if (window.AndroidAuth && typeof window.AndroidAuth.openExternalUrl === 'function') {
+        const opened = window.AndroidAuth.openExternalUrl(tokenOAuthUrl);
+        if (opened) return { launchedExternal: true };
+      }
+    } catch {}
+    try {
+      const w = window.open(tokenOAuthUrl, '_system');
+      if (w) return { launchedExternal: true };
+    } catch {}
+    window.location.href = tokenOAuthUrl;
+    return { launchedExternal: true };
+  }
 
   try {
-    await account.createOAuth2Session(OAuthProvider.Google, successUrl, failureUrl);
+    window.location.href = tokenOAuthUrl;
+    return { redirecting: true };
   } catch (err) {
     throw normalizeAuthError(err, 'Could not start Google Sign-In.');
   }
-  return null;
 }
 
 export async function signOutAppwriteSession() {

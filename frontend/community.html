@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Campus Community — OnCampusFood</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/fevicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script>
+    (function () {
+      try {
+        var n = false;
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+          n = true;
+        } else {
+          var p = window.location.protocol, h = window.location.hostname;
+          if (p === 'capacitor:' || p === 'ionic:' || p === 'file:' || ((h === 'localhost' || h === '127.0.0.1') && !window.location.port)) n = true;
+        }
+        if (n) document.documentElement.classList.add('ocf-is-native-app');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #FAF7F2;
+    }
+    .comm-page {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      max-width: 820px;
+      margin: 0 auto;
+      background: #FAF7F2;
+      border-left: 1px solid #E6DED4;
+      border-right: 1px solid #E6DED4;
+    }
+    .comm-page-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px;
+      background: #FFFFFF;
+      border-bottom: 1px solid #E6DED4;
+      flex-shrink: 0;
+    }
+    .comm-back-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid #D8CDC0;
+      background: #FAF7F2;
+      color: #1C1714;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      text-decoration: none;
+    }
+    .comm-back-btn:hover {
+      background: #F0E8DD;
+    }
+    .comm-header-info {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .comm-header-info h1 {
+      margin: 0;
+      font-family: 'Fraunces', serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #1C1714;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .comm-header-info p {
+      margin: 2px 0 0;
+      font-size: 0.72rem;
+      color: #72665C;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .comm-refresh-btn {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid #DFD5C8;
+      background: #FFFFFF;
+      color: #1C1714;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .comm-refresh-btn:hover {
+      background: #F6F0E8;
+    }
+    .comm-page .ocf-comm-feed {
+      flex: 1 1 auto;
+      max-height: none;
+      min-height: 0;
+      padding: 16px;
+    }
+    .comm-page .ocf-comm-form {
+      flex-shrink: 0;
+      padding: 10px 14px max(12px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+    }
+    @media (max-width: 820px) {
+      .comm-page {
+        border-left: none;
+        border-right: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="comm-page" aria-label="Campus Community Chat">
+    <header class="comm-page-header">
+      <button type="button" class="comm-back-btn" onclick="goBackFromCommunity()" aria-label="Go Back">
+        <span aria-hidden="true">←</span>
+        <span>Back</span>
+      </button>
+      <div class="comm-header-info">
+        <h1 id="ocf-comm-title">Campus Community</h1>
+        <p id="ocf-comm-sub" class="ocf-hint-text">200 chars · Live cam · 48h</p>
+      </div>
+      <button type="button" class="comm-refresh-btn" onclick="refreshCommunityMessages()">Refresh</button>
+    </header>
+
+    <div id="ocf-comm-status" class="ocf-comm-status hidden"></div>
+
+    <section id="ocf-comm-feed" class="ocf-comm-feed" aria-live="polite">
+      <div class="ocf-comm-empty">Loading campus chat...</div>
+    </section>
+
+    <div id="ocf-comm-img-preview" class="ocf-comm-img-preview hidden">
+      <img id="ocf-comm-img-thumb" src="" alt="Preview" />
+      <span id="ocf-comm-img-meta"></span>
+      <button type="button" class="ocf-comm-link-btn" onclick="clearCommunityPendingImage()">Remove</button>
+    </div>
+
+    <form id="ocf-comm-form" class="ocf-comm-form" onsubmit="sendCommunityMessage(event)">
+      <button type="button" class="ocf-comm-attach-btn" aria-label="Open live camera" title="Capture live photo (≤150 KB)" onclick="openCommunityLiveCamera()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+          <circle cx="12" cy="13" r="4"></circle>
+        </svg>
+      </button>
+      <div class="ocf-comm-input-wrap">
+        <input type="text" id="ocf-comm-input" maxlength="200" placeholder="Share a campus update or craving..." autocomplete="off" oninput="updateCommunityCharCount()" />
+        <span id="ocf-comm-count" class="ocf-comm-count">0/200</span>
+      </div>
+      <button type="submit" id="ocf-comm-send-btn" class="btn-primary ocf-comm-send-btn">Send</button>
+    </form>
+  </main>
+
+  <div id="ocf-comm-camera-modal" class="ocf-comm-cam-backdrop hidden" role="dialog" aria-modal="true" aria-label="Capture live photo" onclick="if (event.target === this) closeCommunityLiveCamera()">
+    <div class="ocf-comm-cam-card">
+      <div class="ocf-comm-cam-head">
+        <div>
+          <h3>Live Camera</h3>
+          <p class="ocf-hint-text">Live camera only</p>
+        </div>
+        <button type="button" class="ocf-community-close" aria-label="Close Camera" onclick="closeCommunityLiveCamera()">✕</button>
+      </div>
+      <div class="ocf-comm-cam-stage">
+        <video id="ocf-comm-cam-video" autoplay muted playsinline></video>
+      </div>
+      <p id="ocf-comm-cam-status" class="ocf-comm-cam-status">Starting live camera...</p>
+      <div class="ocf-comm-cam-actions">
+        <button type="button" class="btn-outline" onclick="flipCommunityCamera()">Flip</button>
+        <button type="button" id="ocf-comm-cam-snap-btn" class="btn-primary" onclick="captureCommunityCameraFrame()" disabled>Capture</button>
+        <button type="button" class="btn-outline" onclick="closeCommunityLiveCamera()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./community.js"></script>
+</body>
+</html>

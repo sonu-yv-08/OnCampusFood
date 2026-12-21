@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const jwt = require('jsonwebtoken');
-const { TABLES, listRows, getRow, createRow, updateRow, deleteRow } = require('../appwrite');
+const { sdk, TABLES, listRows, getRow, createRow, updateRow, deleteRow } = require('../appwrite');
+const COLLEGE_EMAIL_DOMAINS = require('../collegeDomains.json');
 
 const router = express.Router();
 
@@ -22,13 +23,38 @@ function invalidateShopStateCache() {
   sellerShopStateCache = { expiresAt: 0, map: new Map() };
 }
 
+function normalizeProductName(raw) {
+  return String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getMatchingCollegesForEmail(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const atIdx = cleanEmail.lastIndexOf('@');
+  if (atIdx === -1) return [];
+  const domain = cleanEmail.slice(atIdx + 1);
+  if (!domain) return [];
+  const matches = [];
+  for (const [collegeName, allowedDomains] of Object.entries(COLLEGE_EMAIL_DOMAINS || {})) {
+    if (!Array.isArray(allowedDomains) || !allowedDomains.length) continue;
+    if (allowedDomains.some(d => domain === d || domain.endsWith('.' + d))) {
+      matches.push(collegeName);
+    }
+  }
+  return matches;
+}
+
+function isValidRowId(id) {
+  const clean = String(id || '').trim();
+  return clean.length > 0 && clean.length <= 64 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(clean);
+}
+
 function authenticate(req, res, next) {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) {
     return res.status(401).json({ message: 'Login required.' });
   }
   try {
-    req.auth = jwt.verify(header.slice(7), JWT_SECRET);
+    req.auth = jwt.verify(header.slice(7), JWT_SECRET, { algorithms: ['HS256'] });
     return next();
   } catch {
     return res.status(401).json({ message: 'Session expired. Please login again.' });
@@ -69,8 +95,8 @@ async function getCallerUser(req) {
   if (!user) return null;
   const email = String(user.email || '').trim().toLowerCase();
   const dbRole = String(user.role || '').trim().toLowerCase() || 'customer';
-  const isAdmin = ADMIN_EMAIL_SET.has(email) || dbRole === 'admin';
-  const role = isAdmin ? 'admin' : dbRole;
+  const isAdmin = ADMIN_EMAIL_SET.has(email);
+  const role = isAdmin ? 'admin' : (dbRole === 'seller' ? 'seller' : 'customer');
   return { ...user, role, id: getDocId(user) };
 }
 
@@ -78,13 +104,7 @@ function isItemOwner(item, caller) {
   if (!item || !caller) return false;
   const callerId = getDocId(caller).toLowerCase();
   const itemSellerId = String(item.sellerId || '').trim().toLowerCase();
-  if (callerId && itemSellerId && callerId === itemSellerId) return true;
-
-  const callerShop = String(caller.shopName || '').trim().toLowerCase();
-  const itemShop = String(item.shopName || '').trim().toLowerCase();
-  if (callerShop && itemShop && callerShop === itemShop) return true;
-
-  return false;
+  return Boolean(callerId && itemSellerId && callerId === itemSellerId);
 }
 
 async function getSellerShopOpenMap() {
@@ -172,8 +192,8 @@ router.get('/', async (req, res) => {
       : normalizedRows;
     res.json(filtered);
   } catch (err) {
-    console.error('GET /api/food fallback:', err.message);
-    res.json([]);
+    console.error('GET /api/food error:', err.message);
+    res.status(503).json({ message: 'Menu is temporarily unavailable. Please try again.' });
   }
 });
 
@@ -210,12 +230,59 @@ router.post('/add', authenticate, async (req, res) => {
       .replace(/\D/g, '')
       .slice(0, 15);
 
+    let verifiedCollege = String(req.body.college || caller.college || '').trim().slice(0, 150);
+    if (caller.role !== 'admin') {
+      const matchingColleges = getMatchingCollegesForEmail(caller.email);
+      if (!matchingColleges.length) {
+        return res.status(403).json({
+          message: 'Only official college email accounts can publish products. Normal email IDs (like Gmail/Yahoo) are not allowed.'
+        });
+      }
+      const requestedCollege = String(req.body.college || caller.college || '').trim();
+      const matchedTarget = matchingColleges.find(c => c.toLowerCase() === requestedCollege.toLowerCase());
+      if (!matchedTarget) {
+        return res.status(403).json({
+          message: `You can only list products for the college matching your login email (${matchingColleges.join(' or ')}).`
+        });
+      }
+      verifiedCollege = matchedTarget.slice(0, 150);
+    }
+
+    // Prevent publishing the same product more than once per seller
+    const targetNameKey = normalizeProductName(name);
+    let sellerItems = [];
+    try {
+      sellerItems = await listRows(TABLES.foodItems, [sdk.Query.equal('sellerId', sellerId)]);
+    } catch {
+      const allItems = await listRows(TABLES.foodItems);
+      sellerItems = allItems.filter(
+        f => String(f?.sellerId || '').trim().toLowerCase() === sellerId.toLowerCase()
+      );
+    }
+    const duplicateItem = sellerItems.find(
+      f =>
+        String(f?.sellerId || '').trim().toLowerCase() === sellerId.toLowerCase() &&
+        normalizeProductName(f?.name) === targetNameKey
+    );
+    if (duplicateItem) {
+      const existingQty = Number.isFinite(Number(duplicateItem.stockQuantity))
+        ? Number(duplicateItem.stockQuantity)
+        : 0;
+      return res.status(409).json({
+        code: 'DUPLICATE_PRODUCT',
+        existingItemId: getDocId(duplicateItem),
+        existingName: duplicateItem.name,
+        existingStockQuantity: existingQty,
+        message: `"${duplicateItem.name}" is already published in your shop (Current Stock: ${existingQty}). You can only publish a product once — please update its stock quantity instead.`
+      });
+    }
+
     const item = {
       sellerId,
       shopName: String(req.body.shopName || caller.shopName || 'Campus Kitchen').trim().slice(0, 150),
       sellerPhone: rawPhone,
       sellerWhatsapp: rawWhatsapp,
-      college: String(req.body.college || caller.college || '').trim().slice(0, 150),
+      college: verifiedCollege,
       name: name.slice(0, 255),
       price: Math.round(price * 100) / 100,
       stockQuantity,
@@ -235,6 +302,12 @@ router.post('/add', authenticate, async (req, res) => {
     });
   } catch (err) {
     console.error('POST /api/food/add error:', err.message);
+    const errMsg = String(err?.message || '').toLowerCase();
+    if (errMsg.includes('image') || errMsg.includes('longer than') || errMsg.includes('500')) {
+      return res.status(400).json({
+        message: 'Product image upload failed or image URL is too long. Please upload a valid image or paste a shorter direct image link.'
+      });
+    }
     res.status(500).json({ message: 'Could not add the item. Please try again.' });
   }
 });
@@ -242,6 +315,7 @@ router.post('/add', authenticate, async (req, res) => {
 // Update stock quantity & availability (Item owner seller or Admin only)
 router.put('/stock/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) return res.status(400).json({ message: 'Invalid item ID.' });
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
 
@@ -254,8 +328,8 @@ router.put('/stock/:id', authenticate, async (req, res) => {
     }
 
     const rawQty = Number(req.body?.stockQuantity);
-    if (!Number.isFinite(rawQty) || rawQty < 0) {
-      return res.status(400).json({ message: 'Valid stock quantity (0 or more) is required.' });
+    if (!Number.isFinite(rawQty) || rawQty < 0 || rawQty > 1000000) {
+      return res.status(400).json({ message: 'Valid stock quantity (between 0 and 1000000) is required.' });
     }
 
     const stockQuantity = Math.floor(rawQty);
@@ -274,6 +348,7 @@ router.put('/stock/:id', authenticate, async (req, res) => {
 // Toggle stock availability (Item owner seller or Admin only)
 router.put('/toggle/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) return res.status(400).json({ message: 'Invalid item ID.' });
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
 
@@ -285,9 +360,13 @@ router.put('/toggle/:id', authenticate, async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: You can only toggle stock for your own items.' });
     }
 
-    const inStock = item.inStock === false;
-    await safeUpdateFoodRow(itemId, { inStock });
-    res.json({ _id: itemId, inStock });
+    const nextInStock = item.inStock === false;
+    const itemQty = Number(item.stockQuantity);
+    if (nextInStock && Number.isFinite(itemQty) && itemQty <= 0) {
+      return res.status(400).json({ message: 'Please increase stock quantity above 0 before marking as Available.' });
+    }
+    await safeUpdateFoodRow(itemId, { inStock: nextInStock });
+    res.json({ _id: itemId, inStock: nextInStock });
   } catch (err) {
     console.error('PUT /api/food/toggle error:', err.message);
     res.status(500).json({ message: 'Could not update stock status.' });
@@ -297,6 +376,7 @@ router.put('/toggle/:id', authenticate, async (req, res) => {
 // Admin delete inappropriate marketplace product
 router.delete('/marketplace/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) return res.status(400).json({ message: 'Invalid item ID.' });
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
     if (caller.role !== 'admin') {
@@ -317,6 +397,7 @@ router.delete('/marketplace/:id', authenticate, async (req, res) => {
 // Delete item (Item owner seller or Admin only)
 router.delete('/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) return res.status(400).json({ message: 'Invalid item ID.' });
     const caller = await getCallerUser(req);
     if (!caller) return res.status(401).json({ message: 'User not found.' });
 

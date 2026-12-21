@@ -1,3 +1,5 @@
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
 const sdk = require('node-appwrite');
 
 const ENDPOINT = String(process.env.APPWRITE_ENDPOINT || '').trim();
@@ -148,10 +150,11 @@ async function ensureTable(tableId, name) {
     await api.createTable({
       databaseId: DATABASE_ID,
       tableId,
-      name
+      name,
+      permissions: []
     });
   } else {
-    await api.createCollection(DATABASE_ID, tableId, name);
+    await api.createCollection(DATABASE_ID, tableId, name, []);
   }
   console.log(`Created table/collection "${tableId}".`);
 }

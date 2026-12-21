@@ -4,13 +4,20 @@
   "description": "",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "cap:prepare": "node scripts/prepare-www.js",
+    "cap:sync": "node scripts/prepare-www.js && npx cap sync",
+    "cap:android": "node scripts/prepare-www.js && npx cap sync android && npx cap open android",
+    "cap:ios": "node scripts/prepare-www.js && npx cap sync ios && npx cap open ios"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0"
   }
 }

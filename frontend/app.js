@@ -1,5 +1,7 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
-
+import { getExactProductImage } from './productImages.js';
+import { detectSingleHumanFace } from './faceCheck.js';
+import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail } from './colleges.js';
 const FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again or try after sometime.';
 
 function safeReadJson(key, fallback) {
@@ -235,13 +237,27 @@ async function uploadProductPhotoToAppwriteBucket(dataUrlOrUrl, sellerId = 'sell
   return `${meta.endpoint}/storage/buckets/${PRODUCT_PHOTO_BUCKET_ID}/files/${created.$id}/view?project=${meta.projectId}`;
 }
 
-const isLocalHost =
-  window.location.hostname === 'localhost' ||
-  window.location.hostname === '127.0.0.1';
+function isNativeApp() {
+  try {
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+      return true;
+    }
+    const proto = window.location.protocol;
+    if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return true;
+    const host = window.location.hostname;
+    if ((host === 'localhost' || host === '127.0.0.1') && !window.location.port) return true;
+  } catch {}
+  return false;
+}
 
-const API_URL = isLocalHost
-  ? 'http://localhost:5000/api'
-  : '/api';
+const isLocalHost =
+  !isNativeApp() &&
+  (window.location.hostname === 'localhost' ||
+   window.location.hostname === '127.0.0.1');
+
+const API_URL = isNativeApp()
+  ? 'https://oncampusfood.me/api'
+  : (isLocalHost ? 'http://localhost:5000/api' : '/api');
 
 const TWO_MIN_MS = 2 * 60 * 1000;
 const DELIVERED_GRACE_MS = 2 * 60 * 1000;
@@ -264,7 +280,7 @@ export const SELLER_CATEGORIES = [
 ];
 
 const IMG_POOL = {
-  kurkure: '/kurekure.jpg',
+  kurkure: './products/kurkure-masala-munch.jpg',
   chips: 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?auto=format&fit=crop&w=600&q=80',
   nachos: 'https://images.unsplash.com/photo-1621447504864-d8686e12698c?auto=format&fit=crop&w=600&q=80',
   fries: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80',
@@ -343,7 +359,115 @@ function declineOptionalCookies() {
   document.getElementById('ocf-cookie-consent-modal')?.remove();
 }
 
+const CURRENT_APP_VERSION = '1.0.0';
+const APP_APPLIED_VERSION_KEY = 'ocf_app_applied_version_v1';
+
+function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+async function applyInAppUpdate(latest, btn, note) {
+  btn.disabled = true;
+  btn.textContent = 'Updating...';
+  try {
+    if ('caches' in window && typeof window.caches.keys === 'function') {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map(k => window.caches.delete(k)));
+    }
+    if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.update().catch(() => {})));
+    }
+    localStorage.setItem(APP_APPLIED_VERSION_KEY, latest);
+  } catch {}
+  if (note) {
+    note.textContent = `Updated to v${latest}. Reloading...`;
+    note.classList.remove('hidden');
+  }
+  btn.textContent = 'Updated!';
+  setTimeout(() => {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('ocf_v', latest);
+    window.location.replace(nextUrl.toString());
+  }, 450);
+}
+
+async function checkForAppUpdateIfNative() {
+  // Strictly APK / native app only — never show on the web version
+  if (!isNativeApp()) return;
+
+  const banner = document.getElementById('app-update-banner');
+  const btn = document.getElementById('app-update-btn');
+  const note = document.getElementById('app-update-note');
+  if (!banner || !btn) return;
+
+  try {
+    const res = await fetch(`${API_URL}/app-version`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const latest = String(data?.latestVersion || '').trim();
+    const rawUrl = String(data?.updateUrl || '').trim();
+    const notes = String(data?.releaseNotes || '').trim();
+    const inAppReload = data?.inAppReload !== false;
+
+    let appliedVersion = CURRENT_APP_VERSION;
+    try {
+      const stored = String(localStorage.getItem(APP_APPLIED_VERSION_KEY) || '').trim();
+      if (stored && compareSemver(stored, appliedVersion) > 0) {
+        appliedVersion = stored;
+      }
+    } catch {}
+
+    if (!latest || compareSemver(latest, appliedVersion) <= 0) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    btn.disabled = false;
+    btn.textContent = `Update App (v${latest})`;
+
+    if (inAppReload || !rawUrl) {
+      // Update right inside the app without leaving it
+      btn.onclick = () => applyInAppUpdate(latest, btn, note);
+    } else {
+      // External APK / Play Store binary update only when explicitly configured
+      let safeUrl = 'https://oncampusfood.me/';
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          safeUrl = parsed.toString();
+        }
+      } catch {}
+      btn.onclick = () => {
+        window.location.href = safeUrl;
+      };
+    }
+
+    if (note && notes) {
+      note.textContent = notes;
+      note.classList.remove('hidden');
+    } else if (note) {
+      note.textContent = '';
+      note.classList.add('hidden');
+    }
+
+    banner.classList.remove('hidden');
+  } catch {
+    // Stay silently hidden if offline or server unreachable
+  }
+}
+
 function showCookieConsentPopupIfNeeded() {
+  if (isNativeApp()) return;
   try {
     if (localStorage.getItem(COOKIE_CONSENT_KEY)) return;
   } catch {}
@@ -353,36 +477,21 @@ function showCookieConsentPopupIfNeeded() {
   const box = document.createElement('div');
   box.id = 'ocf-cookie-consent-modal';
   box.className = 'ocf-cookie-banner';
-  box.style.cssText = [
-    'position:fixed',
-    'left:50%',
-    'bottom:18px',
-    'transform:translateX(-50%)',
-    'width:min(94vw, 560px)',
-    'background:#1c1917',
-    'color:#fafaf9',
-    'border:1px solid rgba(255,255,255,0.14)',
-    'border-radius:16px',
-    'padding:16px 18px',
-    'box-shadow:0 18px 40px rgba(0,0,0,0.35)',
-    'z-index:300',
-    'font-family:inherit'
-  ].join(';');
+  box.style.cssText = '';
 
   box.innerHTML = `
-    <div style="display:flex; flex-direction:column; gap:10px;">
+    <div style="display:flex; flex-direction:column; gap:8px;">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-        <strong style="font-size:0.96rem; color:#fb923c;">Cookies & Browser Cache Notice</strong>
-        <span style="font-size:0.72rem; padding:2px 8px; border-radius:999px; background:rgba(251,146,60,0.16); color:#fdba74;">OnCampusFood</span>
+        <strong>Cookies &amp; Cache</strong>
       </div>
-      <p style="margin:0; font-size:0.82rem; line-height:1.45; color:#d6d3d1;">
-        We use cookies and local cache to keep your login session, selected college, cart tray, and fast product catalog smooth. Read our <a href="./privacy.html" style="color:#fdba74; text-decoration:underline;">Privacy Policy</a> and <a href="./terms.html" style="color:#fdba74; text-decoration:underline;">Terms</a>.
+      <p style="margin:0;">
+        We use cookies and local cache to keep your session, college, and cart working smoothly. Read our <a href="./privacy.html">Privacy Policy</a> and <a href="./terms.html">Terms</a>.
       </p>
-      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:4px;">
-        <button type="button" id="ocf-decline-cookies-btn" style="padding:8px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.22); background:transparent; color:#e7e5e4; font-size:0.82rem; font-weight:600; cursor:pointer;">
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:2px;">
+        <button type="button" id="ocf-decline-cookies-btn" style="cursor:pointer;">
           Essential Only
         </button>
-        <button type="button" id="ocf-accept-all-cookies-btn" style="padding:8px 16px; border-radius:10px; border:none; background:#ea580c; color:#ffffff; font-size:0.82rem; font-weight:700; cursor:pointer;">
+        <button type="button" id="ocf-accept-all-cookies-btn" style="cursor:pointer;">
           Accept All Cookies
         </button>
       </div>
@@ -555,17 +664,49 @@ function syncAuthFieldStarVisibility() {
   }
 }
 
-function saveSignupDraftFields() {
+function isMobileBrowser() {
+  if (isNativeApp()) return false;
   try {
+    return /android|iphone|ipad|ipod/i.test(String(navigator.userAgent || ''));
+  } catch {
+    return false;
+  }
+}
+
+function getPendingSignupDraft() {
+  try {
+    const raw = localStorage.getItem(SIGNUP_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isAwaitingSignupVerification() {
+  const draft = getPendingSignupDraft();
+  if (!draft?.awaitingVerification || !draft?.email) return false;
+  return (Date.now() - Number(draft.updatedAt || 0)) < 60 * 60 * 1000;
+}
+
+function saveSignupDraftFields(overrides = {}) {
+  try {
+    const prev = getPendingSignupDraft() || {};
     const draft = {
-      name: document.getElementById('auth-name')?.value || '',
-      phone: document.getElementById('auth-phone')?.value || '',
-      role: document.getElementById('auth-role')?.value || 'customer',
-      tower: document.getElementById('auth-tower')?.value || '',
-      room: document.getElementById('auth-room')?.value || '',
-      shop: document.getElementById('auth-shop')?.value || '',
-      email: document.getElementById('auth-email')?.value || '',
-      agreedToTerms: Boolean(document.getElementById('auth-terms-agree')?.checked),
+      name: document.getElementById('auth-name')?.value ?? prev.name ?? '',
+      phone: document.getElementById('auth-phone')?.value ?? prev.phone ?? '',
+      role: document.getElementById('auth-role')?.value ?? prev.role ?? 'customer',
+      tower: document.getElementById('auth-tower')?.value ?? prev.tower ?? '',
+      room: document.getElementById('auth-room')?.value ?? prev.room ?? '',
+      shop: document.getElementById('auth-shop')?.value ?? prev.shop ?? '',
+      email: document.getElementById('auth-email')?.value ?? prev.email ?? '',
+      agreedToTerms: document.getElementById('auth-terms-agree')
+        ? Boolean(document.getElementById('auth-terms-agree')?.checked)
+        : Boolean(prev.agreedToTerms),
+      awaitingVerification: typeof overrides.awaitingVerification === 'boolean'
+        ? overrides.awaitingVerification
+        : Boolean(prev.awaitingVerification),
       updatedAt: Date.now()
     };
     localStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft));
@@ -804,13 +945,14 @@ function showQuotaOrAuthNotice(message, isQuota = false, isSuccess = false) {
   }, isSuccess || isQuota ? 6500 : 4500);
 }
 
-function showLinkActionStatusModal({ title, badgeText, message, actionLabel, onAction }) {
+function showLinkActionStatusModal({ title, badgeText, message, actionLabel, onAction, deepLinkUrl = '', deepLinkLabel = 'Open OnCampusFood App' }) {
   document.getElementById('ocf-link-status-modal')?.remove();
 
   const modal = document.createElement('div');
   modal.id = 'ocf-link-status-modal';
   modal.className = 'modal';
   modal.style.zIndex = '220';
+  const safeDeepLink = deepLinkUrl && deepLinkUrl.startsWith('oncampusfood://') ? escapeHtml(deepLinkUrl) : '';
   modal.innerHTML = `
     <div class="modal-card center" style="max-width:410px;">
       <button type="button" class="close-btn" id="ocf-link-modal-close" aria-label="Close">✕</button>
@@ -822,7 +964,8 @@ function showLinkActionStatusModal({ title, badgeText, message, actionLabel, onA
       <p style="font-size:0.9rem; color:var(--ink-secondary); line-height:1.5; margin-bottom:16px;">
         ${escapeHtml(message)}
       </p>
-      <button type="button" id="ocf-link-modal-cta" class="btn-primary full">${escapeHtml(actionLabel)}</button>
+      ${safeDeepLink ? `<a href="${safeDeepLink}" id="ocf-link-modal-app-btn" class="btn-primary full" style="display:inline-flex; align-items:center; justify-content:center; text-decoration:none; margin-bottom:10px;">${escapeHtml(deepLinkLabel)}</a>` : ''}
+      <button type="button" id="ocf-link-modal-cta" class="${safeDeepLink ? 'btn-outline' : 'btn-primary'} full">${escapeHtml(actionLabel)}</button>
     </div>
   `;
 
@@ -1015,39 +1158,54 @@ function getValidatedOrderPhone() {
 }
 
 function resolveOrderPhoneForWhatsapp(order) {
-  const orderPhoneRaw =
-    order?.customerPhone ||
-    order?.phone ||
-    order?.whatsappNumber ||
-    order?.sellerPhone ||
+  // Customer clicking "Chat on WhatsApp" must ALWAYS redirect to the SELLER's WhatsApp number
+  const itemSellerRaw = Array.isArray(order?.items)
+    ? (order.items.find(i => i?.sellerWhatsapp || i?.sellerPhone)?.sellerWhatsapp ||
+       order.items.find(i => i?.sellerPhone)?.sellerPhone || '')
+    : '';
+
+  const sellerIds = Array.isArray(order?.sellerIds) ? order.sellerIds.map(String) : [];
+  if (order?.sellerId) sellerIds.unshift(String(order.sellerId));
+  const catalogMatch = Array.isArray(allFood)
+    ? allFood.find(f =>
+        f &&
+        sellerIds.includes(String(f.sellerId || '')) &&
+        (f.sellerWhatsapp || f.sellerPhone)
+      )
+    : null;
+
+  const sellerPhoneRaw =
     order?.sellerWhatsapp ||
+    order?.sellerPhone ||
+    itemSellerRaw ||
+    catalogMatch?.sellerWhatsapp ||
+    catalogMatch?.sellerPhone ||
     '';
 
-  const deliveryInputPhone =
-    String(document.getElementById('delivery-phone')?.value || '').trim();
-
-  const profilePhone = getProfilePhoneNumber(currentUser);
-
-  return normalizeWhatsappNumber(orderPhoneRaw) ||
-    normalizeWhatsappNumber(deliveryInputPhone) ||
-    normalizeWhatsappNumber(profilePhone);
+  return normalizeWhatsappNumber(sellerPhoneRaw);
 }
 
 function resolveWhatsappUrlForOrder(order) {
   const waNum = resolveOrderPhoneForWhatsapp(order);
+  if (!waNum) return '';
   const shortId = String(getOrderId(order)).slice(-5).toUpperCase();
+  const shopName = String(
+    order?.items?.find(i => i?.shopName)?.shopName || 'Seller'
+  ).trim();
   const text = encodeURIComponent(
-    `Hello regarding OnCampusFood Order #${shortId}.`
+    `Hello ${shopName}, regarding my OnCampusFood Order #${shortId}.`
   );
-  return waNum
-    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`
-    : `https://api.whatsapp.com/send?text=${text}`;
+  return `https://api.whatsapp.com/send?phone=${waNum}&text=${text}`;
 }
 
 function openWhatsappForOrder(orderId) {
   const order =
     latestOrdersCache.find(o => String(getOrderId(o)) === String(orderId)) || { _id: orderId };
   const url = resolveWhatsappUrlForOrder(order);
+  if (!url) {
+    showQuotaOrAuthNotice('Seller WhatsApp number is not available for this order yet.', false);
+    return;
+  }
 
   const popup = window.open(url, '_blank', 'noopener,noreferrer');
   if (!popup || popup.closed || typeof popup.closed === 'undefined') {
@@ -1216,10 +1374,22 @@ function buildSearchQuery(name = '', category = '') {
 
 function resolveProductImage(name = '', category = '', explicitImage = '') {
   const n = String(name || '').toLowerCase();
+  const cleanExplicit = String(explicitImage || '').trim();
+
+  // Preserve custom photos uploaded directly by sellers
+  if (cleanExplicit.startsWith('data:image/') || cleanExplicit.includes('/storage/buckets/')) {
+    return cleanExplicit;
+  }
+
+  // Use exact local/Appwrite product image when available (leaves others on Openverse / IMG_POOL)
+  const exactImg = getExactProductImage(name);
+  if (exactImg) {
+    return exactImg;
+  }
+
   if (isKurkureItem(n)) {
     return IMG_POOL.kurkure;
   }
-  const cleanExplicit = String(explicitImage || '').trim();
   const isWrongChipsFallback = cleanExplicit.includes('photo-1613919113640-25732ec5e61f');
   const isChipsItem = n.includes("lay's") || n.includes('lays') || n.includes('chip') || n.includes('uncle chipps');
 
@@ -1367,7 +1537,7 @@ if (currentUser && !localStorage.getItem('hb_token')) {
   currentUser = null;
   try { localStorage.removeItem('hb_user'); } catch {}
 }
-let activeCollege = getSelectedCollege(currentUser?.college || DEFAULT_COLLEGE);
+let activeCollege = getSelectedCollege(DEFAULT_COLLEGE);
 let allFood = [];
 let activeCategory = 'All';
 let cart = [];
@@ -1379,6 +1549,7 @@ let latestOrdersCache = [];
 let isSignupEmailVerified = false;
 let verifiedSignupUid = '';
 let verifiedSignupEmail = '';
+let verifiedSignupProof = '';
 let verifyPollTimer = null;
 
 let lastBackPressAt = 0;
@@ -1575,11 +1746,8 @@ async function demoteSellerToCustomer(userId) {
     } catch {}
   }
 
-  if (currentUser && String(getUserId(currentUser)) === cleanId) {
-    applyUserRoleUpdate({ role: 'customer' });
-  }
-  showQuotaOrAuthNotice('User role set to normal customer.', false, true);
-  return true;
+  showQuotaOrAuthNotice('Could not update user role right now. Please try again.', false);
+  return false;
 }
 
 function isOwnShopItem(item) {
@@ -1600,7 +1768,31 @@ function escapeHtml(str = '') {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeJsArg(str = '') {
+  return String(str ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ');
+}
+
+function sanitizeMediaUrl(rawUrl = '', fallback = '') {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return fallback;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(clean)) {
+    return clean;
+  }
+  if ((clean.startsWith('/') && !clean.startsWith('//')) || clean.startsWith('./')) {
+    return clean;
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return clean;
+  } catch {}
+  return fallback;
 }
 
 function stopLiveCameraStream() {
@@ -1621,7 +1813,8 @@ function ensureLiveCameraModal() {
         <button type="button" class="close-btn" onclick="closeLiveCameraModal()">✕</button>
         <h3>Live Camera Verification</h3>
         <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Capture a live photo directly from your camera (saved gallery/laptop photos are not allowed).</p>
-        <video id="live-cam-video" autoplay playsinline style="width:100%; border-radius:12px; background:#111; max-height:280px; object-fit:cover;"></video>
+        <video id="live-cam-video" autoplay muted playsinline style="width:100%; aspect-ratio:4/3; max-height:340px; border-radius:12px; background:#111; object-fit:cover; object-position:center;"></video>
+        <div id="live-cam-status" style="margin-top:8px; font-size:0.82rem; font-weight:600; color:#dc2626; min-height:18px; text-align:center;"></div>
         <div style="display:flex; gap:10px; margin-top:12px;">
           <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Live Photo</button>
           <button type="button" class="btn-outline" onclick="closeLiveCameraModal()">Cancel</button>
@@ -1633,69 +1826,118 @@ function ensureLiveCameraModal() {
   return modal;
 }
 
+let activeCameraFacingMode = 'user';
+
 async function openLiveCameraCapture(onCapture, facingMode = 'user') {
   onLiveCameraCapturedCallback = onCapture;
+  activeCameraFacingMode = facingMode;
   stopLiveCameraStream();
 
   const modal = ensureLiveCameraModal();
   modal.classList.remove('hidden');
 
   const videoEl = document.getElementById('live-cam-video');
+  if (videoEl) {
+    // Mirror live preview for front camera so posing feels natural; captured photo stays normal (un-mirrored)
+    videoEl.style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'none';
+    videoEl.muted = true;
+    videoEl.setAttribute('playsinline', '');
+  }
+
+  const statusEl = document.getElementById('live-cam-status');
+  const snapBtn = document.getElementById('live-cam-snap-btn');
+  if (statusEl) {
+    statusEl.style.color = '#57534e';
+    statusEl.innerText = 'Starting live camera...';
+  }
+  if (snapBtn) snapBtn.disabled = true;
+
   if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
     try {
-      activeCameraStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode },
-        audio: false
-      });
+      try {
+        activeCameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 960 }
+          },
+          audio: false
+        });
+      } catch {
+        activeCameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
+          audio: false
+        });
+      }
       if (videoEl) {
         videoEl.srcObject = activeCameraStream;
+        await videoEl.play?.().catch(() => {});
       }
+      if (statusEl) statusEl.innerText = 'Position 1 clear face in frame and tap Capture.';
+      if (snapBtn) snapBtn.disabled = false;
       return;
     } catch {
-      // Fallback to native live camera input
+      // Never fall back to saved file / gallery picker
     }
   }
 
-  const fallbackInput = document.createElement('input');
-  fallbackInput.type = 'file';
-  fallbackInput.accept = 'image/*';
-  fallbackInput.setAttribute('capture', facingMode);
-  fallbackInput.onchange = (ev) => {
-    const file = ev.target.files?.[0];
-    closeLiveCameraModal();
-    if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (rEv) => {
-      if (typeof onLiveCameraCapturedCallback === 'function') {
-        onLiveCameraCapturedCallback(rEv.target.result, file.name || 'live-camera.jpg');
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-  fallbackInput.click();
+  if (statusEl) {
+    statusEl.style.color = '#dc2626';
+    statusEl.innerText = 'Live camera access is required. Saved photos from phone or laptop cannot be uploaded. Please allow camera permission and retry.';
+  }
+  showQuotaOrAuthNotice(
+    'Live camera access is required for seller verification. Saved photos from phone or laptop are not allowed.',
+    false
+  );
 }
 
-function captureLiveCameraFrame() {
+async function captureLiveCameraFrame() {
   const videoEl = document.getElementById('live-cam-video');
+  const statusEl = document.getElementById('live-cam-status');
+  const snapBtn = document.getElementById('live-cam-snap-btn');
   if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) {
     return showQuotaOrAuthNotice('Camera feed is not ready yet. Allow camera access and try again.', false);
   }
-  const maxDim = 360;
-  let { videoWidth: width, videoHeight: height } = videoEl;
-  if (width > maxDim || height > maxDim) {
-    if (width > height) {
-      height = Math.round((height * maxDim) / width);
-      width = maxDim;
+  const srcW = videoEl.videoWidth;
+  const srcH = videoEl.videoHeight;
+  const maxDim = 720;
+  let outW = srcW;
+  let outH = srcH;
+  if (outW > maxDim || outH > maxDim) {
+    if (outW > outH) {
+      outH = Math.round((outH * maxDim) / outW);
+      outW = maxDim;
     } else {
-      width = Math.round((width * maxDim) / height);
-      height = maxDim;
+      outW = Math.round((outW * maxDim) / outH);
+      outH = maxDim;
     }
   }
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d').drawImage(videoEl, 0, 0, width, height);
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  // Draw raw un-mirrored frame so saved photo matches a normal camera photo (not flipped)
+  ctx.drawImage(videoEl, 0, 0, srcW, srcH, 0, 0, outW, outH);
+
+  if (snapBtn) snapBtn.disabled = true;
+  if (statusEl) {
+    statusEl.style.color = '#57534e';
+    statusEl.innerText = 'Checking for 1 clear face...';
+  }
+  const check = await detectSingleHumanFace(canvas);
+  if (snapBtn) snapBtn.disabled = false;
+
+  if (!check.ok) {
+    if (statusEl) {
+      statusEl.style.color = '#dc2626';
+      statusEl.innerText = check.message;
+    }
+    showQuotaOrAuthNotice(check.message, false);
+    return;
+  }
+
+  if (statusEl) statusEl.innerText = '';
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
   const cb = onLiveCameraCapturedCallback;
   closeLiveCameraModal();
   if (typeof cb === 'function') {
@@ -1870,6 +2112,10 @@ function applyProfilePhotoCrop() {
   closeProfileCropperModal();
 }
 
+function isSellerPhotoLocked() {
+  return String(currentUser?.role || '').toLowerCase() === 'seller' && Boolean(String(currentUser?.profilePhoto || '').trim());
+}
+
 function syncProfileModalAvatarAndRole(role = 'customer') {
   const previewImg = document.getElementById('profile-photo-preview');
   const placeholderEl = document.getElementById('profile-avatar-placeholder');
@@ -1878,6 +2124,7 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
   const verifiedBadge = document.getElementById('profile-email-verified-badge');
 
   const hasPhoto = Boolean(customerProfilePhotoDataUrl);
+  const sellerPhotoLocked = isSellerPhotoLocked();
   if (previewImg) {
     previewImg.src = hasPhoto ? customerProfilePhotoDataUrl : '';
     previewImg.classList.toggle('hidden', !hasPhoto);
@@ -1886,14 +2133,69 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
     placeholderEl.classList.toggle('hidden', hasPhoto);
   }
   if (labelEl) {
-    labelEl.innerHTML = `
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-        <polyline points="17 8 12 3 7 8"></polyline>
-        <line x1="12" y1="3" x2="12" y2="15"></line>
-      </svg>
-      <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
-    `;
+    const isSellerRole = String(role || currentUser?.role || '').toLowerCase() === 'seller';
+    if (isSellerRole && sellerPhotoLocked) {
+      labelEl.innerHTML = `<span>🔒 Photo Locked (Admin Reset Only)</span>`;
+      labelEl.onclick = (ev) => {
+        ev.preventDefault();
+        showQuotaOrAuthNotice(
+          'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
+          false
+        );
+      };
+    } else if (isSellerRole) {
+      labelEl.innerHTML = `
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+          <circle cx="12" cy="13" r="4"></circle>
+        </svg>
+        <span>${hasPhoto ? 'Retake Live Photo' : 'Capture Live Photo'}</span>
+      `;
+      labelEl.onclick = (ev) => {
+        ev.preventDefault();
+        openLiveCameraCapture((dataUrl) => {
+          customerProfilePhotoDataUrl = dataUrl;
+          if (currentUser) currentUser.hasHumanFace = true;
+          syncProfileModalAvatarAndRole('seller');
+        }, 'user');
+      };
+    } else {
+      labelEl.onclick = null;
+      labelEl.innerHTML = `
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
+      `;
+    }
+  }
+  const badgeEditEl = document.querySelector('.profile-avatar-edit-badge');
+  if (badgeEditEl) {
+    const isSellerRole = String(role || currentUser?.role || '').toLowerCase() === 'seller';
+    if (isSellerRole && sellerPhotoLocked) {
+      badgeEditEl.onclick = (ev) => {
+        ev.preventDefault();
+        showQuotaOrAuthNotice(
+          'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
+          false
+        );
+      };
+      badgeEditEl.classList.add('hidden');
+    } else {
+      badgeEditEl.classList.remove('hidden');
+      badgeEditEl.onclick = isSellerRole
+        ? (ev) => {
+            ev.preventDefault();
+            openLiveCameraCapture((dataUrl) => {
+              customerProfilePhotoDataUrl = dataUrl;
+              if (currentUser) currentUser.hasHumanFace = true;
+              syncProfileModalAvatarAndRole('seller');
+            }, 'user');
+          }
+        : null;
+    }
   }
   if (roleChip) {
     roleChip.innerText = String(role || 'customer').toUpperCase();
@@ -1905,6 +2207,28 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
 }
 
 function handleCustomerProfilePhotoSelect(event) {
+  // Sellers cannot change/remove their locked live photo until admin clears it from DB
+  if (isSellerPhotoLocked()) {
+    if (event?.target) event.target.value = '';
+    return showQuotaOrAuthNotice(
+      'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
+      false
+    );
+  }
+  // Sellers must NEVER upload a saved photo from phone/laptop gallery — live camera with face only
+  if (String(currentUser?.role || '').toLowerCase() === 'seller') {
+    if (event?.target) event.target.value = '';
+    showQuotaOrAuthNotice(
+      'Sellers cannot upload saved photos from phone or laptop. Use live camera capture with face verification only.',
+      false
+    );
+    openLiveCameraCapture((dataUrl) => {
+      customerProfilePhotoDataUrl = dataUrl;
+      if (currentUser) currentUser.hasHumanFace = true;
+      syncProfileModalAvatarAndRole('seller');
+    }, 'user');
+    return;
+  }
   const file = event?.target?.files?.[0];
   if (!file || !file.type.startsWith('image/')) return;
 
@@ -1937,6 +2261,12 @@ function handleCustomerProfilePhotoSelect(event) {
 }
 
 function clearCustomerProfilePhoto() {
+  if (isSellerPhotoLocked()) {
+    return showQuotaOrAuthNotice(
+      'Your uploaded seller photo is locked and cannot be removed until admin deletes it from the database.',
+      false
+    );
+  }
   customerProfilePhotoDataUrl = '';
   const inputEl = document.getElementById('profile-photo-file');
   if (inputEl) inputEl.value = '';
@@ -1963,14 +2293,193 @@ function clearSellerApplyPhoto() {
   if (wrap) wrap.classList.add('hidden');
 }
 
+const ACTIVE_LIVE_COLLEGE = 'SRM University-AP';
+const UNAVAILABLE_COLLEGE_MSG = 'Available Soon — Want your campus live next? Mail our admin team to request early access.';
+
+function isCollegeLive(collegeName) {
+  return String(collegeName || '').trim() === ACTIVE_LIVE_COLLEGE;
+}
+
+function showCollegeSoonNotice(collegeName = '') {
+  const safeName = escapeHtml(collegeName || 'This campus');
+  const subtitleText = 'Want your campus live next? Mail our admin team to request early access.';
+
+  const oldInlineNotice = document.getElementById('college-picker-notice');
+  if (oldInlineNotice) oldInlineNotice.remove();
+
+  let toast = document.getElementById('college-soon-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'college-soon-toast';
+    toast.className = 'college-soon-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    document.body.appendChild(toast);
+  }
+  toast.innerHTML = `
+    <div class="college-soon-toast-body">
+      <div class="college-soon-toast-head">
+        <span class="college-soon-toast-title">${safeName}</span>
+        <span class="nav-college-soon-badge">Available Soon</span>
+      </div>
+      <p class="college-soon-toast-sub">${subtitleText}</p>
+    </div>
+    <button type="button" class="college-soon-toast-close" aria-label="Close notice">&times;</button>
+  `;
+  const closeBtn = toast.querySelector('.college-soon-toast-close');
+  if (closeBtn) {
+    closeBtn.onclick = (e) => {
+      e.stopPropagation();
+      toast.classList.remove('show');
+      clearTimeout(toast._hideTimer);
+    };
+  }
+  // Force reflow so repeat taps replay the entrance smoothly
+  toast.classList.remove('show');
+  void toast.offsetWidth;
+  toast.classList.add('show');
+  clearTimeout(toast._hideTimer);
+  toast._hideTimer = setTimeout(() => {
+    toast.classList.remove('show');
+  }, 4200);
+}
+
+function renderCollegePickerList(query = '') {
+  const listEl = document.getElementById('college-picker-list');
+  if (!listEl) return;
+  const q = String(query || '').trim().toLowerCase();
+  const matches = q
+    ? COLLEGES.filter(c => {
+        if (c.toLowerCase().includes(q)) return true;
+        const ds = COLLEGE_EMAIL_DOMAINS[c] || [];
+        return ds.some(d => d.toLowerCase().includes(q));
+      })
+    : COLLEGES;
+
+  if (!matches.length) {
+    listEl.innerHTML = `<div class="nav-college-empty">No college found for "${escapeHtml(query)}"</div>`;
+    return;
+  }
+
+  const showReset = !q || 'select college'.includes(q) || 'all colleges'.includes(q);
+  const resetHtml = showReset
+    ? `<button type="button" class="nav-college-option${!activeCollege ? ' active' : ''}" role="option" aria-selected="${!activeCollege}" onclick="selectCollegeFromPicker('')">
+      <span class="nav-college-opt-name">Select College</span>
+      <span class="nav-college-opt-domain">All campuses</span>
+    </button>`
+    : '';
+
+  listEl.innerHTML = resetHtml + matches.map(c => {
+    const live = isCollegeLive(c);
+    const isSelected = live && c === activeCollege;
+    const dom = (COLLEGE_EMAIL_DOMAINS[c] || [])[0] || '';
+    const safeJs = escapeHtml(c.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    if (!live) {
+      return `<button type="button" class="nav-college-option unavailable" role="option" aria-selected="false" aria-disabled="true" onclick="selectCollegeFromPicker('${safeJs}')">
+        <span class="nav-college-opt-row">
+          <span class="nav-college-opt-name">${escapeHtml(c)}</span>
+          <span class="nav-college-soon-badge">Available Soon</span>
+        </span>
+        ${dom ? `<span class="nav-college-opt-domain">@${escapeHtml(dom)}</span>` : ''}
+      </button>`;
+    }
+    return `<button type="button" class="nav-college-option${isSelected ? ' active' : ''}" role="option" aria-selected="${isSelected}" onclick="selectCollegeFromPicker('${safeJs}')">
+      <span class="nav-college-opt-name">${escapeHtml(c)}</span>
+      ${dom ? `<span class="nav-college-opt-domain">@${escapeHtml(dom)}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function positionCollegePickerPanel() {
+  const panel = document.getElementById('college-picker-panel');
+  const btn = document.getElementById('college-picker-btn');
+  if (!panel || !btn) return;
+  if (window.innerWidth <= 640) {
+    const rect = btn.getBoundingClientRect();
+    const topPx = Math.max(12, Math.min(Math.round(rect.bottom + 8), Math.round(window.innerHeight * 0.45)));
+    panel.style.setProperty('--college-panel-top', `${topPx}px`);
+  } else {
+    panel.style.removeProperty('--college-panel-top');
+  }
+}
+
+function toggleCollegePicker(event) {
+  if (event) event.stopPropagation();
+  const panel = document.getElementById('college-picker-panel');
+  const btn = document.getElementById('college-picker-btn');
+  const searchEl = document.getElementById('college-search-input');
+  if (!panel) return;
+  const willOpen = panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !willOpen);
+  if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    const noticeEl = document.getElementById('college-picker-notice');
+    if (noticeEl) noticeEl.classList.add('hidden');
+    positionCollegePickerPanel();
+    if (searchEl) searchEl.value = '';
+    renderCollegePickerList('');
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      setTimeout(() => searchEl?.focus(), 20);
+    }
+  }
+}
+
+function closeCollegePicker() {
+  const panel = document.getElementById('college-picker-panel');
+  const btn = document.getElementById('college-picker-btn');
+  const noticeEl = document.getElementById('college-picker-notice');
+  if (noticeEl) noticeEl.classList.add('hidden');
+  if (panel) panel.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function selectCollegeFromPicker(college) {
+  if (college && !isCollegeLive(college)) {
+    showCollegeSoonNotice(college);
+    return;
+  }
+  closeCollegePicker();
+  const label = document.getElementById('college-picker-label');
+  if (label) label.innerText = college || 'Select College';
+  handleCollegeChange(college);
+}
+
+if (!window.__ocfCollegePickerDocBound) {
+  window.__ocfCollegePickerDocBound = true;
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('college-picker-wrap');
+    if (wrap && !wrap.contains(e.target)) closeCollegePicker();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeCollegePicker();
+  });
+  window.addEventListener('resize', () => {
+    const panel = document.getElementById('college-picker-panel');
+    if (panel && !panel.classList.contains('hidden')) positionCollegePickerPanel();
+  });
+}
+
+function handleCollegeSearch(query = '') {
+  const sel = document.getElementById('college-selector');
+  if (!sel) return;
+  renderCollegeSelectOptions(sel, activeCollege, query);
+}
+
 function syncCollegeDropdownUI() {
   const sel = document.getElementById('college-selector');
   if (sel) {
     renderCollegeSelectOptions(sel, activeCollege);
+    const pickerLbl = document.getElementById('college-picker-label');
+    if (pickerLbl) pickerLbl.innerText = activeCollege || 'Select College';
   }
 }
 
 function handleCollegeChange(newCollege) {
+  if (newCollege && !isCollegeLive(newCollege)) {
+    showCollegeSoonNotice(newCollege);
+    syncCollegeDropdownUI();
+    return;
+  }
   activeCollege = setSelectedCollege(newCollege);
   syncCollegeDropdownUI();
 
@@ -2244,16 +2753,24 @@ async function saveUserProfile(e) {
         return showQuotaOrAuthNotice(data?.message || 'Could not update profile.', false);
       }
       const { newPassword: _omitPass, ...safeLocalFields } = updatedFields;
+      const serverPhoto = data?.user?.profilePhoto !== undefined
+        ? String(data.user.profilePhoto || '')
+        : (data?.photoSaved === false ? String(currentUser.profilePhoto || '') : resolvedPhoto);
       currentUser = {
         ...currentUser,
         ...data.user,
         ...safeLocalFields,
+        profilePhoto: serverPhoto,
         sellerUpiHolderName: data?.user?.sellerUpiHolderName ?? currentUser.sellerUpiHolderName ?? '',
         upiHolderName: data?.user?.upiHolderName ?? currentUser.upiHolderName ?? '',
         sellerUpiId: data?.user?.sellerUpiId ?? currentUser.sellerUpiId ?? '',
         upiId: data?.user?.upiId ?? currentUser.upiId ?? '',
         hasPassword: newPassword ? true : Boolean(data?.user?.hasPassword ?? currentUser.hasPassword)
       };
+      customerProfilePhotoDataUrl = serverPhoto;
+      if (data?.photoSaved === false) {
+        showQuotaOrAuthNotice('Profile saved, but your photo could not be uploaded to storage. Please retry.', false);
+      }
     } else {
       const { newPassword: _omitPass, ...safeLocalFields } = updatedFields;
       currentUser = { ...currentUser, ...safeLocalFields };
@@ -2381,32 +2898,55 @@ async function parseJsonSafe(res) {
 }
 
 const TOP_SELLING_SEED = [
-  { _id: 'cat_top_1', name: 'Kurkure Masala Munch (75g)', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
-  { _id: 'cat_top_2', name: "Lay's India's Magic Masala (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_3', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_4', name: 'Bingo! Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Night Canteen', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.nachos },
-  { _id: 'cat_top_5', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
-  { _id: 'cat_top_6', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_7', name: 'Coca-Cola Chilled Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_8', name: 'Sprite Cold Drink Can (300ml)', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_9', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus Brews', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
-  { _id: 'cat_top_10', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
-  { _id: 'cat_top_11', name: 'Cadbury Oreo Vanilla Creme Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_12', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_13', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
-  { _id: 'cat_top_14', name: 'Good Day Butter Biscuits', price: 25, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
-  { _id: 'cat_top_15', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit }
+  // Top 20 Priority Products
+  { _id: 'cat_top_1', name: 'Kurkure Masala Munch', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_2', name: 'Kurkure Chilli Chatka', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_3', name: 'Kurkure Naughty Tomato', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_4', name: 'Thums Up', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_5', name: 'Sprite', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_6', name: 'Coca-Cola', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_7', name: 'Fanta Orange', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_8', name: 'Maaza', price: 25, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_9', name: 'Limca', price: 40, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_10', name: "Lay's India's Magic Masala", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_11', name: "Lay's Cream & Onion", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_12', name: "Lay's Spanish Tomato Tango", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_13', name: 'Uncle Chipps Spicy Treat', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_14', name: 'Bingo Mad Angles Achaari Masti', price: 20, category: 'Snacks', shopName: 'Night Canteen', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.nachos },
+  { _id: 'cat_top_15', name: 'Bingo Tedhe Medhe', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.kurkure },
+  { _id: 'cat_top_16', name: 'Pringles Original', price: 110, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_17', name: 'Oreo Original', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_18', name: 'Britannia Bourbon', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_19', name: 'Good Day Butter', price: 25, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_20', name: 'Britannia Jim Jam', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+
+  // Next 10 Chocolates (21–30)
+  { _id: 'cat_top_21', name: 'Cadbury Dairy Milk', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_22', name: 'Cadbury 5 Star', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_23', name: 'Cadbury Perk', price: 10, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_24', name: 'KitKat', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_25', name: 'Dairy Milk Silk', price: 80, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_26', name: 'Cadbury Gems', price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_27', name: 'Nestlé Munch', price: 10, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_28', name: 'Cadbury Fuse', price: 25, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_29', name: 'Snickers', price: 40, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+  { _id: 'cat_top_30', name: 'Dairy Milk Crackle', price: 55, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chocolate },
+
+  // Remaining previous Top 15 items (placed below priority 30)
+  { _id: 'cat_top_31', name: "Lay's Classic Salted Chips (50g)", price: 20, category: 'Snacks', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.chips },
+  { _id: 'cat_top_32', name: 'Sting Energy Cold Drink (250ml)', price: 20, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_33', name: 'Iced Cold Coffee (300ml)', price: 60, category: 'Beverages', shopName: 'Campus Brews', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldCoffee },
+  { _id: 'cat_top_34', name: 'Red Bull Cold Energy Can (250ml)', price: 125, category: 'Beverages', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.coldDrink },
+  { _id: 'cat_top_35', name: 'Parle-G Gold Biscuits Pack', price: 20, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.cookie },
+  { _id: 'cat_top_36', name: 'Sunfeast Dark Fantasy Choco Fills', price: 40, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit },
+  { _id: 'cat_top_37', name: 'Hide & Seek Chocolate Chip Biscuits', price: 30, category: 'Biscuits', shopName: 'Campus Mart', college: DEFAULT_COLLEGE, inStock: false, isTop: true, image: IMG_POOL.biscuit }
 ];
 
 function buildFullCampusCatalog() {
   const catalog = [...TOP_SELLING_SEED];
   const templates = [
     { name: 'Kurkure Puffcorn Yummy Cheese', price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.kurkure },
-    { name: "Lay's Spanish Tomato Tango", price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chips },
-    { name: "Lay's American Style Cream & Onion", price: 20, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chips },
     { name: 'Doritos Nacho Cheese', price: 30, category: 'Snacks', shop: 'Night Canteen', img: IMG_POOL.nachos },
-    { name: 'Bourbon Chocolate Cream Biscuits', price: 30, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.biscuit },
-    { name: 'Jim Jam Cream Biscuits', price: 25, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
     { name: 'Monaco Salted Cracker Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
     { name: 'Marie Gold Tea Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
     { name: 'Little Hearts Sugar Glazed Biscuits', price: 20, category: 'Biscuits', shop: 'Campus Mart', img: IMG_POOL.cookie },
@@ -2417,8 +2957,6 @@ function buildFullCampusCatalog() {
     { name: 'Paneer Fried Momos (8 Pcs)', price: 85, category: 'Snacks', shop: 'Campus Momos Hub', img: IMG_POOL.momos },
     { name: 'Veg Grilled Cheese Sandwich', price: 65, category: 'Snacks', shop: 'Main Canteen', img: IMG_POOL.sandwich },
     { name: 'Aloo Tikki Burger', price: 55, category: 'Snacks', shop: 'Night Canteen', img: IMG_POOL.burger },
-    { name: 'Cadbury KitKat 4 Finger', price: 30, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chocolate },
-    { name: 'Snickers Peanut Bar', price: 40, category: 'Snacks', shop: 'Campus Mart', img: IMG_POOL.chocolate },
     { name: 'Oreo Chocolate Shake', price: 75, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.shake },
     { name: 'KitKat Thick Shake', price: 80, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.shake },
     { name: 'Fresh Lime Soda', price: 35, category: 'Beverages', shop: 'Campus Brews', img: IMG_POOL.soda },
@@ -2437,14 +2975,14 @@ function buildFullCampusCatalog() {
     { name: 'Idli Sambar (3 Pcs)', price: 45, category: 'Meals', shop: 'South Express', img: IMG_POOL.idli },
     { name: 'Margherita Cheese Pizza (7")', price: 115, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
     { name: 'Farmhouse Veg Pizza (7")', price: 135, category: 'Meals', shop: 'Campus Slice', img: IMG_POOL.pizza },
-    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.maggiBowl },
-    { name: 'Double Masala Maggi', price: 50, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Egg Bhurji Maggi', price: 65, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.noodles },
-    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Marketplace', shop: 'Night Canteen', img: IMG_POOL.omelette },
-    { name: 'Hot Chocolate Brownie', price: 70, category: 'Marketplace', shop: 'Campus Brews', img: IMG_POOL.brownie },
-    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Marketplace', shop: 'Campus Slice', img: IMG_POOL.fries }
+    { name: 'Maggi 2-Minute Masala Noodles', price: 45, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Cheese Corn Maggi Bowl', price: 65, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.maggiBowl },
+    { name: 'Double Masala Maggi', price: 50, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Egg Bhurji Maggi', price: 65, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Yippee Magic Masala Noodles', price: 45, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.noodles },
+    { name: 'Bread Omelette (2 Eggs)', price: 45, category: 'Meals', shop: 'Night Canteen', img: IMG_POOL.omelette },
+    { name: 'Hot Chocolate Brownie', price: 70, category: 'Snacks', shop: 'Campus Brews', img: IMG_POOL.brownie },
+    { name: 'Garlic Breadsticks with Dip', price: 75, category: 'Snacks', shop: 'Campus Slice', img: IMG_POOL.fries }
   ];
 
   const packVariants = ['', ' (Family Pack)', ' (Combo)', ' (Special)'];
@@ -2473,8 +3011,26 @@ function buildFullCampusCatalog() {
   return catalog;
 }
 
+function navigateAfterWelcome(targetUrl) {
+  if (window.__ocfWelcomePromise && typeof window.__ocfWelcomePromise.then === 'function') {
+    window.__ocfWelcomePromise.then(() => {
+      window.location.replace(targetUrl);
+    });
+    return;
+  }
+  window.location.replace(targetUrl);
+}
+
 function redirectByRoleIfNeeded() {
   const params = new URLSearchParams(window.location.search);
+  if (
+    params.get('verifyEmail') === '1' ||
+    params.has('verifyError') ||
+    params.get('resetPassword') === '1' ||
+    params.has('oauth')
+  ) {
+    return false;
+  }
   const stayFromUrl = params.get('stay') === '1';
   const stayFromSession = sessionStorage.getItem('ocf_stay_storefront') === '1';
 
@@ -2487,11 +3043,11 @@ function redirectByRoleIfNeeded() {
   }
 
   if (currentUser?.role === 'seller') {
-    window.location.replace('./seller.html');
+    navigateAfterWelcome('./seller.html');
     return true;
   }
   if (currentUser?.role === 'admin') {
-    window.location.replace('./admin.html');
+    navigateAfterWelcome('./admin.html');
     return true;
   }
   return false;
@@ -2506,60 +3062,102 @@ function openRoleDashboard(role) {
   }
 }
 
-async function completeOAuthLoginIfReturned() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('oauth') === 'failed') {
-    window.history.replaceState({}, '', './index.html');
+async function finishGoogleBackendLogin(googleUser) {
+  if (!googleUser || !googleUser.appwriteJwt) {
+    showQuotaOrAuthNotice('Google session token missing. Please try signing in again.', false);
+    return false;
+  }
+
+  const res = await fetch(`${API_URL}/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      name: googleUser.name,
+      email: googleUser.email,
+      appwriteUserId: googleUser.uid,
+      firebaseUid: googleUser.uid,
+      appwriteJwt: googleUser.appwriteJwt,
+      role: 'customer',
+      college: activeCollege
+    })
+  });
+
+  const { ok, status, data } = await parseJsonSafe(res);
+  if (!ok) {
+    showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
+    return false;
+  }
+
+  clearSignupDraftFields();
+  sessionStorage.removeItem('ocf_stay_storefront');
+  localStorage.setItem('hb_user', JSON.stringify(data.user));
+  if (data.token) localStorage.setItem('hb_token', data.token);
+  currentUser = data.user;
+  if (typeof currentUser?.college === 'string' && currentUser.college) {
+    activeCollege = setSelectedCollege(currentUser.college);
+  }
+  closeModals();
+  updateUIByRole();
+  fetchFood();
+  showQuotaOrAuthNotice(`Signed in as ${data.user.name}!`, false, true);
+  if (currentUser?.role === 'seller') {
+    window.location.replace('./seller.html');
+  }
+  return true;
+}
+
+async function completeOAuthLoginIfReturned(customParams = null) {
+  const isCustom = customParams instanceof URLSearchParams;
+  const params = isCustom ? customParams : new URLSearchParams(window.location.search);
+  const oauthParam = params.get('oauth');
+  if (oauthParam === 'failed' || oauthParam === 'app_failed') {
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
     showQuotaOrAuthNotice('Google sign-in was cancelled or failed. Please try again.', false);
     return;
   }
 
   try {
-    const googleUser = await handleGoogleOAuthCallback();
-    if (!googleUser || !googleUser.email) return;
+    const googleUser = await handleGoogleOAuthCallback(customParams);
+    if (!googleUser) return;
 
-    if (!googleUser.appwriteJwt) {
-      window.history.replaceState({}, '', './index.html');
-      showQuotaOrAuthNotice('Google session token missing. Please try signing in again.', false);
+    // Phone Chrome callback from native App -> deep-link straight back into OnCampusFood App!
+    if (googleUser.handoffToApp && googleUser.userId && googleUser.secret) {
+      const appQuery = `oauth=google_token&userId=${encodeURIComponent(googleUser.userId)}&secret=${encodeURIComponent(googleUser.secret)}`;
+      const deepLink = `oncampusfood://oauth?${appQuery}`;
+      if (!isCustom) window.history.replaceState({}, '', './index.html');
+
+      showLinkActionStatusModal({
+        title: 'Google Verified!',
+        badgeText: 'Ready to Open App',
+        message: 'Tap below to finish signing in inside the OnCampusFood App.',
+        deepLinkUrl: deepLink,
+        deepLinkLabel: 'Open OnCampusFood App',
+        actionLabel: 'Continue on Website Instead',
+        onAction: async () => {
+          try {
+            const webUser = await handleGoogleOAuthCallback(new URLSearchParams(appQuery));
+            if (webUser?.email) await finishGoogleBackendLogin(webUser);
+          } catch (e) {
+            showQuotaOrAuthNotice(e?.message || FRIENDLY_ERROR_MSG, false);
+          }
+        }
+      });
+
+      // Attempt automatic handoff on mobile browser (button remains as reliable fallback)
+      if (isMobileBrowser()) {
+        setTimeout(() => {
+          try { window.location.href = deepLink; } catch {}
+        }, 250);
+      }
       return;
     }
 
-    const res = await fetch(`${API_URL}/auth/google`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        name: googleUser.name,
-        email: googleUser.email,
-        appwriteUserId: googleUser.uid,
-        firebaseUid: googleUser.uid,
-        appwriteJwt: googleUser.appwriteJwt,
-        role: 'customer',
-        college: activeCollege
-      })
-    });
-
-    const { ok, status, data } = await parseJsonSafe(res);
-    window.history.replaceState({}, '', './index.html');
-
-    if (!ok) {
-      showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
-      return;
-    }
-
-    clearSignupDraftFields();
-    sessionStorage.removeItem('ocf_stay_storefront');
-    localStorage.setItem('hb_user', JSON.stringify(data.user));
-    if (data.token) localStorage.setItem('hb_token', data.token);
-    currentUser = data.user;
-    if (typeof currentUser?.college === 'string' && currentUser.college) {
-      activeCollege = setSelectedCollege(currentUser.college);
-    }
-    updateUIByRole();
-    fetchFood();
-    showQuotaOrAuthNotice(`Signed in as ${data.user.name}!`, false, true);
+    if (!googleUser.email) return;
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
+    await finishGoogleBackendLogin(googleUser);
   } catch (err) {
-    window.history.replaceState({}, '', './index.html');
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
     showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
   }
 }
@@ -2574,26 +3172,60 @@ async function handlePasswordRecoveryReturnIfAny() {
   showNewPasswordModal(emailFromUrl);
 }
 
-async function handleEmailVerificationReturnIfAny() {
-  const initParams = new URLSearchParams(window.location.search);
+async function handleEmailVerificationReturnIfAny(customParams = null) {
+  const isCustom = customParams instanceof URLSearchParams;
+  const initParams = isCustom ? customParams : new URLSearchParams(window.location.search);
+  const verifyError = String(initParams.get('verifyError') || '').trim().toLowerCase();
+  const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
+
+  if (verifyError) {
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
+    openAuthModal('register', { preserveDraft: true, overrideEmail: returnedEmail });
+    restoreSignupDraftFields(returnedEmail);
+
+    const errMessages = {
+      expired: 'This verification link expired (links stay valid for 60 minutes). Please click "Send Verification Link" to get a fresh one.',
+      already_used: 'This verification link was already used once. If you already verified, return to signup and click Create Account (or Log In). Need a fresh link? Tap Resend Link.',
+      invalid_link: 'This verification link is invalid. Please request a new verification link.',
+      server: 'Temporary error while verifying your email. Please try again in a moment.'
+    };
+    const isUsedButMaybeVerified = verifyError === 'already_used' && returnedEmail;
+    if (isUsedButMaybeVerified) {
+      const okNow = await verifyEmailClickStatus(true).catch(() => false);
+      if (okNow) {
+        showQuotaOrAuthNotice('Email already verified! Click Create Account to finish signup.', false, true);
+        return;
+      }
+    }
+    resetSignupVerificationState();
+    showQuotaOrAuthNotice(errMessages[verifyError] || errMessages.invalid_link, false);
+    return;
+  }
+
   if (initParams.get('verifyEmail') !== '1') return;
 
-  const returnedEmail = String(initParams.get('email') || '').trim().toLowerCase();
   const verifiedFlag = initParams.get('verified') === 'true';
+  const returnedProof = String(initParams.get('proof') || '').trim();
 
   try {
-    let verStatus = { emailVerified: false, email: returnedEmail, uid: '' };
+    let verStatus = { emailVerified: false, email: returnedEmail, uid: '', appwriteJwt: '', verificationProof: returnedProof };
 
-    if (verifiedFlag && returnedEmail) {
+    if ((verifiedFlag || returnedProof) && returnedEmail) {
       try {
         const res = await fetch(`${API_URL}/auth/check-verification`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: returnedEmail })
+          body: JSON.stringify({ email: returnedEmail, verificationProof: returnedProof })
         });
         const { ok, data } = await parseJsonSafe(res);
         if (ok && data?.emailVerified) {
-          verStatus = { emailVerified: true, email: returnedEmail, uid: '' };
+          verStatus = {
+            emailVerified: true,
+            email: returnedEmail,
+            uid: data.uid || '',
+            appwriteJwt: '',
+            verificationProof: data.verificationProof || returnedProof
+          };
         }
       } catch {}
     }
@@ -2605,7 +3237,9 @@ async function handleEmailVerificationReturnIfAny() {
           verStatus = {
             emailVerified: true,
             email: String(linkRes.email || returnedEmail || '').trim().toLowerCase(),
-            uid: linkRes.uid || ''
+            uid: linkRes.uid || '',
+            appwriteJwt: linkRes.appwriteJwt || '',
+            verificationProof: returnedProof
           };
         }
       } catch {
@@ -2619,7 +3253,9 @@ async function handleEmailVerificationReturnIfAny() {
         verStatus = {
           emailVerified: true,
           email: String(checked.email || returnedEmail || '').trim().toLowerCase(),
-          uid: checked.uid || ''
+          uid: checked.uid || '',
+          appwriteJwt: checked.appwriteJwt || '',
+          verificationProof: returnedProof
         };
       }
     }
@@ -2629,16 +3265,36 @@ async function handleEmailVerificationReturnIfAny() {
         const res = await fetch(`${API_URL}/auth/check-verification`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: returnedEmail })
+          body: JSON.stringify({ email: returnedEmail, verificationProof: returnedProof })
         });
         const { ok, data } = await parseJsonSafe(res);
         if (ok && data?.emailVerified) {
-          verStatus = { emailVerified: true, email: returnedEmail, uid: '' };
+          verStatus = {
+            emailVerified: true,
+            email: returnedEmail,
+            uid: data.uid || '',
+            appwriteJwt: '',
+            verificationProof: data.verificationProof || returnedProof
+          };
         }
       } catch {}
     }
 
-    window.history.replaceState({}, '', './index.html');
+    // Sync phone-verified Appwrite session to backend so laptop "Check Status" detects it immediately
+    if (verStatus.emailVerified && verStatus.email && verStatus.appwriteJwt) {
+      try {
+        await fetch(`${API_URL}/auth/confirm-appwrite-email-verified`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: verStatus.email,
+            appwriteJwt: verStatus.appwriteJwt
+          })
+        });
+      } catch {}
+    }
+
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
 
     let draftEmail = returnedEmail;
     try {
@@ -2657,33 +3313,46 @@ async function handleEmailVerificationReturnIfAny() {
       try {
         localStorage.setItem(
           VERIFIED_EMAIL_BROADCAST_KEY,
-          JSON.stringify({ uid: verStatus.uid || '', email: finalEmail, at: Date.now() })
+          JSON.stringify({
+            uid: verStatus.uid || '',
+            email: finalEmail,
+            proof: verStatus.verificationProof || '',
+            at: Date.now()
+          })
         );
       } catch {}
 
       openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
       restoreSignupDraftFields(finalEmail);
-      setSignupVerifiedConfirmed(verStatus.uid, finalEmail);
+      setSignupVerifiedConfirmed(verStatus.uid, finalEmail, verStatus.verificationProof || '');
+
+      const appVerifyDeepLink = isMobileBrowser()
+        ? `oncampusfood://auth-verified?verifyEmail=1&email=${encodeURIComponent(finalEmail)}&verified=true${verStatus.verificationProof ? `&proof=${encodeURIComponent(verStatus.verificationProof)}` : ''}`
+        : '';
 
       showLinkActionStatusModal({
         title: 'Email Verified!',
         badgeText: 'Verification Confirmed',
-        message: 'Email verified! Go back to your signup page and click on Create Account.',
-        actionLabel: 'Back to Create Account',
+        message: appVerifyDeepLink
+          ? 'Email verified! Tap below to jump back into the OnCampusFood App and click Create Account.'
+          : 'Email verified! Go back to your signup page and click on Create Account.',
+        deepLinkUrl: appVerifyDeepLink,
+        deepLinkLabel: 'Open OnCampusFood App',
+        actionLabel: appVerifyDeepLink ? 'Continue on Website' : 'Back to Create Account',
         onAction: () => {
           openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
           restoreSignupDraftFields(finalEmail);
-          setSignupVerifiedConfirmed(verStatus.uid, finalEmail);
+          setSignupVerifiedConfirmed(verStatus.uid, finalEmail, verStatus.verificationProof || '');
         }
       });
     } else {
       openAuthModal('register', { preserveDraft: true, overrideEmail: finalEmail });
       restoreSignupDraftFields(finalEmail);
       resetSignupVerificationState();
-      showQuotaOrAuthNotice('Verification link is invalid or expired. Please send a new link.', false);
+      showQuotaOrAuthNotice('Verification link is invalid or already used. Please request a new link.', false);
     }
   } catch (err) {
-    window.history.replaceState({}, '', './index.html');
+    if (!isCustom) window.history.replaceState({}, '', './index.html');
     openAuthModal('register', { preserveDraft: true, overrideEmail: returnedEmail });
     restoreSignupDraftFields(returnedEmail);
     resetSignupVerificationState();
@@ -2725,7 +3394,51 @@ async function validateSessionOnLoad() {
   }
 }
 
+async function checkPendingSignupVerificationOnResume() {
+  if (currentUser) return;
+  const draft = getPendingSignupDraft();
+  if (!draft?.awaitingVerification || !draft?.email) return;
+  if ((Date.now() - Number(draft.updatedAt || 0)) >= 60 * 60 * 1000) return;
+
+  const email = String(draft.email).trim().toLowerCase();
+  if (!email.includes('@')) return;
+
+  try {
+    const res = await fetch(`${API_URL}/auth/check-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const { ok, data } = await parseJsonSafe(res);
+    if (ok && data?.emailVerified === true) {
+      openAuthModal('register', { preserveDraft: true, overrideEmail: email });
+      restoreSignupDraftFields(email);
+      setSignupVerifiedConfirmed(data.uid || '', email, data.verificationProof || '');
+      showQuotaOrAuthNotice('Email verified! Tap Create Account to finish signup.', false, true);
+    }
+  } catch {}
+}
+
+async function handleNativeDeepLink(rawQuery) {
+  try {
+    const params = new URLSearchParams(String(rawQuery || '').replace(/^\?/, ''));
+    if (params.has('oauth')) {
+      await completeOAuthLoginIfReturned(params);
+      return;
+    }
+    if (params.get('verifyEmail') === '1' || params.has('verifyError')) {
+      await handleEmailVerificationReturnIfAny(params);
+      return;
+    }
+  } catch (err) {
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
+  }
+}
+
 async function initApp() {
+  if (activeCollege && !isCollegeLive(activeCollege)) {
+    activeCollege = setSelectedCollege('');
+  }
   if (redirectByRoleIfNeeded()) return;
   decorateRequiredFieldStars();
   bindSignupDraftAutoSave();
@@ -2734,12 +3447,14 @@ async function initApp() {
   syncSellerCategorySelect();
   updateUIByRole();
   showCookieConsentPopupIfNeeded();
+  checkForAppUpdateIfNative();
   fetchFood();
 
   await completeOAuthLoginIfReturned();
   await handlePasswordRecoveryReturnIfAny();
   await handleEmailVerificationReturnIfAny();
   await validateSessionOnLoad();
+  await checkPendingSignupVerificationOnResume();
 
   const categorySelect = document.getElementById('product-category') || document.getElementById('food-category');
   if (categorySelect) {
@@ -2771,26 +3486,30 @@ async function initApp() {
         if (parsed?.email && (!typedEmail || typedEmail === parsed.email)) {
           const emailInput = document.getElementById('auth-email');
           if (emailInput && !typedEmail) emailInput.value = parsed.email;
-          setSignupVerifiedConfirmed(parsed.uid || '', parsed.email);
+          setSignupVerifiedConfirmed(parsed.uid || '', parsed.email, parsed.proof || '');
         }
       } catch {}
     }
   });
 
+  const resumeVerifyCheck = () => {
+    const authOpen = !document.getElementById('auth-modal')?.classList.contains('hidden');
+    if (authOpen && authMode === 'register' && !isSignupEmailVerified) {
+      verifyEmailClickStatus(true);
+    } else if (!currentUser && isAwaitingSignupVerification()) {
+      checkPendingSignupVerificationOnResume();
+    }
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       fetchFood();
-      if (authMode === 'register' && !isSignupEmailVerified) {
-        verifyEmailClickStatus(true);
-      }
+      resumeVerifyCheck();
     }
   });
 
-  window.addEventListener('focus', () => {
-    if (authMode === 'register' && !isSignupEmailVerified) {
-      verifyEmailClickStatus(true);
-    }
-  });
+  window.addEventListener('focus', resumeVerifyCheck);
+  window.addEventListener('pageshow', resumeVerifyCheck);
 
   let lastLiveIdsSignature = '';
   setInterval(() => {
@@ -2852,8 +3571,9 @@ document.addEventListener('keydown', (e) => {
 
 function renderProfileChipHtml() {
   const userTitle = escapeHtml(currentUser?.name || currentUser?.email || 'Account');
-  const avatarInner = currentUser?.profilePhoto
-    ? `<img src="${escapeHtml(currentUser.profilePhoto)}" alt="${userTitle}" style="width:22px; height:22px; border-radius:50%; object-fit:cover;" />`
+  const safeAvatarUrl = sanitizeMediaUrl(currentUser?.profilePhoto || '', '');
+  const avatarInner = safeAvatarUrl
+    ? `<img src="${escapeHtml(safeAvatarUrl)}" alt="${userTitle}" style="width:22px; height:22px; border-radius:50%; object-fit:cover;" />`
     : `<svg class="profile-svg-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 21a8 8 0 0 0-16 0"></path>
           <circle cx="12" cy="7" r="4"></circle>
@@ -2898,7 +3618,11 @@ function renderCustomerNotifBellHtml() {
       <div id="customer-notif-dropdown" class="cust-notif-dropdown hidden">
         <div class="cust-notif-header">
           <strong style="font-size:0.86rem;">Campus Updates</strong>
-          <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" style="border:none;background:none;color:#ea580c;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="markAllCustomerNotifsRead()">Mark read</button>
+            <button type="button" style="border:none;background:none;color:#dc2626;font-size:0.75rem;font-weight:700;cursor:pointer;" onclick="clearAllCustomerNotifs()">Clear</button>
+            <button type="button" aria-label="Close Notifications" title="Close" style="border:none;background:none;color:#57534e;font-size:0.9rem;font-weight:700;cursor:pointer;padding:0 2px;line-height:1;" onclick="closeCustomerNotifMenu()">✕</button>
+          </div>
         </div>
         <div id="customer-notif-list" class="cust-notif-list">
           <div class="muted" style="font-size:0.8rem;text-align:center;padding:12px 0;">No new products in your campus yet.</div>
@@ -2917,9 +3641,25 @@ function updateUIByRole() {
 
   if (mobileBar) mobileBar.classList.add('hidden');
 
+  const collegePickerHtml = `
+      <div class="nav-college-wrap" id="college-picker-wrap">
+        <button type="button" id="college-picker-btn" class="btn-outline nav-btn nav-college-select nav-college-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleCollegePicker(event)">
+          <span id="college-picker-label">Select College</span>
+          <span class="nav-college-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <select id="college-selector" class="hidden" aria-hidden="true" tabindex="-1" onchange="handleCollegeChange(this.value)"></select>
+        <div id="college-picker-panel" class="nav-college-panel hidden" role="dialog" aria-label="Search and select college">
+          <div class="nav-college-search-box">
+            <input id="college-search-input" type="search" class="nav-college-search-inner" placeholder="Search 100 colleges or @domain..." aria-label="Search colleges" autocomplete="off" oninput="renderCollegePickerList(this.value)" />
+          </div>
+          <div id="college-picker-list" class="nav-college-list" role="listbox"></div>
+        </div>
+      </div>
+  `;
+
   if (!currentUser) {
     nav.innerHTML = `
-      <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+      ${collegePickerHtml}
       ${renderCustomerNotifBellHtml()}
       <div class="nav-action-group">
         <button type="button" class="btn-outline nav-btn" onclick="openAuthModal('login')">Login</button>
@@ -2944,7 +3684,7 @@ function updateUIByRole() {
   }
 
   nav.innerHTML = `
-    <select id="college-selector" class="btn-outline nav-btn nav-college-select" aria-label="Select College" onchange="handleCollegeChange(this.value)"></select>
+    ${collegePickerHtml}
     ${renderCustomerNotifBellHtml()}
     <div class="nav-action-group">
       ${roleExtraBtn}
@@ -3002,6 +3742,23 @@ async function submitBecomeSeller(e) {
     return showQuotaOrAuthNotice('Please capture a live camera verification photo.', false);
   }
 
+  const allowedSellerColleges = getMatchingCollegesForEmail(currentUser?.email || '');
+  if (!allowedSellerColleges.length) {
+    return showQuotaOrAuthNotice(
+      'Only official college email IDs can become a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
+      false
+    );
+  }
+  const matchedSellerCollege = allowedSellerColleges.find(
+    c => c.toLowerCase() === String(activeCollege || currentUser?.college || '').trim().toLowerCase()
+  );
+  if (!matchedSellerCollege) {
+    return showQuotaOrAuthNotice(
+      `Please select your official college matching your email ID (${allowedSellerColleges.join(' or ')}).`,
+      false
+    );
+  }
+
   const btn = document.getElementById('req-seller-submit');
   btn.disabled = true;
   btn.innerText = 'Submitting...';
@@ -3014,7 +3771,7 @@ async function submitBecomeSeller(e) {
       body: JSON.stringify({
         shopName,
         phone,
-        college: activeCollege,
+        college: matchedSellerCollege,
         verificationPhoto: sellerApplyPhotoDataUrl,
         isLiveCameraVerified: true
       })
@@ -3069,19 +3826,21 @@ function stopVerifyPolling() {
 
 function startVerifyPolling() {
   stopVerifyPolling();
+  const startedAt = Date.now();
   verifyPollTimer = setInterval(() => {
-    if (authMode !== 'register' || isSignupEmailVerified) {
+    if (authMode !== 'register' || isSignupEmailVerified || (Date.now() - startedAt) > 20 * 60 * 1000) {
       stopVerifyPolling();
       return;
     }
     verifyEmailClickStatus(true);
-  }, 4000);
+  }, 2500);
 }
 
 function resetSignupVerificationState() {
   isSignupEmailVerified = false;
   verifiedSignupUid = '';
   verifiedSignupEmail = '';
+  verifiedSignupProof = '';
 
   const submitBtn = document.getElementById('auth-submit-btn');
   const badge = document.getElementById('verify-status-badge');
@@ -3095,10 +3854,12 @@ function resetSignupVerificationState() {
   }
 }
 
-function setSignupVerifiedConfirmed(uid, email) {
+function setSignupVerifiedConfirmed(uid, email, proof = '') {
   isSignupEmailVerified = true;
   verifiedSignupUid = uid || '';
   verifiedSignupEmail = String(email || '').trim().toLowerCase();
+  if (proof) verifiedSignupProof = String(proof).trim();
+  saveSignupDraftFields({ awaitingVerification: false });
   stopVerifyPolling();
 
   const submitBtn = document.getElementById('auth-submit-btn');
@@ -3145,16 +3906,29 @@ function openAuthModal(mode, opts = {}) {
   const termsWrap = document.getElementById('terms-agree-wrap');
   const policyNote = document.getElementById('auth-footer-policy-note');
 
+  const authTabs = document.getElementById('auth-tabs');
+  const tabLogin = document.getElementById('auth-tab-login');
+  const tabRegister = document.getElementById('auth-tab-register');
+  if (authTabs) authTabs.classList.toggle('hidden', isForgot);
+  if (tabLogin) {
+    tabLogin.classList.toggle('active', isLogin);
+    tabLogin.setAttribute('aria-selected', isLogin ? 'true' : 'false');
+  }
+  if (tabRegister) {
+    tabRegister.classList.toggle('active', isRegister);
+    tabRegister.setAttribute('aria-selected', isRegister ? 'true' : 'false');
+  }
+
   document.getElementById('auth-title').innerText = isLogin
     ? 'Welcome back'
     : isRegister
-      ? 'Create your account'
+      ? 'Join OnCampusFood'
       : 'Reset your password';
 
   document.getElementById('auth-subtitle').innerText = isLogin
-    ? 'Sign in with your email and password or Google.'
+    ? 'Order hot rolls, Maggi bowls & late-night snacks to your room.'
     : isRegister
-      ? 'Verify your email via link, agree to Terms, and click Create Account.'
+      ? 'Verify your college email, agree to Terms, and start ordering.'
       : 'Enter your registered email to receive a password reset link.';
 
   document.getElementById('register-fields').classList.toggle('hidden', !isRegister);
@@ -3224,6 +3998,14 @@ async function handleGoogleSignIn() {
 
   try {
     const googleUser = await signInWithGoogleOAuth();
+    if (googleUser?.launchedExternal) {
+      showQuotaOrAuthNotice(
+        'Finish Google Sign-In in your browser, then tap "Open OnCampusFood App".',
+        false,
+        true
+      );
+      return;
+    }
     if (!googleUser || !googleUser.email) {
       return;
     }
@@ -3273,6 +4055,19 @@ async function handleGoogleSignIn() {
   }
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
 async function sendEmailVerificationLink() {
   saveSignupDraftFields();
   const email = document.getElementById('auth-email').value.trim().toLowerCase();
@@ -3287,42 +4082,44 @@ async function sendEmailVerificationLink() {
   btn.innerText = 'Sending...';
 
   try {
-    const alreadyExists = await isEmailAlreadyRegisteredOnBackend(email);
-    if (alreadyExists) {
-      redirectToLoginForExistingEmail(email, 'This email is already registered. Please log in.');
-      return;
-    }
-
     let res = null;
     try {
-      res = await sendAppwriteEmailLink(email);
-    } catch (awErr) {
-      const awText = String(awErr?.message || '').toLowerCase();
-      if (awText.includes('already') && (awText.includes('exist') || awText.includes('register'))) {
-        throw awErr;
-      }
-      // Fallback to backend verification email if Appwrite Magic URL fails
-      const fbRes = await fetch(`${API_URL}/auth/send-verification`, {
+      // Single fast request: /send-verification checks duplicate email (409) & sends scanner-proof 60m link.
+      // Tight 6s timeout avoids long "Sending..." hangs if SMTP is slow or blocked on host.
+      const beRes = await fetchWithTimeout(`${API_URL}/auth/send-verification`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
-      });
-      const fbParsed = await parseJsonSafe(fbRes);
-      if (fbRes.status === 409) {
-        redirectToLoginForExistingEmail(email, fbParsed.data?.message || 'This email is already registered. Please log in.');
+      }, 6000);
+      const beParsed = await parseJsonSafe(beRes);
+      if (beRes.status === 409) {
+        redirectToLoginForExistingEmail(email, beParsed.data?.message || 'This email is already registered. Please log in.');
         return;
       }
-      if (!fbParsed.ok) {
-        throw new Error(fbParsed.data?.message || awErr?.message || 'Could not send verification link.');
+      if (beRes.status === 429) {
+        throw new Error(beParsed.data?.message || 'Too many verification requests. Please wait a few minutes and try again.');
       }
-      res = { sent: true, emailVerified: false, message: fbParsed.data?.message };
+      if (beParsed.ok) {
+        res = { sent: true, emailVerified: false, message: beParsed.data?.message };
+      } else {
+        throw new Error(beParsed.data?.message || 'Backend verification email unavailable.');
+      }
+    } catch (beErr) {
+      const beText = String(beErr?.message || '').toLowerCase();
+      if (beText.includes('too many') || (beText.includes('already') && (beText.includes('exist') || beText.includes('register')))) {
+        throw beErr;
+      }
+      // Fast fallback to Appwrite Magic URL (over HTTPS, instant delivery)
+      res = await sendAppwriteEmailLink(email);
     }
     if (res?.emailVerified === true) {
+      saveSignupDraftFields({ awaitingVerification: false });
       setSignupVerifiedConfirmed(res.uid, email);
       btn.innerText = 'Verified ✓';
     } else {
       resetSignupVerificationState();
-      hint.innerText = `Verification link sent to ${email}. Open your email inbox (and Spam folder) and click the link.`;
+      saveSignupDraftFields({ awaitingVerification: true });
+      hint.innerText = `Verification link sent to ${email}. Valid for 60 min (check Spam too). After verifying, return here — status updates automatically.`;
       hint.style.color = 'var(--forest)';
       btn.innerText = 'Resend Link';
       startVerifyPolling();
@@ -3354,12 +4151,14 @@ async function verifyEmailClickStatus(silent = false) {
     return false;
   }
 
+  let cachedProof = verifiedSignupProof || '';
   try {
     const rawBroadcast = localStorage.getItem(VERIFIED_EMAIL_BROADCAST_KEY);
     if (rawBroadcast) {
       const parsed = JSON.parse(rawBroadcast);
-      if (parsed?.email === email && (Date.now() - Number(parsed.at || 0)) < 15 * 60 * 1000) {
-        setSignupVerifiedConfirmed(parsed.uid || '', email);
+      if (parsed?.email === email && (Date.now() - Number(parsed.at || 0)) < 60 * 60 * 1000) {
+        if (parsed.proof) cachedProof = String(parsed.proof).trim();
+        setSignupVerifiedConfirmed(parsed.uid || '', email, cachedProof);
         return true;
       }
     }
@@ -3372,24 +4171,33 @@ async function verifyEmailClickStatus(silent = false) {
   }
 
   try {
-    const status = await checkAppwriteEmailVerified(email).catch(() => ({ emailVerified: false }));
-    if (status?.emailVerified === true) {
-      setSignupVerifiedConfirmed(status.uid, email);
-      return true;
-    }
-    // Also check backend verification status (handles cross-device / backend verify links)
+    // 1. Check backend first (detects verification clicked on another device like phone -> laptop)
     try {
       const beRes = await fetch(`${API_URL}/auth/check-verification`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email, verificationProof: cachedProof })
       });
       const { ok, data } = await parseJsonSafe(beRes);
       if (ok && data?.emailVerified === true) {
-        setSignupVerifiedConfirmed('', email);
+        setSignupVerifiedConfirmed(data.uid || '', email, data.verificationProof || cachedProof);
         return true;
       }
     } catch {}
+
+    // 2. Fallback to same-device Appwrite session check (and sync it to backend if verified)
+    const status = await checkAppwriteEmailVerified(email).catch(() => ({ emailVerified: false }));
+    if (status?.emailVerified === true) {
+      if (status.appwriteJwt) {
+        fetch(`${API_URL}/auth/confirm-appwrite-email-verified`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, appwriteJwt: status.appwriteJwt })
+        }).catch(() => {});
+      }
+      setSignupVerifiedConfirmed(status.uid, email);
+      return true;
+    }
     if (!silent) {
       showQuotaOrAuthNotice('Email is not verified yet. Please click the link in your email inbox.', false);
     }
@@ -3418,13 +4226,20 @@ async function handleAuth(e) {
     submitBtn.innerText = 'Sending Reset Link...';
 
     try {
-      // Call backend forgot-password first (covers all users registered in DB)
-      const fbRes = await fetch(`${API_URL}/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const { ok, status, data } = await parseJsonSafe(fbRes);
+      // Call backend forgot-password first with tight 6s timeout (avoids long hang if SMTP is slow/blocked)
+      let fbRes = null;
+      let fbParsed = { ok: false, status: 503, data: {} };
+      try {
+        fbRes = await fetchWithTimeout(`${API_URL}/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        }, 6000);
+        fbParsed = await parseJsonSafe(fbRes);
+      } catch {
+        // Timeout or transient network failure -> fall back to Appwrite recovery immediately
+      }
+      const { ok, status, data } = fbParsed;
       if (ok) {
         showQuotaOrAuthNotice(
           data?.message || `Password reset link sent to ${email}! Open your email and click the link to set a new password.`,
@@ -3437,7 +4252,7 @@ async function handleAuth(e) {
       if (status === 403 || status === 404 || status === 429) {
         throw new Error(data?.message || 'Could not send password reset link.');
       }
-      // Fallback to Appwrite recovery only if backend mail service failed
+      // Fallback to Appwrite recovery only if backend mail service failed or timed out
       await sendAppwritePasswordResetLink(email);
       showQuotaOrAuthNotice(`Password reset link sent to ${email}! Open your email and click the link to set a new password.`, false, true);
       openAuthModal('login');
@@ -3471,6 +4286,14 @@ async function handleAuth(e) {
           setTimeout(() => { window.location.href = './admin.html'; }, 800);
           return;
         }
+        if (status === 404 || msg.toLowerCase().includes('no account found') || msg.toLowerCase().includes('sign up first')) {
+          openAuthModal('register', { overrideEmail: email });
+          return showQuotaOrAuthNotice(
+            'Account not found for this email. Please Sign Up first to continue!',
+            false,
+            false
+          );
+        }
         return showQuotaOrAuthNotice(msg, isQuotaLimitResponse(status, msg));
       }
 
@@ -3496,7 +4319,7 @@ async function handleAuth(e) {
                   'Content-Type': 'application/json',
                   Authorization: `Bearer ${data.token}`
                 },
-                body: JSON.stringify({ email })
+                body: JSON.stringify({ email, appwriteJwt: statusCheck.appwriteJwt || '' })
               }).catch(() => {});
             }
           })
@@ -3530,6 +4353,24 @@ async function handleAuth(e) {
   const termsCheckbox = document.getElementById('auth-terms-agree');
 
   if (!name) return showQuotaOrAuthNotice('Please enter your full name.', false);
+  if (role === 'seller') {
+    const sellerColleges = getMatchingCollegesForEmail(email);
+    if (!sellerColleges.length) {
+      return showQuotaOrAuthNotice(
+        'Only official college email IDs can register as a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
+        false
+      );
+    }
+    if (!activeCollege || !sellerColleges.some(c => c.toLowerCase() === activeCollege.toLowerCase())) {
+      return showQuotaOrAuthNotice(
+        `Your seller email ID only allows: ${sellerColleges.join(' or ')}. Please select that college.`,
+        false
+      );
+    }
+  } else if (activeCollege && !isEmailAllowedForCollege(email, activeCollege)) {
+    const hint = getCollegeEmailHint(activeCollege);
+    return showQuotaOrAuthNotice(`For ${activeCollege}, please use your official college email (${hint}).`, false);
+  }
   if (!phone) {
     return showQuotaOrAuthNotice('Please enter a valid 10-digit Indian mobile number.', false);
   }
@@ -3559,6 +4400,7 @@ async function handleAuth(e) {
       phone,
       appwriteUserId: verifiedSignupUid || '',
       firebaseUid: verifiedSignupUid || '',
+      verificationProof: verifiedSignupProof || '',
       isEmailVerified: true,
       agreedToTerms: true,
       role,
@@ -3764,12 +4606,29 @@ async function fetchFood() {
     window.syncCustomerCampusNotifications(markedSellerItems);
   }
 
-  const seenNames = new Set();
+  const seenSellerIds = new Set();
+  const sellerNamesByCollege = new Set();
+  const sellerNamesAny = new Set();
   const merged = [];
-  for (const item of [...markedSellerItems, ...syncedCatalog]) {
-    const key = String(item.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-    if (!key || seenNames.has(key)) continue;
-    seenNames.add(key);
+  for (const item of markedSellerItems) {
+    const idKey = String(item._id || item.id || '').trim();
+    if (idKey && seenSellerIds.has(idKey)) continue;
+    if (idKey) seenSellerIds.add(idKey);
+    const nameKey = String(item.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const colKey = String(item.college || '').trim().toLowerCase();
+    if (nameKey) {
+      sellerNamesAny.add(nameKey);
+      sellerNamesByCollege.add(`${colKey}::${nameKey}`);
+    }
+    merged.push(item);
+  }
+  const seenSeedNames = new Set();
+  for (const item of syncedCatalog) {
+    const nameKey = String(item.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!nameKey || seenSeedNames.has(nameKey)) continue;
+    const colKey = String(item.college || '').trim().toLowerCase();
+    if (sellerNamesAny.has(nameKey) || sellerNamesByCollege.has(`${colKey}::${nameKey}`)) continue;
+    seenSeedNames.add(nameKey);
     merged.push(item);
   }
 
@@ -3779,11 +4638,37 @@ async function fetchFood() {
   applyFoodFilters(true);
 }
 
+let marketplacePopupTimer = null;
+
+function hideMarketplaceInfoPopup() {
+  if (marketplacePopupTimer) {
+    clearTimeout(marketplacePopupTimer);
+    marketplacePopupTimer = null;
+  }
+  const popup = document.getElementById('ocf-marketplace-popup');
+  if (popup) popup.classList.remove('is-visible');
+}
+
+function showMarketplaceInfoPopup() {
+  const popup = document.getElementById('ocf-marketplace-popup');
+  if (!popup) return;
+  if (marketplacePopupTimer) clearTimeout(marketplacePopupTimer);
+  popup.classList.add('is-visible');
+  marketplacePopupTimer = setTimeout(() => {
+    hideMarketplaceInfoPopup();
+  }, 5000);
+}
+
 function filterFood(category, btn) {
   activeCategory = category;
   visibleLimit = 36;
   document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
   btn.classList.add('active');
+  if (category === 'Marketplace') {
+    showMarketplaceInfoPopup();
+  } else {
+    hideMarketplaceInfoPopup();
+  }
   applyFoodFilters(true);
 }
 
@@ -3805,7 +4690,14 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
     ? allFood.filter(f => getItemCollege(f, Boolean(f?.isSellerAdded)) === currentCol)
     : [...allFood];
 
-  if (activeCategory !== 'All') {
+  if (activeCategory === 'Marketplace') {
+    // Only show real seller-added Marketplace items — never seed/catalog items
+    filtered = filtered.filter(f =>
+      Boolean(f?.isSellerAdded) &&
+      (String(f?.category || '').trim().toLowerCase() === 'marketplace' ||
+        Boolean(f?.isCustom || f?.isCustomProduct))
+    );
+  } else if (activeCategory !== 'All') {
     filtered = filtered.filter(f => normalizeCategoryName(f?.category) === activeCategory);
   }
 
@@ -3821,8 +4713,9 @@ function applyFoodFilters(shouldHydrateOpenverse = true) {
   const label = document.getElementById('catalog-count-label');
   if (label) {
     const orderableCount = filtered.filter(i => i.canOrder).length;
-    const collegeTitle = currentCol || 'All Colleges (Select College)';
-    label.innerText = `${collegeTitle} • Showing ${Math.min(visibleLimit, filtered.length)} of ${filtered.length} products (${orderableCount} available first • unavailable in black & white)`;
+    const collegeTitle = currentCol || 'All Colleges';
+    const shownCount = Math.min(visibleLimit, filtered.length);
+    label.innerText = `${collegeTitle} · ${shownCount}/${filtered.length} (${orderableCount} available)`;
   }
 
   const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -3842,18 +4735,22 @@ function renderFoodGrid(items) {
   const grid = document.getElementById('food-grid');
   if (!items.length) {
     const colLabel = getSelectedCollege(activeCollege) || 'your selected college';
-    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">No products listed for ${escapeHtml(colLabel)} right now.</p></div>`;
+    const emptyMsg = activeCategory === 'Marketplace'
+      ? `No Marketplace products added by sellers for ${escapeHtml(colLabel)} yet.`
+      : `No products listed for ${escapeHtml(colLabel)} right now.`;
+    grid.innerHTML = `<div class="panel" style="grid-column:1/-1; text-align:center;"><p class="muted">${emptyMsg}</p></div>`;
     return;
   }
 
   grid.innerHTML = items.map(item => {
     const canOrder = Boolean(item.canOrder);
     const normCat = normalizeCategoryName(item.category);
-    const safeImg = resolveProductImage(item.name, normCat, item.image);
+    const fallbackImg = sanitizeMediaUrl(getFallbackImageByName(item.name, normCat), IMG_POOL.chips);
+    const safeImg = sanitizeMediaUrl(resolveProductImage(item.name, normCat, item.image), fallbackImg);
     return `
       <article class="food-card ${canOrder ? '' : 'sold-out'}">
         <div class="food-img-wrap">
-          <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(getFallbackImageByName(item.name, normCat))}';" />
+          <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';" />
           <span class="cat-tag">${escapeHtml(normCat)}</span>
           ${item.isTop && canOrder ? `<span class="bestseller-tag">★ Top Seller</span>` : ''}
           ${canOrder
@@ -3880,6 +4777,16 @@ function renderFoodGrid(items) {
 
 function addToCart(id) {
   const item = allFood.find(f => f._id === id);
+  if (currentUser && currentUser.role !== 'admin' && currentUser.college && item?.college) {
+    const userCol = String(currentUser.college).trim().toLowerCase();
+    const itemCol = String(item.college).trim().toLowerCase();
+    if (itemCol !== userCol) {
+      return showQuotaOrAuthNotice(
+        `You can browse other campuses, but you can only order from your own college (${currentUser.college}).`,
+        false
+      );
+    }
+  }
   if (!item || !item.canOrder) {
     return showQuotaOrAuthNotice('This item is currently unavailable.', false);
   }
@@ -4011,7 +4918,8 @@ async function initiateCheckout() {
     document.getElementById('upi-qr-img').src = qrApi;
     document.getElementById('upi-pay-amount').innerText = `₹${data.amount}`;
     document.getElementById('upi-merchant-id').innerText = data.upiId;
-    document.getElementById('upi-deep-link').href = data.upiLink;
+    const safeUpiLink = typeof data?.upiLink === 'string' && data.upiLink.toLowerCase().startsWith('upi://') ? data.upiLink : '#';
+    document.getElementById('upi-deep-link').href = safeUpiLink;
     document.getElementById('upi-utr-input').value = '';
     document.getElementById('upi-modal').classList.remove('hidden');
   } catch (err) {
@@ -4465,13 +5373,13 @@ function renderMyOrdersHistory(orders) {
     return `
       <div class="order-card">
         <div class="order-top">
-          <span>Order #${oid.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+          <span>Order #${escapeHtml(oid.slice(-5).toUpperCase())} · ₹${Number(o.totalAmount) || 0}</span>
           <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
         </div>
-        <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+        <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${Number(i.quantity ?? i.qty) || 1}`).join(', ')}</p>
         <p style="margin-top:8px; font-size:0.84rem;">
           Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
-          ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+          ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${escapeHtml(maskUtr(o.utrNumber))}</span>` : ''}
           · <span class="paid-tag">${escapeHtml(o.paymentStatus)}</span>
         </p>
       </div>
@@ -4518,25 +5426,27 @@ function renderCustomerOrders(orders) {
       const nonTerminal = o => !TERMINAL_ORDER_STATUSES.has(String(o.orderStatus || '').trim());
       ordersContainer.innerHTML = liveOrders.map(o => {
         const oid = getOrderId(o);
+        const safeOidAttr = escapeHtml(oid);
+        const safeOidJs = escapeHtml(escapeJsArg(oid));
         const remMs = nonTerminal(o) ? getRemainingCancelMs(o) : 0;
         const canCancel = remMs > 0;
         return `
           <div class="order-card">
             <div class="order-top">
-              <span>Order #${oid.slice(-5).toUpperCase()} · ₹${o.totalAmount}</span>
+              <span>Order #${escapeHtml(oid.slice(-5).toUpperCase())} · ₹${Number(o.totalAmount) || 0}</span>
               <span class="status-tag ${getStatusBadgeClass(o.orderStatus)}">${escapeHtml(o.orderStatus)}</span>
             </div>
-            <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.quantity}`).join(', ')}</p>
+            <p class="muted">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${Number(i.quantity ?? i.qty) || 1}`).join(', ')}</p>
             ${renderOrderStatusStepper(o)}
             <p style="margin-top:8px; font-size:0.84rem;">
               Payment: <strong>${o.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR'}</strong>
-              ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${maskUtr(o.utrNumber)}</span>` : ''}
+              ${o.utrNumber ? ` · Ref <span class="no-copy-utr" oncopy="return false">${escapeHtml(maskUtr(o.utrNumber))}</span>` : ''}
               · <span class="paid-tag">${escapeHtml(o.paymentStatus)}</span>
             </p>
             ${canCancel ? `
-              <div class="cancel-window-box" data-cancel-order-id="${oid}">
-                <span>Cancel window: <strong data-cancel-timer>${formatCountdown(remMs)}</strong> left</span>
-                <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${oid}')">Cancel Order</button>
+              <div class="cancel-window-box" data-cancel-order-id="${safeOidAttr}">
+                <span>Cancel window: <strong data-cancel-timer>${escapeHtml(formatCountdown(remMs))}</strong> left</span>
+                <button type="button" class="btn-cancel-order" onclick="cancelCustomerOrder('${safeOidJs}')">Cancel Order</button>
               </div>
             ` : ''}
             ${renderChatBox({ ...o, _id: oid }, true, 'customer')}
@@ -4638,11 +5548,14 @@ Object.assign(window, {
   applyUserRoleUpdate,
   demoteSellerToCustomer,
   handleGoogleSignIn,
+  handleNativeDeepLink,
   sendEmailVerificationLink,
   verifyEmailClickStatus,
   handleAuth,
   logout,
   filterFood,
+  showMarketplaceInfoPopup,
+  hideMarketplaceInfoPopup,
   searchFood,
   showMoreCatalog,
   addToCart,
@@ -4664,6 +5577,10 @@ Object.assign(window, {
   prepareSellerProductSubmission,
   uploadProductPhotoToAppwriteBucket,
   handleCollegeChange,
+  handleCollegeSearch,
+  toggleCollegePicker,
+  renderCollegePickerList,
+  selectCollegeFromPicker,
   openProfileModal,
   closeProfileModal,
   saveUserProfile,

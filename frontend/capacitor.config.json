@@ -1,0 +1,14 @@
+{
+  "appId": "me.oncampusfood.app",
+  "appName": "OnCampusFood",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "allowNavigation": [
+      "oncampusfood.me",
+      "*.oncampusfood.me",
+      "sgp.cloud.appwrite.io"
+    ]
+  }
+}

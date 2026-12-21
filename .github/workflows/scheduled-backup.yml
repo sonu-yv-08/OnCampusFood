@@ -1,0 +1,61 @@
+name: OnCampusFood Scheduled Backup
+
+on:
+  schedule:
+    # Runs daily at 20:30 UTC (02:00 IST next day). Sundays trigger weekly archive.
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+    inputs:
+      backup_type:
+        description: 'Backup type (daily or weekly)'
+        required: true
+        default: 'daily'
+        type: choice
+        options:
+          - daily
+          - weekly
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger HMAC-signed backend backup
+        env:
+          BACKUP_TRIGGER_URL: ${{ secrets.OCF_BACKUP_TRIGGER_URL }}
+          BACKUP_TRIGGER_SECRET: ${{ secrets.OCF_BACKUP_TRIGGER_SECRET }}
+          INPUT_TYPE: ${{ inputs.backup_type }}
+        run: |
+          node -e "
+            const crypto = require('crypto');
+            const url = process.env.BACKUP_TRIGGER_URL;
+            const secret = process.env.BACKUP_TRIGGER_SECRET;
+            if (!url || !secret) {
+              console.error('Missing OCF_BACKUP_TRIGGER_URL or OCF_BACKUP_TRIGGER_SECRET repository secrets.');
+              process.exit(1);
+            }
+            const now = new Date();
+            const backupType = process.env.INPUT_TYPE || (now.getUTCDay() === 0 ? 'weekly' : 'daily');
+            const body = JSON.stringify({ backupType, generateReports: true });
+            const ts = String(Date.now());
+            const sig = crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');
+            fetch(url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Backup-Timestamp': ts,
+                'X-Backup-Signature': sig
+              },
+              body
+            }).then(async (res) => {
+              const txt = await res.text();
+              console.log('HTTP', res.status, txt.slice(0, 600));
+              if (!res.ok) process.exit(1);
+            }).catch((err) => {
+              console.error('Trigger failed:', err.message);
+              process.exit(1);
+            });
+          "

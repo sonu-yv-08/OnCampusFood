@@ -18,71 +18,565 @@
       <a href="./index.html?stay=1" class="brand-logo-link" aria-label="OnCampusFood Home" onclick="event.preventDefault(); switchToCustomerStorefront();">
         <img src="./logo.png" alt="OnCampusFood Campus Kitchen" class="brand-logo-img" />
       </a>
-
-      <nav id="admin-nav-actions" class="nav-links">
-        <button type="button" id="admin-profile-btn" class="btn-outline nav-btn profile-chip-btn" onclick="openAdminProfileModal()">Profile</button>
-        <button type="button" class="btn-outline nav-btn" onclick="switchToCustomerStorefront()">Be Customer</button>
-        <button type="button" class="btn-primary nav-btn" onclick="adminLogout()">Logout</button>
-      </nav>
     </div>
   </header>
 
+  <div id="admin-sidebar-backdrop" class="admin-sidebar-backdrop" onclick="closeAdminSidebar()"></div>
+
   <main class="container admin-main">
     <section id="admin-view" class="hidden">
-      <div class="dash-header">
-        <div>
-          <span class="brand-sub">Admin Settlement &amp; Oversight</span>
-          <h2>Admin Panel</h2>
-        </div>
-        <div class="admin-stats-row">
-          <span class="stat-pill" id="stat-online-pool">Online Payments in Admin Pool: ₹0</span>
-          <span class="stat-pill" id="stat-sellers">Sellers: 0</span>
-        </div>
-      </div>
-
-      <div class="panel admin-panel" style="margin-bottom:20px;">
-        <h3>Seller Earnings &amp; Order Breakdown</h3>
-        <p class="muted">Amount earned from delivered orders along with completed, rejected, cancelled, and active order counts per seller.</p>
-        <div id="admin-seller-performance-list" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="panel admin-panel" style="margin-bottom:20px;">
-        <h3>Marketplace Products Moderation</h3>
-        <p class="muted">Review custom "+ Other" Marketplace items added by sellers and delete inappropriate products from the market.</p>
-        <div id="admin-marketplace-list" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="dash-split">
-        <div class="panel admin-panel">
-          <h3>Seller Requests, Suspend Switch &amp; Role Controls</h3>
-          <p class="muted">Accept/reject requests, toggle suspend switch, or convert sellers back to customers without blocking accounts.</p>
-          <div id="admin-users-list" style="margin-top:12px;"></div>
-        </div>
-
-        <div class="panel admin-panel">
-          <h3>Order Chats &amp; Online Payment Log</h3>
-          <p class="muted">Monitor customer-seller chats and online payment records.</p>
-          <div id="admin-orders-list" class="order-list"></div>
-        </div>
-      </div>
-
-      <!-- USER FEEDBACKS NUMBERED DROPDOWN -->
-      <details id="admin-feedback-panel" class="panel admin-panel" style="margin-top:20px;">
-        <summary style="list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; user-select:none;">
-          <div>
-            <h3 style="margin:0;">User Feedbacks</h3>
-            <p class="muted" style="font-size:0.82rem; margin:2px 0 0;">Click dropdown to view numbered feedbacks with name &amp; phone number.</p>
+      <div class="admin-layout">
+        <!-- LEFT SIDEBAR (Matches reference layout in OnCampusFood espresso style) -->
+        <aside id="admin-sidebar" class="admin-sidebar" aria-label="Admin Navigation">
+          <div class="admin-sidebar-head">
+            <button type="button" class="admin-sidebar-close" aria-label="Close Menu" onclick="closeAdminSidebar()">✕</button>
+            <div id="admin-sidebar-avatar" class="admin-avatar-circle">A</div>
+            <div id="admin-sidebar-name" class="admin-sidebar-name">Admin</div>
+            <div class="admin-sidebar-role">Admin Panel</div>
+            <span class="admin-sidebar-rule"></span>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-            <span id="admin-feedback-count-badge" class="stat-pill">0 Feedbacks</span>
-            <button type="button" class="btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="event.preventDefault(); event.stopPropagation(); clearAdminFeedbacks();">Clear</button>
-          </div>
-        </summary>
 
-        <div id="admin-feedback-list" style="margin-top:14px; padding-top:12px; border-top:1.5px solid var(--border);">
-          <p class="muted" style="font-size:0.85rem;">No feedback submitted yet.</p>
+          <nav class="admin-nav-list">
+            <button type="button" class="admin-nav-item active" data-section="dashboard" onclick="switchAdminSection('dashboard')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              <span class="admin-nav-label">Dashboard</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="earnings" onclick="switchAdminSection('earnings')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+              <span class="admin-nav-label">Seller Earnings</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="users" onclick="switchAdminSection('users')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+              <span class="admin-nav-label">Users &amp; Requests</span>
+              <span id="nav-badge-pending" class="admin-nav-badge pending hidden">0</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="marketplace" onclick="switchAdminSection('marketplace')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+                <line x1="3" y1="6" x2="21" y2="6"></line>
+                <path d="M16 10a4 4 0 0 1-8 0"></path>
+              </svg>
+              <span class="admin-nav-label">Marketplace</span>
+              <span id="nav-badge-marketplace" class="admin-nav-badge hidden">0</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="orders" onclick="switchAdminSection('orders')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span class="admin-nav-label">Order Chats</span>
+              <span id="nav-badge-orders" class="admin-nav-badge hidden">0</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="feedbacks" onclick="switchAdminSection('feedbacks')">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+              </svg>
+              <span class="admin-nav-label">Feedbacks</span>
+              <span id="nav-badge-feedbacks" class="admin-nav-badge hidden">0</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-section="backups" onclick="switchAdminSection('backups'); if(window.loadGDriveDashboard) window.loadGDriveDashboard(false);">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span class="admin-nav-label">Drive Backups</span>
+            </button>
+
+            <div class="admin-nav-divider"></div>
+
+            <button type="button" id="admin-profile-btn" class="admin-nav-item" onclick="closeAdminSidebar(); openAdminProfileModal();">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21a8 8 0 0 0-16 0"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+              <span class="admin-nav-label">Profile</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" onclick="switchToCustomerStorefront()">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                <polyline points="9 22 9 12 15 12 15 22"></polyline>
+              </svg>
+              <span class="admin-nav-label">Be Customer</span>
+            </button>
+
+            <button type="button" class="admin-nav-item danger" onclick="adminLogout()">
+              <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
+              </svg>
+              <span class="admin-nav-label">Logout</span>
+            </button>
+          </nav>
+        </aside>
+
+        <!-- RIGHT WORKSPACE -->
+        <div class="admin-workspace">
+          <div class="admin-topbar">
+            <div class="admin-topbar-left">
+              <button type="button" class="admin-menu-btn" aria-label="Open Menu" onclick="openAdminSidebar()">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6"></line>
+                  <line x1="3" y1="12" x2="21" y2="12"></line>
+                  <line x1="3" y1="18" x2="21" y2="18"></line>
+                </svg>
+              </button>
+              <div>
+                <h2 id="admin-page-title" class="admin-topbar-title">Admin Dashboard</h2>
+                <div id="admin-welcome-sub" class="admin-topbar-sub">Welcome back · Settlement &amp; campus oversight</div>
+              </div>
+            </div>
+
+            <div class="admin-topbar-right">
+              <div class="admin-search-wrap">
+                <input
+                  type="search"
+                  id="admin-global-search"
+                  placeholder="Search sellers, users, orders..."
+                  aria-label="Search admin panel"
+                  oninput="handleAdminSearch(this.value)"
+                />
+                <span class="admin-search-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                </span>
+              </div>
+              <button type="button" class="btn-outline nav-btn" onclick="loadAdminData()">Refresh</button>
+            </div>
+          </div>
+
+          <div id="admin-content" class="admin-content">
+            <!-- Row 1: Online Pool + Seller Earnings Chart | Overview Counts -->
+            <div class="admin-row-top">
+              <div class="admin-analytics-card">
+                <div class="admin-income-box">
+                  <div>
+                    <div class="admin-income-label">Online Pool</div>
+                    <div id="stat-online-pool-amount" class="admin-income-amount">₹0</div>
+                    <span id="stat-online-pool" class="hidden">Online Payments in Admin Pool: ₹0</span>
+                  </div>
+                  <div class="admin-income-meta">
+                    <div class="admin-income-row"><span>Completed</span><strong id="meta-completed">0</strong></div>
+                    <div class="admin-income-row"><span>Active</span><strong id="meta-active">0</strong></div>
+                    <div class="admin-income-row"><span>Rejected</span><strong id="meta-rejected">0</strong></div>
+                    <div class="admin-income-row"><span>Cancelled</span><strong id="meta-cancelled">0</strong></div>
+                    <div class="admin-income-row total"><span id="stat-sellers">Sellers: 0</span><strong id="meta-total-orders">0 orders</strong></div>
+                  </div>
+                </div>
+
+                <div class="admin-chart-box">
+                  <div class="admin-chart-header">
+                    <span class="admin-chart-title">Seller Earnings &amp; Orders</span>
+                    <div class="admin-chart-legend">
+                      <span><i class="admin-legend-dot earn"></i>Earned (₹)</span>
+                      <span><i class="admin-legend-dot orders"></i>Orders</span>
+                    </div>
+                  </div>
+                  <div id="admin-earnings-chart" class="admin-bar-chart">
+                    <div class="admin-chart-empty">No seller order records yet.</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="admin-summary-card">
+                <div class="admin-summary-head">
+                  <h3>Overview</h3>
+                  <span>Live</span>
+                </div>
+                <div class="admin-summary-grid">
+                  <button type="button" class="admin-kpi-tile is-alert" onclick="switchAdminSection('users')">
+                    <span id="kpi-pending" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Pending Requests</span>
+                  </button>
+                  <button type="button" class="admin-kpi-tile is-good" onclick="switchAdminSection('users')">
+                    <span id="kpi-sellers" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Active Sellers</span>
+                  </button>
+                  <button type="button" class="admin-kpi-tile" onclick="switchAdminSection('users')">
+                    <span id="kpi-customers" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Customers</span>
+                  </button>
+                  <button type="button" class="admin-kpi-tile is-alert" onclick="switchAdminSection('orders')">
+                    <span id="kpi-unsettled" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Unsettled UPI</span>
+                  </button>
+                  <button type="button" class="admin-kpi-tile" onclick="switchAdminSection('marketplace')">
+                    <span id="kpi-marketplace" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Marketplace</span>
+                  </button>
+                  <button type="button" class="admin-kpi-tile" onclick="switchAdminSection('feedbacks')">
+                    <span id="kpi-feedbacks" class="admin-kpi-value">0</span>
+                    <span class="admin-kpi-label">Feedbacks</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 2: Left (Earnings + Users & Requests) | Right (Order Chats & Feedbacks) -->
+            <div class="admin-row-main">
+              <div class="admin-col-stack">
+                <details id="sec-earnings" class="panel admin-panel admin-users-dropdown admin-section">
+                  <summary>
+                    <div>
+                      <h3>Seller Earnings &amp; Order Breakdown</h3>
+                      <p class="admin-panel-sub">Click to search seller earnings, completed, rejected, cancelled, and active counts.</p>
+                    </div>
+                    <div class="admin-users-summary-right">
+                      <span id="earnings-dd-sellers" class="admin-dd-pill">0 Sellers</span>
+                      <span id="earnings-dd-total" class="admin-dd-pill seller">₹0 Earned</span>
+                      <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                    </div>
+                  </summary>
+
+                  <div class="admin-users-dropdown-body">
+                    <div class="admin-users-controls">
+                      <div class="admin-search-wrap">
+                        <input
+                          type="search"
+                          id="admin-earnings-search"
+                          placeholder="Search seller shop or college..."
+                          aria-label="Search seller earnings"
+                          oninput="handleEarningsDropdownSearch(this.value)"
+                        />
+                        <span class="admin-search-icon" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                          </svg>
+                        </span>
+                      </div>
+
+                      <select id="admin-earnings-filter" class="admin-users-filter-select" aria-label="Filter sellers" onchange="handleEarningsDropdownFilter(this.value)">
+                        <option value="all">All Sellers</option>
+                        <option value="with_orders">With Orders</option>
+                        <option value="with_earnings">With Earnings</option>
+                      </select>
+                    </div>
+
+                    <div id="admin-seller-performance-list" class="admin-users-list-scroll"></div>
+                  </div>
+                </details>
+
+                <details id="sec-users" class="panel admin-panel admin-users-dropdown admin-section">
+                  <summary>
+                    <div>
+                      <h3>Seller Requests, Suspend Switch &amp; Role Controls</h3>
+                      <p class="admin-panel-sub">Click to search &amp; manage pending requests, sellers, and customers.</p>
+                    </div>
+                    <div class="admin-users-summary-right">
+                      <span id="users-dd-pending" class="admin-dd-pill pending">0 Pending</span>
+                      <span id="users-dd-sellers" class="admin-dd-pill seller">0 Sellers</span>
+                      <span id="users-dd-customers" class="admin-dd-pill">0 Customers</span>
+                      <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                    </div>
+                  </summary>
+
+                  <div class="admin-users-dropdown-body">
+                    <div class="admin-users-controls">
+                      <div class="admin-search-wrap">
+                        <input
+                          type="search"
+                          id="admin-users-search"
+                          placeholder="Search name, shop, email, phone, college..."
+                          aria-label="Search users and seller requests"
+                          oninput="handleUsersDropdownSearch(this.value)"
+                        />
+                        <span class="admin-search-icon" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                          </svg>
+                        </span>
+                      </div>
+
+                      <select id="admin-users-filter" class="admin-users-filter-select" aria-label="Filter user group" onchange="handleUsersDropdownFilter(this.value)">
+                        <option value="all">All Users</option>
+                        <option value="pending">Pending Requests</option>
+                        <option value="sellers">Approved Sellers</option>
+                        <option value="customers">Customers</option>
+                      </select>
+                    </div>
+
+                    <div id="admin-users-list" class="admin-users-list-scroll"></div>
+                  </div>
+                </details>
+              </div>
+
+              <div class="admin-col-stack">
+                <details id="sec-orders" class="panel admin-panel admin-users-dropdown admin-section">
+                  <summary>
+                    <div>
+                      <h3>Order Chats &amp; Online Payment Log</h3>
+                      <p class="admin-panel-sub">Click to search customer-seller chats &amp; online UPI payments.</p>
+                    </div>
+                    <div class="admin-users-summary-right">
+                      <span id="orders-dd-unsettled" class="admin-dd-pill alert">0 Unsettled</span>
+                      <span id="orders-dd-total" class="admin-dd-pill">0 Total</span>
+                      <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                    </div>
+                  </summary>
+
+                  <div class="admin-users-dropdown-body">
+                    <div class="admin-users-controls">
+                      <div class="admin-search-wrap">
+                        <input
+                          type="search"
+                          id="admin-orders-search"
+                          placeholder="Search order #, student, address, UTR..."
+                          aria-label="Search online orders"
+                          oninput="handleOrdersDropdownSearch(this.value)"
+                        />
+                        <span class="admin-search-icon" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                          </svg>
+                        </span>
+                      </div>
+
+                      <select id="admin-orders-filter" class="admin-users-filter-select" aria-label="Filter order payout status" onchange="handleOrdersDropdownFilter(this.value)">
+                        <option value="all">All Online Orders</option>
+                        <option value="unsettled">In Admin Account</option>
+                        <option value="settled">Sent to Seller</option>
+                      </select>
+                    </div>
+
+                    <div id="admin-orders-list" class="order-list"></div>
+                  </div>
+                </details>
+
+                <details id="admin-feedback-panel" class="panel admin-panel admin-users-dropdown admin-feedback-panel admin-section">
+                  <summary>
+                    <div>
+                      <h3>User Feedbacks</h3>
+                      <p class="admin-panel-sub">Click to search numbered feedbacks with name &amp; phone.</p>
+                    </div>
+                    <div class="admin-users-summary-right">
+                      <span id="admin-feedback-count-badge" class="admin-dd-pill">0 Feedbacks</span>
+                      <button type="button" class="btn-outline" style="padding:4px 10px; font-size:0.74rem;" onclick="event.preventDefault(); event.stopPropagation(); clearAdminFeedbacks();">Clear</button>
+                      <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                    </div>
+                  </summary>
+
+                  <div class="admin-users-dropdown-body">
+                    <div class="admin-users-controls">
+                      <div class="admin-search-wrap">
+                        <input
+                          type="search"
+                          id="admin-feedback-search"
+                          placeholder="Search name, phone, college, message..."
+                          aria-label="Search feedbacks"
+                          oninput="handleFeedbackDropdownSearch(this.value)"
+                        />
+                        <span class="admin-search-icon" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                          </svg>
+                        </span>
+                      </div>
+
+                      <select id="admin-feedback-filter" class="admin-users-filter-select" aria-label="Filter feedback role" onchange="handleFeedbackDropdownFilter(this.value)">
+                        <option value="all">All Roles</option>
+                        <option value="customer">Customer</option>
+                        <option value="seller">Seller</option>
+                        <option value="guest">Guest</option>
+                      </select>
+                    </div>
+
+                    <div id="admin-feedback-list" class="admin-feedback-list">
+                      <p class="muted" style="font-size:0.85rem;">No feedback submitted yet.</p>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- Row 3: Marketplace Products Moderation -->
+            <details id="sec-marketplace" class="panel admin-panel admin-users-dropdown admin-section">
+              <summary>
+                <div>
+                  <h3>Marketplace Products Moderation</h3>
+                  <p class="admin-panel-sub">Click to search &amp; moderate custom "+ Other" Marketplace items.</p>
+                </div>
+                <div class="admin-users-summary-right">
+                  <span id="marketplace-dd-count" class="admin-dd-pill">0 Items</span>
+                  <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                </div>
+              </summary>
+
+              <div class="admin-users-dropdown-body">
+                <div class="admin-users-controls">
+                  <div class="admin-search-wrap">
+                    <input
+                      type="search"
+                      id="admin-marketplace-search"
+                      placeholder="Search product name, shop, college..."
+                      aria-label="Search marketplace products"
+                      oninput="handleMarketplaceDropdownSearch(this.value)"
+                    />
+                    <span class="admin-search-icon" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                      </svg>
+                    </span>
+                  </div>
+                </div>
+
+                <div id="admin-marketplace-list" class="admin-users-list-scroll"></div>
+              </div>
+            </details>
+
+            <!-- Row 4: Google Drive Backup, Reports & Seller Documents -->
+            <details id="sec-backups" class="panel admin-panel admin-users-dropdown admin-section">
+              <summary>
+                <div>
+                  <h3>Google Drive Backup &amp; Reports</h3>
+                  <p class="admin-panel-sub">Encrypted Appwrite backups, dedicated Drive status, reports, private seller docs, and recovery guide.</p>
+                </div>
+                <div class="admin-users-summary-right">
+                  <span id="gdrive-dd-pill" class="admin-dd-pill pending">Loading...</span>
+                  <span class="admin-dd-chevron" aria-hidden="true">▼</span>
+                </div>
+              </summary>
+
+              <div class="admin-users-dropdown-body">
+                <div id="gdrive-feedback-msg" class="gdrive-alert-box hidden"></div>
+                <div id="gdrive-alerts"></div>
+
+                <div class="gdrive-status-grid">
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Drive Connection</span>
+                    <span id="gdrive-stat-conn" class="gdrive-stat-value">—</span>
+                  </div>
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Authorized Account</span>
+                    <span id="gdrive-stat-account" class="gdrive-stat-value">—</span>
+                  </div>
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Last Successful Backup</span>
+                    <span id="gdrive-stat-last" class="gdrive-stat-value">—</span>
+                  </div>
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Next Scheduled Backup</span>
+                    <span id="gdrive-stat-next" class="gdrive-stat-value">—</span>
+                  </div>
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Last Archive Size</span>
+                    <span id="gdrive-stat-size" class="gdrive-stat-value">—</span>
+                  </div>
+                  <div class="gdrive-stat-card">
+                    <span class="gdrive-stat-label">Backup Encryption</span>
+                    <span id="gdrive-stat-encryption" class="gdrive-stat-value">—</span>
+                  </div>
+                </div>
+
+                <div class="gdrive-action-bar">
+                  <button type="button" class="btn-outline" onclick="loadGDriveDashboard(true)">Verify Live Connection</button>
+                  <button type="button" class="btn-outline" onclick="ocfRunManualBackup('manual', true)">Dry-Run Verify (No Upload)</button>
+                  <button type="button" class="btn-action accept" onclick="ocfRunManualBackup('manual', false)">Run Manual Backup</button>
+                  <button type="button" class="btn-action promote" onclick="ocfRunManualBackup('weekly', false)">Run Weekly Archive</button>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Backup History</h4>
+                  <div id="gdrive-history-table"><p class="muted" style="font-size:0.83rem;">Open this section to load backup history.</p></div>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Business, Payment &amp; Monitoring Reports</h4>
+                  <div class="gdrive-form-row">
+                    <select id="gdrive-report-type" aria-label="Report type">
+                      <option value="payments:payments">Payment &amp; Settlement Report</option>
+                      <option value="analytics:daily_orders">Daily Orders Report</option>
+                      <option value="analytics:weekly_sales">Weekly Sales Report</option>
+                      <option value="analytics:monthly_revenue">Monthly Revenue Summary</option>
+                      <option value="analytics:seller_performance">Seller Performance Report</option>
+                      <option value="analytics:popular_products">Popular Products Report</option>
+                      <option value="monitoring:system_monitoring">System Monitoring (Redacted)</option>
+                    </select>
+                    <select id="gdrive-report-format" aria-label="Report format">
+                      <option value="csv">CSV</option>
+                      <option value="pdf">PDF</option>
+                    </select>
+                    <input type="date" id="gdrive-report-start" aria-label="Start date" />
+                    <input type="date" id="gdrive-report-end" aria-label="End date" />
+                    <button type="button" class="btn-outline" onclick="ocfGenerateReport(true, false)">Download</button>
+                    <button type="button" class="btn-action promote" onclick="ocfGenerateReport(false, true)">Archive to Drive</button>
+                  </div>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Private Seller Documents (Encrypted · Zero Public Links)</h4>
+                  <form class="gdrive-form-row" onsubmit="ocfUploadSellerDocument(event)">
+                    <input type="text" id="gdrive-doc-seller-id" placeholder="Seller User ID" required />
+                    <select id="gdrive-doc-type" aria-label="Document type">
+                      <option value="fssai_certificate">FSSAI Certificate</option>
+                      <option value="seller_agreement">Seller Agreement</option>
+                      <option value="verification_doc">Verification Document</option>
+                      <option value="identity_proof">Identity Proof</option>
+                      <option value="other_business_doc">Other Business Document</option>
+                    </select>
+                    <input type="text" id="gdrive-doc-notes" placeholder="Notes (optional)" />
+                    <input type="file" id="gdrive-doc-file" accept=".pdf,.jpg,.jpeg,.png,.webp" required />
+                    <button type="submit" class="btn-action accept">Upload Encrypted</button>
+                  </form>
+                  <div id="gdrive-seller-docs-list"><p class="muted" style="font-size:0.83rem;">No seller documents loaded.</p></div>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Recent Admin Audit Logs</h4>
+                  <div id="gdrive-audit-logs"><p class="muted" style="font-size:0.82rem;">No audit logs loaded.</p></div>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Recent Monitoring Alerts (Redacted)</h4>
+                  <div id="gdrive-monitoring-events"><p class="muted" style="font-size:0.82rem;">No alerts loaded.</p></div>
+                </div>
+
+                <div class="gdrive-subcard">
+                  <h4>Restore Instructions (Safe Staging Recovery)</h4>
+                  <p class="muted" style="font-size:0.81rem; margin:0 0 4px;">
+                    1. Download the encrypted <code>.ocfbk</code> archive via the authenticated <strong>Download</strong> button above.<br />
+                    2. Verify integrity &amp; checksums offline (zero production writes):
+                  </p>
+                  <div class="gdrive-code-box">node backend/scripts/verify-restore.js --file ./backup.ocfbk</div>
+                  <p class="muted" style="font-size:0.81rem; margin:8px 0 4px;">
+                    3. Restore into a <strong>separate recovery Appwrite database ID</strong> (script blocks overwriting active production DB):
+                  </p>
+                  <div class="gdrive-code-box">node backend/scripts/verify-restore.js --file ./backup.ocfbk --restore-to-target-database recovery_db_2026 --confirm-restore</div>
+                  <p class="muted" style="font-size:0.78rem; margin:8px 0 0;">
+                    Note: Logical exports cannot clone Appwrite Auth password hashes, MFA secrets, or active sessions. For full raw project snapshots, enable Appwrite Pro/Enterprise Backups.
+                  </p>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
-      </details>
+      </div>
     </section>
   </main>
 
@@ -139,6 +633,8 @@
 
   <footer class="site-footer">
     <div class="footer-container">
+      <p class="footer-connect-label">Connect with us at </p>
+
       <div class="footer-socials">
         <a href="https://www.instagram.com/oncampusfood14?knvt=NGhjOHhzcWtmdnM3" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="Instagram" title="Instagram">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -156,7 +652,7 @@
           </svg>
         </a>
 
-        <a href="mailto:oncampusfood14@gmail.com" class="social-icon" aria-label="Email" title="Email Support & Feedback (oncampusfood14@gmail.com)">
+        <a href="mailto:oncampusfood14@gmail.com" class="social-icon" aria-label="Email" title="Email Support &amp; Feedback (oncampusfood14@gmail.com)">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
@@ -164,15 +660,17 @@
         </a>
       </div>
 
-      <nav class="footer-legal-links" aria-label="Legal & Policies">
+      <nav class="footer-legal-links" aria-label="Legal &amp; Policies">
         <a href="./privacy.html">Privacy Policy</a>
         <span class="footer-dot" aria-hidden="true">•</span>
         <a href="./terms.html">Terms &amp; Conditions</a>
         <span class="footer-dot" aria-hidden="true">•</span>
         <a href="./refund-policy.html">Refund &amp; Cancellation Policy</a>
-        <span class="footer-dot" aria-hidden="true">•</span>
-        <a href="mailto:oncampusfood14@gmail.com">Support/Query: oncampusfood14@gmail.com</a>
       </nav>
+
+      <div class="footer-feedback-row">
+        <button type="button" class="footer-feedback-link" onclick="openFooterFeedbackModal()">Give Feedback</button>
+      </div>
 
       <div class="footer-divider"></div>
 
@@ -183,6 +681,48 @@
       </div>
     </div>
   </footer>
+
+  <!-- COMPACT FOOTER FEEDBACK BOX MODAL -->
+  <div id="footer-feedback-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="footer-feedback-title">
+    <div class="modal-card footer-feedback-compact-card">
+      <button type="button" class="close-btn" aria-label="Close Feedback Box" onclick="closeFooterFeedbackModal()">✕</button>
+      <h3 id="footer-feedback-title" style="font-size:1.05rem; margin-bottom:4px;">Give Feedback</h3>
+      <p class="muted" style="font-size:0.78rem; margin-bottom:8px;">
+        Share your name, phone number, and feedback.
+      </p>
+      <form id="footer-feedback-form" onsubmit="submitFooterFeedback(event)">
+        <input
+          type="text"
+          id="footer-feedback-name"
+          class="footer-feedback-input"
+          required
+          placeholder="Your Name"
+        />
+        <input
+          type="tel"
+          id="footer-feedback-phone"
+          class="footer-feedback-input"
+          maxlength="10"
+          inputmode="numeric"
+          required
+          placeholder="10-Digit Phone Number"
+        />
+        <textarea
+          id="footer-feedback-text"
+          class="footer-feedback-textarea"
+          rows="3"
+          required
+          placeholder="Write your feedback..."
+        ></textarea>
+        <small id="footer-feedback-status" class="footer-feedback-status hidden"></small>
+        <button type="submit" id="footer-feedback-submit" class="btn-primary full" style="margin-top:10px; min-height:38px;">
+          Send Feedback
+        </button>
+      </form>
+    </div>
+  </div>
+  <script src="./footer-feedback.js"></script>
+  <script src="./admin-backups.js"></script>
 
   <script>
     window.switchToCustomerStorefront = window.switchToCustomerStorefront || function () {
@@ -242,8 +782,14 @@
       const current = String(selectedVal || '').trim();
       const list = Array.from(new Set([...FALLBACK_COLLEGES, current].filter(Boolean)));
       const placeholderOption = `<option value="">Select College</option>`;
+      const escapeOpt = (v) => String(v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
       const collegeOptions = list
-        .map(c => `<option value="${String(c).replace(/"/g, '&quot;')}">${String(c).replace(/</g, '&lt;')}</option>`)
+        .map(c => `<option value="${escapeOpt(c)}">${escapeOpt(c)}</option>`)
         .join('');
       selectEl.innerHTML = placeholderOption + collegeOptions;
       selectEl.value = current && list.includes(current) ? current : '';
@@ -259,10 +805,23 @@
       console.warn('colleges.js fallback active in admin.html:', err?.message || err);
     }
 
+    const isNativeAppAdmin = (() => {
+      try {
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true;
+        const p = window.location.protocol;
+        if (p === 'capacitor:' || p === 'ionic:' || p === 'file:') return true;
+        const h = window.location.hostname;
+        if ((h === 'localhost' || h === '127.0.0.1') && !window.location.port) return true;
+      } catch {}
+      return false;
+    })();
     const isLocalHost =
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1';
-    const API_URL = isLocalHost ? 'http://localhost:5000/api' : '/api';
+      !isNativeAppAdmin &&
+      (window.location.hostname === 'localhost' ||
+       window.location.hostname === '127.0.0.1');
+    const API_URL = isNativeAppAdmin
+      ? 'https://oncampusfood.me/api'
+      : (isLocalHost ? 'http://localhost:5000/api' : '/api');
 
     function safeReadJson(key, fallback) {
       try {
@@ -278,6 +837,166 @@
     let currentUser = safeReadJson('hb_user', null);
     let adminPollStarted = false;
     let isLoadingAdminData = false;
+    let activeSection = 'dashboard';
+    let adminSearchQuery = '';
+    let usersDropdownSearch = '';
+    let usersDropdownFilter = 'all';
+    let earningsDropdownSearch = '';
+    let earningsDropdownFilter = 'all';
+    let ordersDropdownSearch = '';
+    let ordersDropdownFilter = 'all';
+    let feedbackDropdownSearch = '';
+    let feedbackDropdownFilter = 'all';
+    let marketplaceDropdownSearch = '';
+    let cachedUsers = [];
+    let cachedOrders = [];
+    let cachedMarketplace = [];
+    let cachedFeedbacks = [];
+
+    const SECTION_TITLES = {
+      dashboard: 'Admin Dashboard',
+      earnings: 'Seller Earnings',
+      users: 'Users & Requests',
+      marketplace: 'Marketplace',
+      orders: 'Order Chats',
+      feedbacks: 'User Feedbacks',
+      backups: 'Drive Backups & Reports'
+    };
+
+    const SECTION_EL_MAP = {
+      earnings: 'sec-earnings',
+      users: 'sec-users',
+      orders: 'sec-orders',
+      feedbacks: 'admin-feedback-panel',
+      marketplace: 'sec-marketplace',
+      backups: 'sec-backups'
+    };
+
+    function openAdminSidebar() {
+      document.getElementById('admin-sidebar')?.classList.add('open');
+      document.getElementById('admin-sidebar-backdrop')?.classList.add('show');
+    }
+
+    function closeAdminSidebar() {
+      document.getElementById('admin-sidebar')?.classList.remove('open');
+      document.getElementById('admin-sidebar-backdrop')?.classList.remove('show');
+    }
+
+    function switchAdminSection(section = 'dashboard') {
+      activeSection = SECTION_TITLES[section] ? section : 'dashboard';
+      const contentEl = document.getElementById('admin-content');
+      const titleEl = document.getElementById('admin-page-title');
+
+      if (titleEl) titleEl.innerText = SECTION_TITLES[activeSection];
+
+      document.querySelectorAll('.admin-nav-item[data-section]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-section') === activeSection);
+      });
+
+      const isDash = activeSection === 'dashboard';
+      if (contentEl) contentEl.classList.toggle('is-focused', !isDash);
+
+      Object.entries(SECTION_EL_MAP).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const hide = !isDash && key !== activeSection;
+        el.classList.toggle('section-hidden', hide);
+        if (!isDash && key === activeSection && el.tagName === 'DETAILS') {
+          el.open = true;
+        }
+      });
+
+      closeAdminSidebar();
+    }
+
+    function setBadge(id, count) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const n = Number(count) || 0;
+      el.innerText = n > 99 ? '99+' : String(n);
+      el.classList.toggle('hidden', n <= 0);
+    }
+
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.innerText = String(text);
+    }
+
+    function getInitials(name = 'A') {
+      const parts = String(name || 'A').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return 'A';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function handleUsersDropdownSearch(val) {
+      usersDropdownSearch = String(val || '').trim().toLowerCase();
+      renderUsersAndOrdersFromCache();
+    }
+
+    function handleUsersDropdownFilter(val) {
+      usersDropdownFilter = ['all', 'pending', 'sellers', 'customers'].includes(val) ? val : 'all';
+      renderUsersAndOrdersFromCache();
+    }
+
+    function matchesUsersFilter(...fields) {
+      const q = usersDropdownSearch || adminSearchQuery;
+      if (!q) return true;
+      return fields.some(f => String(f || '').toLowerCase().includes(q));
+    }
+
+    function matchesSectionSearch(sectionQuery, ...fields) {
+      const q = sectionQuery || adminSearchQuery;
+      if (!q) return true;
+      return fields.some(f => String(f || '').toLowerCase().includes(q));
+    }
+
+    function handleEarningsDropdownSearch(val) {
+      earningsDropdownSearch = String(val || '').trim().toLowerCase();
+      renderUsersAndOrdersFromCache();
+    }
+
+    function handleEarningsDropdownFilter(val) {
+      earningsDropdownFilter = ['all', 'with_orders', 'with_earnings'].includes(val) ? val : 'all';
+      renderUsersAndOrdersFromCache();
+    }
+
+    function handleOrdersDropdownSearch(val) {
+      ordersDropdownSearch = String(val || '').trim().toLowerCase();
+      renderUsersAndOrdersFromCache();
+    }
+
+    function handleOrdersDropdownFilter(val) {
+      ordersDropdownFilter = ['all', 'unsettled', 'settled'].includes(val) ? val : 'all';
+      renderUsersAndOrdersFromCache();
+    }
+
+    function handleFeedbackDropdownSearch(val) {
+      feedbackDropdownSearch = String(val || '').trim().toLowerCase();
+      renderFeedbacksFromCache();
+    }
+
+    function handleFeedbackDropdownFilter(val) {
+      feedbackDropdownFilter = ['all', 'customer', 'seller', 'guest'].includes(val) ? val : 'all';
+      renderFeedbacksFromCache();
+    }
+
+    function handleMarketplaceDropdownSearch(val) {
+      marketplaceDropdownSearch = String(val || '').trim().toLowerCase();
+      renderMarketplaceFromCache();
+    }
+
+    function handleAdminSearch(val) {
+      adminSearchQuery = String(val || '').trim().toLowerCase();
+      renderUsersAndOrdersFromCache();
+      renderMarketplaceFromCache();
+      renderFeedbacksFromCache();
+    }
+
+    function matchesSearch(...fields) {
+      if (!adminSearchQuery) return true;
+      return fields.some(f => String(f || '').toLowerCase().includes(adminSearchQuery));
+    }
 
     function getDocId(doc) {
       return String(doc?._id || doc?.$id || doc?.id || '').trim();
@@ -297,6 +1016,22 @@
         .replace(/\\/g, '\\\\')
         .replace(/'/g, "\\'")
         .replace(/\r?\n/g, ' ');
+    }
+
+    function sanitizeMediaUrl(rawUrl = '', fallback = '') {
+      const clean = String(rawUrl || '').trim();
+      if (!clean) return fallback;
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(clean)) {
+        return clean;
+      }
+      if ((clean.startsWith('/') && !clean.startsWith('//')) || clean.startsWith('./')) {
+        return clean;
+      }
+      try {
+        const parsed = new URL(clean);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return clean;
+      } catch {}
+      return fallback;
     }
 
     function formatFeedbackDate(ts) {
@@ -323,9 +1058,58 @@
       }
     }
 
-    async function renderAdminFeedbacks() {
+    function renderFeedbacksFromCache() {
       const listEl = document.getElementById('admin-feedback-list');
       const badgeEl = document.getElementById('admin-feedback-count-badge');
+      const filtered = cachedFeedbacks.filter(fb => {
+        const fbRole = String(fb?.role || 'guest').trim().toLowerCase();
+        if (feedbackDropdownFilter !== 'all' && fbRole !== feedbackDropdownFilter) return false;
+        return matchesSectionSearch(feedbackDropdownSearch, fb?.name, fb?.phone, fb?.message, fb?.text, fb?.college, fb?.role);
+      });
+
+      setText('kpi-feedbacks', cachedFeedbacks.length);
+      setBadge('nav-badge-feedbacks', cachedFeedbacks.length);
+      if (badgeEl) {
+        badgeEl.innerText = `${cachedFeedbacks.length} ${cachedFeedbacks.length === 1 ? 'Feedback' : 'Feedbacks'}`;
+      }
+      if (!listEl) return;
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<p class="muted" style="font-size:0.85rem;">${(feedbackDropdownSearch || adminSearchQuery || feedbackDropdownFilter !== 'all') ? 'No feedbacks match your filter.' : 'No feedback submitted yet.'}</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((fb, idx) => {
+        const serialNumber = idx + 1;
+        const msgText = escapeHtml(fb?.message || fb?.text || '');
+        const rawUser = String(fb?.name || 'Guest User');
+        const userLabel = escapeHtml(rawUser);
+        const phoneLabel = escapeHtml(fb?.phone || '');
+        const roleLabel = escapeHtml(String(fb?.role || '').toUpperCase());
+        const collegeLabel = escapeHtml(fb?.college || '');
+        const timeLabel = escapeHtml(formatFeedbackDate(fb?.at || fb?.createdAt));
+
+        return `
+          <div class="admin-feedback-item">
+            <div class="admin-mini-avatar feedback">${escapeHtml(getInitials(rawUser))}</div>
+            <div class="admin-user-meta">
+              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span class="stat-pill" style="padding:1px 7px; font-size:0.72rem; font-weight:800;">#${serialNumber}</span>
+                <strong>${userLabel}</strong>
+                ${roleLabel ? `<span class="role-chip">${roleLabel}</span>` : ''}
+                ${timeLabel ? `<small class="muted" style="margin-left:auto; font-size:0.72rem;">${timeLabel}</small>` : ''}
+              </div>
+              <small class="muted" style="display:block; margin-top:3px;">
+                ${phoneLabel ? `Phone: <strong>${phoneLabel}</strong>` : ''}${phoneLabel && collegeLabel ? ' · ' : ''}${collegeLabel ? `${collegeLabel}` : ''}
+              </small>
+              ${msgText ? `<p style="margin:6px 0 0; font-size:0.86rem; line-height:1.45; white-space:pre-wrap; word-break:break-word;">${msgText}</p>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function renderAdminFeedbacks() {
       let items = getStoredFeedbackList();
 
       try {
@@ -343,42 +1127,8 @@
         // Fallback to localStorage items
       }
 
-      if (badgeEl) {
-        badgeEl.innerText = `${items.length} ${items.length === 1 ? 'Feedback' : 'Feedbacks'}`;
-      }
-
-      if (!listEl) return;
-
-      if (!items.length) {
-        listEl.innerHTML = `<p class="muted" style="font-size:0.85rem;">No feedback submitted yet.</p>`;
-        return;
-      }
-
-      listEl.innerHTML = items.map((fb, idx) => {
-        const serialNumber = idx + 1;
-        const msgText = escapeHtml(fb?.message || fb?.text || '');
-        const userLabel = escapeHtml(fb?.name || 'Guest User');
-        const phoneLabel = escapeHtml(fb?.phone || '');
-        const roleLabel = escapeHtml(String(fb?.role || '').toUpperCase());
-        const collegeLabel = escapeHtml(fb?.college || '');
-        const timeLabel = escapeHtml(formatFeedbackDate(fb?.at || fb?.createdAt));
-
-        return `
-          <div class="admin-user-card" style="align-items:flex-start;">
-            <div class="admin-user-meta">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                <span class="stat-pill" style="padding:3px 9px; font-size:0.76rem; font-weight:800;">#${serialNumber}</span>
-                <strong>${userLabel}</strong>
-                ${phoneLabel ? `<span class="muted" style="font-size:0.78rem; font-weight:700;">· 📞 ${phoneLabel}</span>` : ''}
-                ${roleLabel ? `<span class="muted" style="font-size:0.75rem;">· ${roleLabel}</span>` : ''}
-                ${collegeLabel ? `<span class="muted" style="font-size:0.75rem;">· ${collegeLabel}</span>` : ''}
-                ${timeLabel ? `<span class="muted" style="font-size:0.74rem; margin-left:auto;">${timeLabel}</span>` : ''}
-              </div>
-              <p style="margin:4px 0 0; font-size:0.88rem; color:var(--ink); line-height:1.45; white-space:pre-wrap;">${msgText}</p>
-            </div>
-          </div>
-        `;
-      }).join('');
+      cachedFeedbacks = items;
+      renderFeedbacksFromCache();
     }
 
     async function clearAdminFeedbacks() {
@@ -392,7 +1142,8 @@
           headers: getAuthHeaders(false)
         });
       } catch {}
-      renderAdminFeedbacks();
+      cachedFeedbacks = [];
+      renderFeedbacksFromCache();
     }
 
     window.addEventListener('storage', (e) => {
@@ -415,11 +1166,11 @@
       ).trim();
 
       if (!upiName && !upiId) {
-        return `<div class="muted" style="font-size:0.78rem; margin-top:3px;">UPI Name: Not added · UPI ID: Not added</div>`;
+        return `<div class="muted" style="font-size:0.76rem; margin-top:3px;">UPI: Not added</div>`;
       }
 
       return `
-        <div style="font-size:0.78rem; margin-top:3px; line-height:1.4;">
+        <div style="font-size:0.76rem; margin-top:3px; line-height:1.35;">
           <div>UPI Name: <strong>${escapeHtml(upiName || 'Not added')}</strong></div>
           <div>UPI ID: <strong>${escapeHtml(upiId || 'Not added')}</strong></div>
         </div>
@@ -445,8 +1196,12 @@
       document.getElementById('admin-strict-login-modal')?.classList.add('hidden');
       document.getElementById('admin-view')?.classList.remove('hidden');
       refreshAdminProfileButton();
+      switchAdminSection(activeSection);
       renderAdminFeedbacks();
       loadAdminData();
+      if (typeof window.initAdminBackupSection === 'function') {
+        window.initAdminBackupSection();
+      }
       if (!adminPollStarted) {
         adminPollStarted = true;
         setInterval(() => {
@@ -633,88 +1388,168 @@
       return Array.from(map.values());
     }
 
-    function renderSellerPerformanceSection(orders, sellersList) {
-      const wrap = document.getElementById('admin-seller-performance-list');
-      if (!wrap) return;
-      const rows = buildSellerAdminBreakdown(orders, sellersList);
+    function renderEarningsChart(rows) {
+      const chartEl = document.getElementById('admin-earnings-chart');
+      if (!chartEl) return;
 
       if (!rows.length) {
-        wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">No seller order records available yet.</p>`;
+        chartEl.innerHTML = `<div class="admin-chart-empty">No seller order records yet.</div>`;
         return;
       }
 
-      wrap.innerHTML = rows.map(r => `
-        <div class="admin-user-card" style="flex-wrap:wrap; gap:10px;">
-          <div class="admin-user-meta">
-            <strong>${escapeHtml(r.shopName)}</strong>
-            ${r.college ? `<span class="role-chip customer">${escapeHtml(r.college)}</span>` : ''}<br>
-            <small class="muted">
-              Completed: <strong>${r.completedCount}</strong> ·
-              Rejected: <strong>${r.rejectedCount}</strong> ·
-              Cancelled: <strong>${r.cancelledCount}</strong> ·
-              Active: <strong>${r.activeCount}</strong> ·
-              Total Orders: <strong>${r.totalOrders}</strong>
-            </small>
+      const maxEarn = Math.max(100, ...rows.map(r => r.amountEarned));
+      const maxOrders = Math.max(1, ...rows.map(r => r.totalOrders));
+      const slice = rows.slice(0, 6);
+
+      chartEl.innerHTML = slice.map(r => {
+        const earnPct = r.amountEarned > 0 ? Math.max(10, Math.round((r.amountEarned / maxEarn) * 100)) : 4;
+        const orderPct = r.totalOrders > 0 ? Math.max(10, Math.round((r.totalOrders / maxOrders) * 100)) : 4;
+        const titleA = `${escapeHtml(r.shopName)}: ₹${r.amountEarned} earned`;
+        const titleB = `${escapeHtml(r.shopName)}: ${r.totalOrders} orders`;
+        return `
+          <div class="admin-bar-group">
+            <div class="admin-bar-pair">
+              <div class="admin-bar earn" style="height:${earnPct}%;" title="${titleA}"></div>
+              <div class="admin-bar orders" style="height:${orderPct}%;" title="${titleB}"></div>
+            </div>
+            <span class="admin-bar-label" title="${escapeHtml(r.shopName)}">${escapeHtml(r.shopName)}</span>
           </div>
-          <div>
-            <span class="stat-pill">Earned: <strong>₹${r.amountEarned}</strong></span>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
-    async function loadAdminMarketplaceProducts() {
+    function renderSellerPerformanceSection(orders, sellersList) {
+      const wrap = document.getElementById('admin-seller-performance-list');
+      if (!wrap) return;
+      const allRows = buildSellerAdminBreakdown(orders, sellersList);
+      renderEarningsChart(allRows);
+
+      const totals = allRows.reduce((acc, r) => {
+        acc.completed += r.completedCount;
+        acc.rejected += r.rejectedCount;
+        acc.cancelled += r.cancelledCount;
+        acc.active += r.activeCount;
+        acc.total += r.totalOrders;
+        acc.earned += r.amountEarned;
+        return acc;
+      }, { completed: 0, rejected: 0, cancelled: 0, active: 0, total: 0, earned: 0 });
+
+      setText('meta-completed', totals.completed);
+      setText('meta-active', totals.active);
+      setText('meta-rejected', totals.rejected);
+      setText('meta-cancelled', totals.cancelled);
+      setText('meta-total-orders', `${totals.total} ${totals.total === 1 ? 'order' : 'orders'}`);
+      setText('earnings-dd-sellers', `${allRows.length} ${allRows.length === 1 ? 'Seller' : 'Sellers'}`);
+      setText('earnings-dd-total', `₹${totals.earned} Earned`);
+
+      const rows = allRows.filter(r => {
+        if (earningsDropdownFilter === 'with_orders' && r.totalOrders <= 0) return false;
+        if (earningsDropdownFilter === 'with_earnings' && r.amountEarned <= 0) return false;
+        return matchesSectionSearch(earningsDropdownSearch, r.shopName, r.college);
+      });
+
+      if (!rows.length) {
+        wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">${(earningsDropdownSearch || adminSearchQuery || earningsDropdownFilter !== 'all') ? 'No sellers match your filter.' : 'No seller order records available yet.'}</p>`;
+        return;
+      }
+
+      wrap.innerHTML = `
+        <div class="admin-perf-table-wrap">
+          <table class="admin-perf-table">
+            <thead>
+              <tr>
+                <th>Seller / Shop</th>
+                <th>Done</th>
+                <th>Active</th>
+                <th>Rej / Canc</th>
+                <th>Total</th>
+                <th>Earned</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr>
+                  <td>
+                    <strong>${escapeHtml(r.shopName)}</strong>
+                    ${r.college ? `<div class="muted" style="font-size:0.74rem;">${escapeHtml(r.college)}</div>` : ''}
+                  </td>
+                  <td><span class="perf-dot done"></span><strong>${r.completedCount}</strong></td>
+                  <td><span class="perf-dot active"></span><strong>${r.activeCount}</strong></td>
+                  <td><span class="perf-dot bad"></span>${r.rejectedCount} / ${r.cancelledCount}</td>
+                  <td><strong>${r.totalOrders}</strong></td>
+                  <td><span class="stat-pill" style="padding:3px 9px; font-size:0.78rem;"><strong>₹${r.amountEarned}</strong></span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderMarketplaceFromCache() {
       const wrap = document.getElementById('admin-marketplace-list');
       if (!wrap) return;
 
+      setText('kpi-marketplace', cachedMarketplace.length);
+      setText('marketplace-dd-count', `${cachedMarketplace.length} ${cachedMarketplace.length === 1 ? 'Item' : 'Items'}`);
+      setBadge('nav-badge-marketplace', cachedMarketplace.length);
+
+      const marketItems = cachedMarketplace.filter(item =>
+        matchesSectionSearch(marketplaceDropdownSearch, item?.name, item?.title, item?.shopName, item?.college)
+      );
+
+      if (!marketItems.length) {
+        wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">${(marketplaceDropdownSearch || adminSearchQuery) ? 'No marketplace products match your search.' : 'No Marketplace products listed right now.'}</p>`;
+        return;
+      }
+
+      wrap.innerHTML = `<div class="admin-marketplace-grid">${marketItems.map(item => {
+        const id = getDocId(item);
+        const rawName = String(item.name || item.title || 'Marketplace Item');
+        const name = escapeHtml(rawName);
+        const shop = escapeHtml(item.shopName || 'Seller');
+        const college = escapeHtml(item.college || '');
+        const price = Number(item.price) || 0;
+        const safeItemImg = sanitizeMediaUrl(item.image, '');
+        const thumbHtml = safeItemImg
+          ? `<img src="${escapeHtml(safeItemImg)}" alt="${name}" style="width:52px; height:52px; border-radius:10px; object-fit:cover; flex-shrink:0;" onerror="this.style.display='none';" />`
+          : '';
+
+        return `
+          <div class="admin-user-card">
+            <div class="admin-user-row">
+              ${thumbHtml}
+              <div class="admin-user-meta">
+                <strong>${name}</strong>
+                <div style="margin-top:3px;"><span class="role-chip pending">Marketplace</span></div>
+                <small class="muted">₹${price} · Shop: <strong>${shop}</strong>${college ? ` · ${college}` : ''}</small>
+              </div>
+            </div>
+            <div class="admin-action-group">
+              <button
+                type="button"
+                class="btn-action reject"
+                onclick="deleteInappropriateMarketplaceProduct('${escapeHtml(escapeJsArg(id))}', '${escapeHtml(escapeJsArg(rawName))}')"
+              >
+                Delete (Inappropriate Product)
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
+
+    async function loadAdminMarketplaceProducts() {
       try {
         const res = await fetch(`${API_URL}/food`, { headers: getAuthHeaders(false) });
         const { ok, data } = await parseJsonSafe(res);
         if (!ok || !Array.isArray(data)) return;
 
-        const marketItems = data.filter(item =>
+        cachedMarketplace = data.filter(item =>
           item &&
           (String(item.category || '').trim().toLowerCase() === 'marketplace' || Boolean(item.isCustom))
         );
-
-        if (!marketItems.length) {
-          wrap.innerHTML = `<p class="muted" style="font-size:0.84rem;">No Marketplace products listed right now.</p>`;
-          return;
-        }
-
-        wrap.innerHTML = marketItems.map(item => {
-          const id = getDocId(item);
-          const rawName = String(item.name || item.title || 'Marketplace Item');
-          const name = escapeHtml(rawName);
-          const shop = escapeHtml(item.shopName || 'Seller');
-          const college = escapeHtml(item.college || '');
-          const price = Number(item.price) || 0;
-          const thumbHtml = item.image
-            ? `<img src="${escapeHtml(item.image)}" alt="${name}" style="width:48px; height:48px; border-radius:8px; object-fit:cover; flex-shrink:0;" onerror="this.style.display='none';" />`
-            : '';
-
-          return `
-            <div class="admin-user-card" style="flex-wrap:wrap; gap:10px;">
-              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 220px;">
-                ${thumbHtml}
-                <div class="admin-user-meta">
-                  <strong>${name}</strong>
-                  <span class="role-chip pending">Marketplace</span><br>
-                  <small class="muted">₹${price} · Shop: <strong>${shop}</strong>${college ? ` · ${college}` : ''}</small>
-                </div>
-              </div>
-              <div class="admin-action-group">
-                <button
-                  type="button"
-                  class="btn-action reject"
-                  onclick="deleteInappropriateMarketplaceProduct('${escapeJsArg(id)}', '${escapeJsArg(rawName)}')"
-                >
-                  Delete (Inappropriate Product)
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
+        renderMarketplaceFromCache();
       } catch (err) {
         console.error('Marketplace moderation load error:', err);
       }
@@ -755,9 +1590,24 @@
 
     function refreshAdminProfileButton() {
       const btn = document.getElementById('admin-profile-btn');
-      if (btn && currentUser?.name) {
-        btn.innerHTML = `Profile · <strong>${escapeHtml(currentUser.name.split(' ')[0])}</strong>`;
+      const nameEl = document.getElementById('admin-sidebar-name');
+      const avatarEl = document.getElementById('admin-sidebar-avatar');
+      const welcomeEl = document.getElementById('admin-welcome-sub');
+
+      const fullName = String(currentUser?.name || 'Admin').trim();
+      const firstName = fullName.split(/\s+/)[0] || 'Admin';
+
+      if (btn) {
+        const lbl = btn.querySelector('.admin-nav-label');
+        if (lbl) {
+          lbl.innerHTML = `Profile · <strong>${escapeHtml(firstName)}</strong>`;
+        } else {
+          btn.innerHTML = `Profile · <strong>${escapeHtml(firstName)}</strong>`;
+        }
       }
+      if (nameEl) nameEl.innerText = fullName;
+      if (avatarEl) avatarEl.innerText = getInitials(fullName);
+      if (welcomeEl) welcomeEl.innerText = `Welcome back, ${firstName} · Settlement & campus oversight`;
     }
 
     function openAdminProfileModal() {
@@ -779,7 +1629,7 @@
       e.preventDefault();
       const name = document.getElementById('aprof-name').value.trim();
       const phone = document.getElementById('aprof-phone').value.trim();
-      const college = setSelectedCollege(document.getElementById('aprof-college').value);
+      const college = String(document.getElementById('aprof-college').value || '').trim();
 
       if (!name) return alert('Name is required.');
       if (phone && (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone))) {
@@ -831,9 +1681,12 @@
       window.location.replace('./index.html');
     }
 
-    function markPayoutSettled(orderId) {
+    async function markPayoutSettled(orderId) {
       settledPayouts[orderId] = true;
       localStorage.setItem('hb_settled_payouts', JSON.stringify(settledPayouts));
+      if (typeof window.ocfRecordServerSettlement === 'function') {
+        await window.ocfRecordServerSettlement(orderId);
+      }
       loadAdminData();
     }
 
@@ -863,8 +1716,8 @@
           </div>
           <div class="chat-messages" id="admin-seller-chat-list-${escapeHtml(sellerId)}">${formatAdminSellerChatHtml(sellerId)}</div>
           <div class="chat-input-row">
-            <input type="text" id="admin-seller-chat-input-${escapeHtml(sellerId)}" placeholder="Message seller..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendAdminSellerChat('${escapeJsArg(sellerId)}');}" />
-            <button type="button" class="btn-primary chat-send-btn" onclick="sendAdminSellerChat('${escapeJsArg(sellerId)}')">Send</button>
+            <input type="text" id="admin-seller-chat-input-${escapeHtml(sellerId)}" placeholder="Message seller..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendAdminSellerChat('${escapeHtml(escapeJsArg(sellerId))}');}" />
+            <button type="button" class="btn-primary chat-send-btn" onclick="sendAdminSellerChat('${escapeHtml(escapeJsArg(sellerId))}')">Send</button>
           </div>
         </div>
       `;
@@ -999,9 +1852,191 @@
             <span class="chat-title">Order Chat</span>
             <span class="chat-live-pill">Realtime</span>
           </div>
-          <div class="chat-messages" id="chat-list-${orderId}">${listHtml}</div>
+          <div class="chat-messages" id="chat-list-${escapeHtml(orderId)}">${listHtml}</div>
         </div>
       `;
+    }
+
+    function renderUsersAndOrdersFromCache() {
+      const users = cachedUsers;
+      const orders = cachedOrders;
+
+      const pendingSellers = users.filter(isPendingSellerUser);
+      const approvedSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller' && isTruthyApproved(u?.isApproved));
+      const customers = users.filter(u => String(u?.role || '').toLowerCase() === 'customer' && !isPendingSellerUser(u));
+      const allSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller');
+
+      const excludedOnlineStatuses = new Set([
+        'Cancelled by Customer',
+        'Cancelled',
+        'Rejected by Seller',
+        'Rejected',
+        'Closed by Seller',
+        'Closed'
+      ]);
+      const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && !excludedOnlineStatuses.has(String(o.orderStatus || '').trim()));
+      const unsettledOrders = onlineOrders.filter(o => !settledPayouts[getDocId(o)]);
+      const onlinePoolTotal = unsettledOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+
+      setText('stat-online-pool', `Online Payments in Admin Pool: ₹${onlinePoolTotal}`);
+      setText('stat-online-pool-amount', `₹${onlinePoolTotal}`);
+      setText('stat-sellers', `Sellers: ${allSellers.length}`);
+
+      setText('kpi-pending', pendingSellers.length);
+      setText('kpi-sellers', approvedSellers.length);
+      setText('kpi-customers', customers.length);
+      setText('kpi-unsettled', unsettledOrders.length);
+      setBadge('nav-badge-pending', pendingSellers.length);
+      setBadge('nav-badge-orders', unsettledOrders.length);
+
+      renderSellerPerformanceSection(orders, allSellers);
+
+      const pendingFiltered = pendingSellers.filter(u => matchesUsersFilter(u.shopName, u.name, u.email, u.phone, u.college));
+      const activeFiltered = approvedSellers.filter(u => matchesUsersFilter(u.shopName, u.name, u.email, u.phone, u.college));
+      const customersFiltered = customers.filter(u => matchesUsersFilter(u.name, u.email, u.phone, u.college));
+      const ordersFiltered = onlineOrders.filter(o => {
+        const isSettled = Boolean(settledPayouts[getDocId(o)]);
+        if (ordersDropdownFilter === 'unsettled' && isSettled) return false;
+        if (ordersDropdownFilter === 'settled' && !isSettled) return false;
+        return matchesSectionSearch(ordersDropdownSearch, o.customerName, o.deliveryAddress, o.utrNumber, getDocId(o));
+      });
+
+      setText('orders-dd-unsettled', `${unsettledOrders.length} Unsettled`);
+      setText('orders-dd-total', `${onlineOrders.length} Total`);
+      setText('users-dd-pending', `${pendingSellers.length} Pending`);
+      setText('users-dd-sellers', `${approvedSellers.length} Sellers`);
+      setText('users-dd-customers', `${customers.length} Customers`);
+
+      const pendingHtml = pendingFiltered.length
+        ? `<div class="admin-users-grid">${pendingFiltered.map(u => {
+            const uid = getDocId(u);
+            const rawName = String(u.name || 'User');
+            const rawTitle = String(u.shopName || rawName);
+            return `
+              <div class="admin-user-card">
+                <div class="admin-user-row">
+                  <div class="admin-mini-avatar pending">${escapeHtml(getInitials(rawTitle))}</div>
+                  <div class="admin-user-meta">
+                    <strong>${escapeHtml(rawTitle)}</strong>
+                    <div style="margin-top:2px;"><span class="role-chip pending">Pending Request</span></div>
+                    <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                    ${renderAdminSellerUpiDetailsHtml(u)}
+                  </div>
+                </div>
+                <div class="admin-action-group">
+                  <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeHtml(escapeJsArg(uid))}')">Accept</button>
+                  <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${escapeHtml(escapeJsArg(uid))}', '${escapeHtml(escapeJsArg(rawName))}')">Reject</button>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`
+        : `<p class="muted" style="font-size:0.83rem;">${(usersDropdownSearch || adminSearchQuery) ? 'No matching pending requests.' : 'No pending seller requests.'}</p>`;
+
+      const activeSellersHtml = activeFiltered.length
+        ? `<div class="admin-users-grid">${activeFiltered.map(u => {
+            const sid = getDocId(u);
+            const rawName = String(u.name || 'Seller');
+            const rawShop = String(u.shopName || rawName || 'Seller');
+            const isOpen = openAdminSellerChatId === sid;
+            return `
+              <div class="admin-user-card" style="${isOpen ? 'grid-column: 1 / -1;' : ''}">
+                <div class="admin-user-row">
+                  <div class="admin-mini-avatar seller">${escapeHtml(getInitials(rawShop))}</div>
+                  <div class="admin-user-meta">
+                    <strong>${escapeHtml(rawShop)}</strong>
+                    <div style="margin-top:2px;"><span class="role-chip active-seller">Active Seller</span></div>
+                    <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                    ${renderAdminSellerUpiDetailsHtml(u)}
+                  </div>
+                </div>
+                <div class="admin-action-group">
+                  <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeHtml(escapeJsArg(sid))}', '${escapeHtml(escapeJsArg(rawShop))}')">
+                    ${isOpen ? 'Close Chat' : 'Open Chat'}
+                  </button>
+                  <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${escapeHtml(escapeJsArg(sid))}', true)" title="Temporarily pause seller & mark menu unavailable">
+                    Suspend
+                  </button>
+                  <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${escapeHtml(escapeJsArg(sid))}', '${escapeHtml(escapeJsArg(rawName))}')" title="Switch user role back to Customer">
+                    Make Customer
+                  </button>
+                </div>
+                <div id="admin-seller-chat-box-${escapeHtml(sid)}" class="${isOpen ? '' : 'hidden'}" style="width:100%;">
+                  ${isOpen ? renderAdminSellerChatBoxHtml(sid, openAdminSellerChatLabel || rawShop) : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`
+        : `<p class="muted" style="font-size:0.83rem;">${(usersDropdownSearch || adminSearchQuery) ? 'No matching active sellers.' : 'No active sellers right now.'}</p>`;
+
+      const customersHtml = customersFiltered.length
+        ? `<div class="admin-users-grid">${customersFiltered.map(u => {
+            const uid = getDocId(u);
+            const rawName = String(u.name || 'Customer');
+            return `
+              <div class="admin-user-card">
+                <div class="admin-user-row">
+                  <div class="admin-mini-avatar customer">${escapeHtml(getInitials(rawName))}</div>
+                  <div class="admin-user-meta">
+                    <strong>${escapeHtml(rawName)}</strong>
+                    <div style="margin-top:2px;"><span class="role-chip customer">Customer</span></div>
+                    <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                  </div>
+                </div>
+                <div class="admin-action-group">
+                  <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${escapeHtml(escapeJsArg(uid))}', '${escapeHtml(escapeJsArg(rawName))}')">
+                    Make Seller
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`
+        : `<p class="muted" style="font-size:0.83rem;">${(usersDropdownSearch || adminSearchQuery) ? 'No matching customers.' : 'No customers registered yet.'}</p>`;
+
+      const usersEl = document.getElementById('admin-users-list');
+      if (usersEl) {
+        const showPending = usersDropdownFilter === 'all' || usersDropdownFilter === 'pending';
+        const showSellers = usersDropdownFilter === 'all' || usersDropdownFilter === 'sellers';
+        const showCustomers = usersDropdownFilter === 'all' || usersDropdownFilter === 'customers';
+        const parts = [];
+        if (showPending) {
+          parts.push(`<div class="admin-group-title">Pending Seller Requests (${pendingFiltered.length})</div>${pendingHtml}`);
+        }
+        if (showSellers) {
+          parts.push(`<div class="admin-group-title" style="${parts.length ? 'margin-top:14px;' : ''}">Approved Sellers (${activeFiltered.length})</div>${activeSellersHtml}`);
+        }
+        if (showCustomers) {
+          parts.push(`<div class="admin-group-title" style="${parts.length ? 'margin-top:14px;' : ''}">Students / Customers (${customersFiltered.length})</div>${customersHtml}`);
+        }
+        usersEl.innerHTML = parts.join('');
+      }
+
+      const ordersEl = document.getElementById('admin-orders-list');
+      if (ordersEl) {
+        ordersEl.innerHTML = ordersFiltered.map(o => {
+          const oid = getDocId(o);
+          const settled = Boolean(settledPayouts[oid]);
+          return `
+            <div class="order-card">
+              <div class="order-top">
+                <span>Order #${escapeHtml(oid.slice(-5).toUpperCase())} · Online ₹${Number(o.totalAmount) || 0}</span>
+                <span class="status-tag ${settled ? 'badge-confirmed' : 'badge-pending'}">${settled ? 'Sent to Seller' : 'In Admin Account'}</span>
+              </div>
+              <p class="muted" style="font-size:0.82rem;">
+                Student: <strong>${escapeHtml(o.customerName)}</strong> (${escapeHtml(o.deliveryAddress)})
+                ${o.utrNumber ? ` · UTR: <span class="no-copy-utr" oncopy="return false">${escapeHtml(o.utrNumber)}</span>` : ''}
+              </p>
+              ${!settled ? `
+                <div style="margin-top:8px;">
+                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${escapeHtml(escapeJsArg(oid))}')">
+                    Mark Paid to Seller
+                  </button>
+                </div>
+              ` : ''}
+              ${renderChatBox({ ...o, _id: oid })}
+            </div>
+          `;
+        }).join('') || `<p class="muted" style="font-size:0.84rem;">${adminSearchQuery ? 'No online payments match your search.' : 'No online payments recorded yet.'}</p>`;
+      }
     }
 
     async function loadAdminData() {
@@ -1042,128 +2077,12 @@
           return;
         }
 
-        const users = Array.isArray(usersParsed.data) ? usersParsed.data : [];
-        const orders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
+        cachedUsers = Array.isArray(usersParsed.data) ? usersParsed.data : [];
+        cachedOrders = Array.isArray(ordersParsed.data) ? ordersParsed.data : [];
 
-        const pendingSellers = users.filter(isPendingSellerUser);
-        const approvedSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller' && isTruthyApproved(u?.isApproved));
-        const customers = users.filter(u => String(u?.role || '').toLowerCase() === 'customer' && !isPendingSellerUser(u));
-        const allSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller');
-
-        const onlineOrders = orders.filter(o => o.paymentMethod === 'UPI_QR' && o.orderStatus !== 'Cancelled by Customer');
-        const onlinePoolTotal = onlineOrders
-          .filter(o => !settledPayouts[getDocId(o)])
-          .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
-
-        document.getElementById('stat-online-pool').innerText = `Online Payments in Admin Pool: ₹${onlinePoolTotal}`;
-        document.getElementById('stat-sellers').innerText = `Sellers: ${allSellers.length}`;
-
-        renderSellerPerformanceSection(orders, allSellers);
+        renderUsersAndOrdersFromCache();
         await loadAdminMarketplaceProducts();
         await renderAdminFeedbacks();
-
-        const pendingHtml = pendingSellers.map(u => {
-          const uid = getDocId(u);
-          const rawName = String(u.name || 'User');
-          return `
-            <div class="admin-user-card">
-              <div class="admin-user-meta">
-                <strong>${escapeHtml(u.shopName || rawName)}</strong>
-                <span class="role-chip pending">Pending Request</span><br>
-                <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
-                ${renderAdminSellerUpiDetailsHtml(u)}
-              </div>
-              <div class="admin-action-group">
-                <button type="button" class="btn-action accept" onclick="acceptSellerRequest('${escapeJsArg(uid)}')">Accept</button>
-                <button type="button" class="btn-action reject" onclick="rejectSellerRequest('${escapeJsArg(uid)}', '${escapeJsArg(rawName)}')">Reject</button>
-              </div>
-            </div>
-          `;
-        }).join('') || '<p class="muted" style="font-size:0.84rem;">No pending seller requests.</p>';
-
-        const activeSellersHtml = approvedSellers.map(u => {
-          const sid = getDocId(u);
-          const rawName = String(u.name || 'Seller');
-          const rawShop = String(u.shopName || rawName || 'Seller');
-          const isOpen = openAdminSellerChatId === sid;
-          return `
-            <div class="admin-user-card" style="flex-wrap:wrap;">
-              <div class="admin-user-meta">
-                <strong>${escapeHtml(rawShop)}</strong>
-                <span class="role-chip active-seller">Active Seller</span><br>
-                <small class="muted">${escapeHtml(rawName)} · ${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
-                ${renderAdminSellerUpiDetailsHtml(u)}
-              </div>
-              <div class="admin-action-group">
-                <button type="button" class="btn-action promote" onclick="toggleAdminSellerChat('${escapeJsArg(sid)}', '${escapeJsArg(rawShop)}')">
-                  ${isOpen ? 'Close Chat' : 'Open Chat'}
-                </button>
-                <button type="button" class="btn-action suspend" onclick="toggleSellerSuspend('${escapeJsArg(sid)}', true)" title="Temporarily pause seller & mark menu unavailable">
-                  Suspend
-                </button>
-                <button type="button" class="btn-action demote" onclick="removeSellerToCustomer('${escapeJsArg(sid)}', '${escapeJsArg(rawName)}')" title="Switch user role back to Customer">
-                  Make Customer
-                </button>
-              </div>
-              <div id="admin-seller-chat-box-${escapeHtml(sid)}" class="${isOpen ? '' : 'hidden'}" style="flex-basis:100%;">
-                ${isOpen ? renderAdminSellerChatBoxHtml(sid, openAdminSellerChatLabel || rawShop) : ''}
-              </div>
-            </div>
-          `;
-        }).join('') || '<p class="muted" style="font-size:0.84rem;">No active sellers right now.</p>';
-
-        const customersHtml = customers.map(u => {
-          const uid = getDocId(u);
-          const rawName = String(u.name || 'Customer');
-          return `
-            <div class="admin-user-card">
-              <div class="admin-user-meta">
-                <strong>${escapeHtml(rawName)}</strong>
-                <span class="role-chip customer">Customer</span><br>
-                <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
-              </div>
-              <div class="admin-action-group">
-                <button type="button" class="btn-action promote" onclick="promoteCustomerToSeller('${escapeJsArg(uid)}', '${escapeJsArg(rawName)}')">
-                  Make Seller
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('') || '<p class="muted" style="font-size:0.84rem;">No customers registered yet.</p>';
-
-        document.getElementById('admin-users-list').innerHTML = `
-          <div class="admin-group-title">Pending Seller Requests</div>
-          ${pendingHtml}
-          <div class="admin-group-title" style="margin-top:18px;">Approved Sellers</div>
-          ${activeSellersHtml}
-          <div class="admin-group-title" style="margin-top:18px;">Students (Customers)</div>
-          ${customersHtml}
-        `;
-
-        document.getElementById('admin-orders-list').innerHTML = onlineOrders.map(o => {
-          const oid = getDocId(o);
-          const settled = Boolean(settledPayouts[oid]);
-          return `
-            <div class="order-card">
-              <div class="order-top">
-                <span>Order #${oid.slice(-5).toUpperCase()} · Online ₹${o.totalAmount}</span>
-                <span class="status-tag ${settled ? 'badge-confirmed' : 'badge-pending'}">${settled ? 'Sent to Seller' : 'In Admin Account'}</span>
-              </div>
-              <p class="muted" style="font-size:0.82rem;">
-                Student: <strong>${escapeHtml(o.customerName)}</strong> (${escapeHtml(o.deliveryAddress)})
-                ${o.utrNumber ? ` · UTR: <span class="no-copy-utr" oncopy="return false">${o.utrNumber}</span>` : ''}
-              </p>
-              ${!settled ? `
-                <div style="margin-top:8px;">
-                  <button type="button" class="btn-sm" style="background:var(--forest-tint); color:var(--forest); border-color:transparent;" onclick="markPayoutSettled('${escapeJsArg(oid)}')">
-                    Mark Paid to Seller
-                  </button>
-                </div>
-              ` : ''}
-              ${renderChatBox({ ...o, _id: oid })}
-            </div>
-          `;
-        }).join('') || '<p class="muted">No online payments recorded yet.</p>';
 
         if (openAdminSellerChatId) {
           await syncAdminSellerChat(openAdminSellerChatId, false);
@@ -1281,10 +2200,31 @@
       }
     }
 
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeAdminSidebar();
+        closeAdminProfileModal();
+      }
+    });
+
     Object.assign(window, {
+      openAdminSidebar,
+      closeAdminSidebar,
+      switchAdminSection,
+      handleAdminSearch,
+      handleUsersDropdownSearch,
+      handleUsersDropdownFilter,
+      handleEarningsDropdownSearch,
+      handleEarningsDropdownFilter,
+      handleOrdersDropdownSearch,
+      handleOrdersDropdownFilter,
+      handleFeedbackDropdownSearch,
+      handleFeedbackDropdownFilter,
+      handleMarketplaceDropdownSearch,
       switchToCustomerStorefront,
       adminLogout,
       submitStrictAdminLogin,
+      loadAdminData,
       markPayoutSettled,
       acceptSellerRequest,
       rejectSellerRequest,

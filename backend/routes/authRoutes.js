@@ -2,7 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { sdk, TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
+const { sdk, client, TABLES, listRows, getRow, createRow, updateRow } = require('../appwrite');
+const appwriteUsersApi = new sdk.Users(client);
 const { sendMail } = require('../mailer');
 const { invalidateShopStateCache } = require('./foodRoutes');
 
@@ -54,17 +55,111 @@ const ADMIN_EMAIL_SET = new Set(
     .filter(Boolean)
 );
 
-const pendingEmailVerifications = new Map();
+const consumedVerifyJtis = new Set();
+const MAX_CONSUMED_VERIFY_JTIS = 10000;
 const verifiedEmailsSet = new Set();
+let smtpBackoffUntil = 0;
+const SMTP_BACKOFF_MS = 2 * 60 * 1000;
+
+function isSmtpNetworkFailure(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    ['ETIMEDOUT', 'ECONNECTION', 'ESOCKET', 'ECONNRESET', 'ECONNREFUSED', 'EDNS'].includes(code) ||
+    msg.includes('timed out') ||
+    msg.includes('smtp configuration is missing')
+  );
+}
+
+function markVerifyJtiConsumed(jti) {
+  const clean = String(jti || '').trim();
+  if (!clean) return;
+  consumedVerifyJtis.add(clean);
+  if (consumedVerifyJtis.size > MAX_CONSUMED_VERIFY_JTIS) {
+    const oldest = consumedVerifyJtis.values().next().value;
+    if (oldest) consumedVerifyJtis.delete(oldest);
+  }
+}
+
+function verifyEmailProofJwt(proofToken, expectedEmail) {
+  const cleanProof = String(proofToken || '').trim();
+  const cleanExpected = validateEmail(expectedEmail);
+  if (!cleanProof || !cleanExpected) return false;
+  try {
+    const decoded = jwt.verify(cleanProof, JWT_SECRET, { algorithms: ['HS256'] });
+    return (
+      decoded?.purpose === 'email_verified_proof' &&
+      validateEmail(decoded?.email) === cleanExpected
+    );
+  } catch {
+    return false;
+  }
+}
 
 function getDocId(doc) {
   return String(doc?._id || doc?.$id || '').trim();
 }
 
+const BCRYPT_ROUNDS = 12;
+
+const ALLOWED_EMAIL_HOSTS = new Set([
+  'oncampusfood.me',
+  'www.oncampusfood.me',
+  'oncampusfood.onrender.com',
+  'localhost',
+  '127.0.0.1'
+]);
+for (const rawOrigin of String(process.env.ALLOWED_ORIGINS || '').split(',')) {
+  try {
+    const parsed = new URL(rawOrigin.trim());
+    if (parsed.hostname) ALLOWED_EMAIL_HOSTS.add(parsed.hostname.toLowerCase());
+  } catch {}
+}
+
+function escapeEmailHtml(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isValidRowId(id) {
+  const clean = String(id || '').trim();
+  return clean.length > 0 && clean.length <= 64 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(clean);
+}
+
+function isSafePhotoValue(val) {
+  const clean = String(val || '').trim();
+  if (!clean) return true;
+  if (clean.length > 2000) return false;
+  if (clean.startsWith('/') && !clean.startsWith('//')) return true;
+  try {
+    const parsed = new URL(clean);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function getBaseUrl(req) {
-  if (process.env.FRONTEND_URL) return process.env.FRONTEND_URL.replace(/\/$/, '');
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  return `${proto}://${req.get('host')}`;
+  if (process.env.FRONTEND_URL) {
+    try {
+      const parsed = new URL(process.env.FRONTEND_URL.trim());
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {}
+  }
+  const rawHost = String(req.get('host') || '').trim();
+  const hostOnly = rawHost.split(':')[0].toLowerCase();
+  const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+  const safeProto = rawProto === 'http' ? 'http' : 'https';
+  if (hostOnly && ALLOWED_EMAIL_HOSTS.has(hostOnly) && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
+    return `${safeProto}://${rawHost}`;
+  }
+  return 'https://oncampusfood.me';
 }
 
 function validateEmail(email) {
@@ -259,13 +354,89 @@ async function findUserByEmail(email) {
   return rows.find(u => String(u.email || '').trim().toLowerCase() === clean) || null;
 }
 
-function pruneExpiredEmailVerifications() {
-  const now = Date.now();
-  for (const [tok, rec] of pendingEmailVerifications.entries()) {
-    if (!rec || now > rec.expiresAt) {
-      pendingEmailVerifications.delete(tok);
+function getPasswordFingerprint(passwordHash) {
+  return crypto.createHash('sha256').update(String(passwordHash || '')).digest('hex').slice(0, 16);
+}
+
+async function isEmailVerifiedInAppwrite(cleanEmail) {
+  try {
+    if (!process.env.APPWRITE_PROJECT_ID || !process.env.APPWRITE_API_KEY) return false;
+    const listRes = await appwriteUsersApi.list({
+      queries: [sdk.Query.equal('email', cleanEmail), sdk.Query.limit(5)]
+    });
+    const matched = (listRes?.users || []).find(
+      u => validateEmail(u?.email) === cleanEmail && u?.emailVerification === true
+    );
+    if (matched) {
+      verifiedEmailsSet.add(cleanEmail);
+      return true;
     }
+  } catch (awErr) {
+    console.warn('Appwrite Users verification check skipped:', awErr?.message || awErr);
   }
+  return false;
+}
+
+function inspectEmailVerifyToken(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token) return { status: 'invalid', email: '', jti: '' };
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    const email = validateEmail(decoded?.email);
+    const jti = String(decoded?.jti || '').trim();
+    if (decoded?.purpose !== 'email_verify' || !email || !jti) {
+      return { status: 'invalid', email: '', jti: '' };
+    }
+    if (consumedVerifyJtis.has(jti)) {
+      return { status: 'already_used', email, jti };
+    }
+    return { status: 'valid', email, jti };
+  } catch (err) {
+    if (err?.name === 'TokenExpiredError') {
+      let email = '';
+      try {
+        const payload = jwt.decode(token);
+        email = validateEmail(payload?.email) || '';
+      } catch {}
+      return { status: 'expired', email, jti: '' };
+    }
+    return { status: 'invalid', email: '', jti: '' };
+  }
+}
+
+function buildVerifyConfirmPageHtml({ token, email }) {
+  const safeToken = escapeEmailHtml(token);
+  const safeEmail = escapeEmailHtml(email);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Confirm Email — OnCampusFood</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; background: #FAF7F2; color: #1C1714; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    .card { width: 100%; max-width: 420px; background: #FFFFFF; border: 1px solid #E6DED4; border-radius: 16px; padding: 28px 24px; text-align: center; box-sizing: border-box; }
+    h1 { margin: 0 0 8px; font-size: 1.35rem; color: #1C1714; }
+    p { margin: 0 0 18px; font-size: 0.92rem; line-height: 1.5; color: #5D534B; }
+    .email { display: inline-block; padding: 6px 12px; margin-bottom: 18px; border-radius: 8px; background: #FAF7F2; border: 1px solid #E6DED4; font-weight: 700; font-size: 0.88rem; word-break: break-all; }
+    button { width: 100%; padding: 13px 18px; border: none; border-radius: 10px; background: #E8481D; color: #FFFFFF; font-size: 0.98rem; font-weight: 700; cursor: pointer; }
+    button:active { opacity: 0.9; }
+    .note { margin: 14px 0 0; font-size: 0.78rem; color: #7C7168; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Confirm Your Email</h1>
+    <p>Tap the button below to verify your email for OnCampusFood:</p>
+    <div class="email">${safeEmail}</div>
+    <form method="POST" action="/api/auth/verify-email-link">
+      <input type="hidden" name="token" value="${safeToken}" />
+      <button type="submit">Verify My Email</button>
+    </form>
+    <p class="note">Valid for 60 minutes · Single-use link</p>
+  </div>
+</body>
+</html>`;
 }
 
 function authenticate(req, res, next) {
@@ -274,11 +445,20 @@ function authenticate(req, res, next) {
     return res.status(401).json({ message: 'Login required.' });
   }
   try {
-    req.auth = jwt.verify(header.slice(7), JWT_SECRET);
+    req.auth = jwt.verify(header.slice(7), JWT_SECRET, { algorithms: ['HS256'] });
     next();
   } catch {
     return res.status(401).json({ message: 'Session expired. Please login again.' });
   }
+}
+
+async function getVerifiedCaller(req) {
+  if (!isValidRowId(req.auth?.id)) return null;
+  const user = await getRow(TABLES.users, req.auth.id);
+  if (!user) return null;
+  const email = validateEmail(user.email);
+  const isAdmin = Boolean(email && isDesignatedAdmin(email) && String(req.auth?.role || '').toLowerCase() === 'admin');
+  return { user, id: getDocId(user), isAdmin };
 }
 
 router.get('/me', authenticate, async (req, res) => {
@@ -335,14 +515,25 @@ router.post('/send-verification', async (req, res) => {
       return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
-    pruneExpiredEmailVerifications();
-    const token = crypto.randomBytes(24).toString('hex');
-    pendingEmailVerifications.set(token, {
-      email: cleanEmail,
-      expiresAt: Date.now() + 30 * 60 * 1000
-    });
+    const jti = crypto.randomBytes(16).toString('hex');
+    const token = jwt.sign(
+      {
+        purpose: 'email_verify',
+        email: cleanEmail,
+        jti
+      },
+      JWT_SECRET,
+      { expiresIn: '60m', algorithm: 'HS256' }
+    );
 
-    const verifyUrl = `${getBaseUrl(req)}/api/auth/verify-email-link?token=${token}&email=${encodeURIComponent(cleanEmail)}`;
+    const verifyUrl = `${getBaseUrl(req)}/api/auth/verify-email-link?token=${encodeURIComponent(token)}`;
+    const safeVerifyUrl = escapeEmailHtml(verifyUrl);
+
+    if (Date.now() < smtpBackoffUntil) {
+      return res.status(503).json({
+        message: 'Email relay is temporarily slow. Switching to fast backup verification...'
+      });
+    }
 
     await sendMail({
       to: cleanEmail,
@@ -350,50 +541,153 @@ router.post('/send-verification', async (req, res) => {
       html: `
         <div style="font-family:sans-serif;max-width:500px;margin:auto;padding:20px;border:1px solid #eee;border-radius:10px;">
           <h2 style="color:#ea580c;">OnCampusFood Email Verification</h2>
-          <p>Click the button below to verify your email address:</p>
-          <a href="${verifyUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Verify My Email</a>
-          <p style="margin-top:16px;font-size:12px;color:#666;">Link: ${verifyUrl}</p>
+          <p>Click the button below to verify your email address (valid for 60 minutes, single-use link):</p>
+          <a href="${safeVerifyUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Verify My Email</a>
+          <p style="margin-top:16px;font-size:12px;color:#666;">If you requested a new link, please use the newest email only.</p>
+          <p style="margin-top:8px;font-size:12px;color:#666;word-break:break-all;">Link: ${safeVerifyUrl}</p>
         </div>
       `
     });
+    smtpBackoffUntil = 0;
 
     res.json({
-      message: `Verification link has been sent to ${cleanEmail}!`,
+      message: `Verification link has been sent to ${cleanEmail}! Valid for 60 minutes.`,
       emailVerified: false
     });
   } catch (err) {
+    if (isSmtpNetworkFailure(err)) {
+      smtpBackoffUntil = Date.now() + SMTP_BACKOFF_MS;
+    }
     console.error('Send Verification Error:', err.message);
-    res.status(500).json({ message: 'Failed to send verification email.' });
+    res.status(isSmtpNetworkFailure(err) ? 503 : 500).json({ message: 'Failed to send verification email.' });
   }
 });
 
+// GET never consumes the token so email security scanners / prefetch bots cannot burn it
 router.get('/verify-email-link', async (req, res) => {
   try {
-    const token = String(req.query.token || '').trim();
-    const record = pendingEmailVerifications.get(token);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
 
-    if (!token || !record) {
+    const token = String(req.query.token || '').trim();
+    const check = inspectEmailVerifyToken(token);
+
+    if (check.status === 'invalid') {
       return res.redirect('/index.html?verifyError=invalid_link');
     }
-
-    if (Date.now() > record.expiresAt) {
-      pendingEmailVerifications.delete(token);
-      return res.redirect('/index.html?verifyError=expired');
+    if (check.status === 'expired') {
+      const em = check.email ? `&email=${encodeURIComponent(check.email)}` : '';
+      return res.redirect(`/index.html?verifyError=expired${em}`);
+    }
+    if (check.status === 'already_used') {
+      return res.redirect(`/index.html?verifyError=already_used&email=${encodeURIComponent(check.email)}`);
     }
 
-    const targetEmail = record.email;
-    verifiedEmailsSet.add(targetEmail);
-    pendingEmailVerifications.delete(token);
+    const existing = await findUserByEmail(check.email).catch(() => null);
+    if (existing && existing.isEmailVerified) {
+      return res.redirect(`/index.html?verifyError=already_used&email=${encodeURIComponent(check.email)}`);
+    }
 
-    const existing = await findUserByEmail(targetEmail);
+    return res.status(200).type('html').send(buildVerifyConfirmPageHtml({ token, email: check.email }));
+  } catch (err) {
+    console.error('Verify Link GET Error:', err.message);
+    return res.redirect('/index.html?verifyError=server');
+  }
+});
+
+// POST consumes the single-use token and mints a stateless signed proof surviving restarts
+router.post('/verify-email-link', async (req, res) => {
+  try {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+
+    const token = String(req.body?.token || req.query.token || '').trim();
+    const check = inspectEmailVerifyToken(token);
+
+    if (check.status === 'invalid') {
+      return res.redirect('/index.html?verifyError=invalid_link');
+    }
+    if (check.status === 'expired') {
+      const em = check.email ? `&email=${encodeURIComponent(check.email)}` : '';
+      return res.redirect(`/index.html?verifyError=expired${em}`);
+    }
+    if (check.status === 'already_used') {
+      return res.redirect(`/index.html?verifyError=already_used&email=${encodeURIComponent(check.email)}`);
+    }
+
+    const targetEmail = check.email;
+    markVerifyJtiConsumed(check.jti);
+    verifiedEmailsSet.add(targetEmail);
+
+    const existing = await findUserByEmail(targetEmail).catch(() => null);
     if (existing) {
       await safeUpdateUserRow(getDocId(existing), { isEmailVerified: true });
     }
 
-    return res.redirect(`/index.html?verifyEmail=1&email=${encodeURIComponent(targetEmail)}&verified=true`);
+    const proof = jwt.sign(
+      { purpose: 'email_verified_proof', email: targetEmail },
+      JWT_SECRET,
+      { expiresIn: '60m', algorithm: 'HS256' }
+    );
+
+    return res.redirect(
+      `/index.html?verifyEmail=1&email=${encodeURIComponent(targetEmail)}&verified=true&proof=${encodeURIComponent(proof)}`
+    );
   } catch (err) {
-    console.error('Verify Link Error:', err.message);
+    console.error('Verify Link POST Error:', err.message);
     return res.redirect('/index.html?verifyError=server');
+  }
+});
+
+router.post('/confirm-appwrite-email-verified', async (req, res) => {
+  try {
+    const cleanEmail = validateEmail(req.body?.email);
+    const appwriteJwt = String(req.body?.appwriteJwt || '').trim();
+    if (!cleanEmail || !appwriteJwt) {
+      return res.status(400).json({ emailVerified: false, message: 'Valid email and Appwrite session JWT required.' });
+    }
+
+    const endpoint = String(process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').trim();
+    const projectId = String(process.env.APPWRITE_PROJECT_ID || '').trim();
+    const verifyRes = await fetch(`${endpoint}/account`, {
+      headers: {
+        'X-Appwrite-Project': projectId,
+        'X-Appwrite-JWT': appwriteJwt
+      }
+    });
+
+    if (!verifyRes.ok) {
+      return res.status(401).json({ emailVerified: false, message: 'Could not verify Appwrite email session.' });
+    }
+
+    const verifiedAccount = await verifyRes.json();
+    const accountEmail = validateEmail(verifiedAccount?.email);
+    if (accountEmail !== cleanEmail) {
+      return res.status(403).json({ emailVerified: false, message: 'Email mismatch with verified session.' });
+    }
+
+    if (verifiedAccount?.emailVerification !== true) {
+      return res.status(400).json({ emailVerified: false, message: 'Email is not marked verified yet.' });
+    }
+
+    verifiedEmailsSet.add(cleanEmail);
+    try {
+      const existing = await findUserByEmail(cleanEmail);
+      if (existing && !existing.isEmailVerified) {
+        await safeUpdateUserRow(getDocId(existing), { isEmailVerified: true });
+      }
+    } catch {}
+
+    return res.json({
+      emailVerified: true,
+      email: cleanEmail,
+      uid: String(verifiedAccount?.$id || '')
+    });
+  } catch (err) {
+    console.error('Confirm Appwrite Email Verified Error:', err.message);
+    return res.status(500).json({ emailVerified: false, message: 'Could not confirm email verification.' });
   }
 });
 
@@ -406,10 +700,34 @@ router.post('/check-verification', async (req, res) => {
       return res.json({ emailVerified: true, email: cleanEmail });
     }
 
-    const existing = await findUserByEmail(cleanEmail);
+    const providedProof = String(req.body?.verificationProof || '').trim();
+    if (providedProof && verifyEmailProofJwt(providedProof, cleanEmail)) {
+      verifiedEmailsSet.add(cleanEmail);
+      return res.json({ emailVerified: true, email: cleanEmail, verificationProof: providedProof });
+    }
+
+    const existing = await findUserByEmail(cleanEmail).catch(() => null);
     if (existing && existing.isEmailVerified) {
       verifiedEmailsSet.add(cleanEmail);
       return res.json({ emailVerified: true, email: cleanEmail });
+    }
+
+    // Check Appwrite Auth directly so verification done on another device (phone -> laptop) is detected
+    try {
+      if (process.env.APPWRITE_PROJECT_ID && process.env.APPWRITE_API_KEY) {
+        const listRes = await appwriteUsersApi.list({
+          queries: [sdk.Query.equal('email', cleanEmail), sdk.Query.limit(5)]
+        });
+        const matched = (listRes?.users || []).find(
+          u => validateEmail(u?.email) === cleanEmail && u?.emailVerification === true
+        );
+        if (matched) {
+          verifiedEmailsSet.add(cleanEmail);
+          return res.json({ emailVerified: true, email: cleanEmail, uid: String(matched.$id || '') });
+        }
+      }
+    } catch (awErr) {
+      console.warn('Appwrite Users verification check skipped:', awErr?.message || awErr);
     }
 
     res.json({ emailVerified: false });
@@ -418,6 +736,67 @@ router.post('/check-verification', async (req, res) => {
   }
 });
 
+const COLLEGE_EMAIL_DOMAINS = require('../collegeDomains.json');
+
+function getMatchingCollegesForEmail(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const atIdx = cleanEmail.lastIndexOf('@');
+  if (atIdx === -1) return [];
+  const domain = cleanEmail.slice(atIdx + 1);
+  if (!domain) return [];
+  const matches = [];
+  for (const [collegeName, allowedDomains] of Object.entries(COLLEGE_EMAIL_DOMAINS || {})) {
+    if (!Array.isArray(allowedDomains) || !allowedDomains.length) continue;
+    if (allowedDomains.some(d => domain === d || domain.endsWith('.' + d))) {
+      matches.push(collegeName);
+    }
+  }
+  return matches;
+}
+
+function checkSellerCollegeEmailDomain(email, college) {
+  const matching = getMatchingCollegesForEmail(email);
+  if (!matching.length) {
+    return {
+      ok: false,
+      message: 'Only official college email IDs can register as a seller or choose a college. Normal email accounts (like Gmail/Yahoo) are not allowed.'
+    };
+  }
+  const cleanCollege = String(college || '').trim();
+  if (!cleanCollege) {
+    return {
+      ok: false,
+      message: `Please select your college matching your email domain (${matching.join(' or ')}).`
+    };
+  }
+  const canonical = matching.find(c => c.toLowerCase() === cleanCollege.toLowerCase());
+  if (!canonical) {
+    return {
+      ok: false,
+      message: `Your email ID only allows: ${matching.join(' or ')}. You cannot select ${cleanCollege}.`
+    };
+  }
+  return { ok: true, college: canonical, matching };
+}
+
+function checkCollegeEmailDomain(email, college) {
+  const cleanCollege = String(college || '').trim();
+  const allowed = COLLEGE_EMAIL_DOMAINS[cleanCollege];
+  if (!allowed || !allowed.length) return { ok: true };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const atIdx = cleanEmail.lastIndexOf('@');
+  const domain = atIdx === -1 ? '' : cleanEmail.slice(atIdx + 1);
+  const ok = Boolean(domain) && allowed.some(d => domain === d || domain.endsWith('.' + d));
+  if (!ok) {
+    const hint = allowed.map(d => '@' + d).join(' or ');
+    return {
+      ok: false,
+      message: `For ${cleanCollege}, please use your official college email (${hint}).`
+    };
+  }
+  return { ok: true };
+}
+
 // Signup Form: never allows self-assigning 'admin'; defaults to 'customer'
 router.post('/register', async (req, res) => {
   try {
@@ -425,12 +804,15 @@ router.post('/register', async (req, res) => {
 
     const cleanEmail = validateEmail(email);
     if (!cleanEmail) return res.status(400).json({ message: 'Please enter a valid email address!' });
+    const domainCheck = checkCollegeEmailDomain(cleanEmail, college);
+    if (!domainCheck.ok) return res.status(400).json({ message: domainCheck.message });
     if (!String(name || '').trim()) return res.status(400).json({ message: 'Full Name is required!' });
 
     const cleanPhone = normalizePhone(phone);
     if (!cleanPhone) return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number!' });
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ message: 'Password must be at least 6 characters long!' });
+    const rawPassword = String(password || '');
+    if (rawPassword.length < 6 || rawPassword.length > 72) {
+      return res.status(400).json({ message: 'Password must be between 6 and 72 characters long!' });
     }
 
     const existingUser = await findUserByEmail(cleanEmail);
@@ -438,11 +820,31 @@ router.post('/register', async (req, res) => {
       return res.status(409).json({ message: 'This email is already registered! Please log in.' });
     }
 
+    let isVerified = verifiedEmailsSet.has(cleanEmail);
+    if (!isVerified && req.body.verificationProof && verifyEmailProofJwt(req.body.verificationProof, cleanEmail)) {
+      isVerified = true;
+      verifiedEmailsSet.add(cleanEmail);
+    }
+    if (!isVerified) {
+      isVerified = await isEmailVerifiedInAppwrite(cleanEmail);
+    }
+    if (!isVerified) {
+      return res.status(400).json({ message: 'Please verify your email address before creating your account.' });
+    }
+
     const requestedRole = String(role || DEFAULT_USER_ROLE).trim().toLowerCase();
     const finalRole = requestedRole === 'seller' ? 'seller' : DEFAULT_USER_ROLE;
 
-    const hashedPassword = await bcrypt.hash(String(password), 10);
-    const isVerified = verifiedEmailsSet.has(cleanEmail) || Boolean(req.body.isEmailVerified);
+    let finalCollege = String(college || '').trim().slice(0, 150);
+    if (finalRole === 'seller') {
+      const sellerDomainCheck = checkSellerCollegeEmailDomain(cleanEmail, college);
+      if (!sellerDomainCheck.ok) {
+        return res.status(400).json({ message: sellerDomainCheck.message });
+      }
+      finalCollege = sellerDomainCheck.college.slice(0, 150);
+    }
+
+    const hashedPassword = await bcrypt.hash(rawPassword, BCRYPT_ROUNDS);
 
     const newUser = {
       name: String(name).trim().slice(0, 150),
@@ -454,7 +856,7 @@ router.post('/register', async (req, res) => {
       passwordSetByUser: true,
       isEmailVerified: isVerified,
       role: finalRole,
-      college: String(college || '').trim().slice(0, 150),
+      college: finalCollege,
       hostelTower: String(hostelTower || '').trim().slice(0, 100),
       roomNumber: String(roomNumber || '').trim().slice(0, 50),
       shopName: (finalRole === 'seller' ? String(shopName || '').trim() : '').slice(0, 150),
@@ -494,12 +896,24 @@ router.post('/forgot-password', async (req, res) => {
     }
 
     const resetToken = jwt.sign(
-      { id: getDocId(user), email: cleanEmail, purpose: 'password_reset' },
+      {
+        id: getDocId(user),
+        email: cleanEmail,
+        purpose: 'password_reset',
+        pwv: getPasswordFingerprint(user.password)
+      },
       JWT_SECRET,
-      { expiresIn: '20m' }
+      { expiresIn: '20m', algorithm: 'HS256' }
     );
 
     const resetUrl = `${getBaseUrl(req)}/index.html?resetPassword=1&secret=${encodeURIComponent(resetToken)}&email=${encodeURIComponent(cleanEmail)}`;
+    const safeResetUrl = escapeEmailHtml(resetUrl);
+
+    if (Date.now() < smtpBackoffUntil) {
+      return res.status(503).json({
+        message: 'Email relay is temporarily slow. Switching to backup reset link...'
+      });
+    }
 
     await sendMail({
       to: cleanEmail,
@@ -508,16 +922,20 @@ router.post('/forgot-password', async (req, res) => {
         <div style="font-family:sans-serif;max-width:500px;margin:auto;padding:20px;border:1px solid #eee;border-radius:10px;">
           <h2 style="color:#ea580c;">Password Reset Request</h2>
           <p>Click the button below to set a new password (this link is valid for 20 minutes):</p>
-          <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Reset Password</a>
-          <p style="margin-top:16px;font-size:12px;color:#666;">Link: ${resetUrl}</p>
+          <a href="${safeResetUrl}" style="display:inline-block;padding:12px 24px;background:#ea580c;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Reset Password</a>
+          <p style="margin-top:16px;font-size:12px;color:#666;">Link: ${safeResetUrl}</p>
         </div>
       `
     });
+    smtpBackoffUntil = 0;
 
     res.json({ message: `Password reset link has been sent to ${cleanEmail}!` });
   } catch (err) {
+    if (isSmtpNetworkFailure(err)) {
+      smtpBackoffUntil = Date.now() + SMTP_BACKOFF_MS;
+    }
     console.error('Forgot Password Error:', err.message);
-    res.status(500).json({ message: 'Failed to send password reset email.' });
+    res.status(isSmtpNetworkFailure(err) ? 503 : 500).json({ message: 'Failed to send password reset email.' });
   }
 });
 
@@ -525,8 +943,8 @@ router.post('/forgot-password', async (req, res) => {
 router.post('/reset-password', async (req, res) => {
   try {
     const { secret, newPassword } = req.body;
-    if (!newPassword || String(newPassword).length < 6) {
-      return res.status(400).json({ message: 'New password must be at least 6 characters long!' });
+    if (!newPassword || String(newPassword).length < 6 || String(newPassword).length > 72) {
+      return res.status(400).json({ message: 'New password must be between 6 and 72 characters long!' });
     }
     if (!secret) {
       return res.status(400).json({ message: 'Password reset token is missing!' });
@@ -534,7 +952,7 @@ router.post('/reset-password', async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(String(secret), JWT_SECRET);
+      decoded = jwt.verify(String(secret), JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(400).json({ message: 'Password reset link is invalid or has expired!' });
     }
@@ -556,8 +974,11 @@ router.post('/reset-password', async (req, res) => {
     if (!user || (decoded?.id && getDocId(user) !== String(decoded.id))) {
       return res.status(404).json({ message: 'User not found!' });
     }
+    if (decoded?.pwv && decoded.pwv !== getPasswordFingerprint(user.password)) {
+      return res.status(400).json({ message: 'Password reset link has already been used. Please request a new link.' });
+    }
 
-    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
+    const hashedPassword = await bcrypt.hash(String(newPassword), BCRYPT_ROUNDS);
     await safeUpdateUserRow(getDocId(user), {
       password: hashedPassword,
       passwordSetByUser: true,
@@ -573,17 +994,49 @@ router.post('/reset-password', async (req, res) => {
 
 router.post('/sync-email-verified', authenticate, async (req, res) => {
   try {
-    const caller = await getRow(TABLES.users, req.auth.id);
-    if (!caller) return res.status(401).json({ message: 'User not found.' });
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'User not found.' });
+    const caller = verifiedCaller.user;
 
     const requestedEmail = validateEmail(req.body.email) || String(caller.email || '').trim().toLowerCase();
-    const callerRole = resolveRoleForUser(caller, caller.role, true);
-    if (requestedEmail !== String(caller.email || '').trim().toLowerCase() && callerRole !== 'admin') {
+    if (requestedEmail !== String(caller.email || '').trim().toLowerCase() && !verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Forbidden: cannot verify another user email.' });
     }
 
     const targetUser = await findUserByEmail(requestedEmail);
     if (!targetUser) return res.status(404).json({ message: 'User not found.' });
+
+    let proofOk = verifiedCaller.isAdmin || verifiedEmailsSet.has(requestedEmail);
+    if (!proofOk) {
+      const appwriteJwt = String(req.body?.appwriteJwt || '').trim();
+      if (appwriteJwt) {
+        try {
+          const endpoint = String(process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').trim();
+          const projectId = String(process.env.APPWRITE_PROJECT_ID || '').trim();
+          const verifyRes = await fetch(`${endpoint}/account`, {
+            headers: {
+              'X-Appwrite-Project': projectId,
+              'X-Appwrite-JWT': appwriteJwt
+            }
+          });
+          if (verifyRes.ok) {
+            const verifiedAccount = await verifyRes.json();
+            if (
+              validateEmail(verifiedAccount?.email) === requestedEmail &&
+              verifiedAccount?.emailVerification === true
+            ) {
+              proofOk = true;
+            }
+          }
+        } catch {}
+      }
+    }
+    if (!proofOk) {
+      proofOk = await isEmailVerifiedInAppwrite(requestedEmail);
+    }
+    if (!proofOk) {
+      return res.status(400).json({ message: 'Email is not verified yet. Please click the verification link first.' });
+    }
 
     verifiedEmailsSet.add(requestedEmail);
     await safeUpdateUserRow(getDocId(targetUser), { isEmailVerified: true });
@@ -600,8 +1053,8 @@ router.post('/sync-password-reset', async (req, res) => {
     const secret = String(req.body.secret || '').trim();
     const newPassword = String(req.body.newPassword || '');
 
-    if (!cleanEmail || !secret || newPassword.length < 6) {
-      return res.status(400).json({ message: 'Valid email, reset token, and min 6 char password required.' });
+    if (!cleanEmail || !secret || newPassword.length < 6 || newPassword.length > 72) {
+      return res.status(400).json({ message: 'Valid email, reset token, and 6-72 char password required.' });
     }
 
     if (isDesignatedAdmin(cleanEmail)) {
@@ -610,7 +1063,7 @@ router.post('/sync-password-reset', async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(secret, JWT_SECRET);
+      decoded = jwt.verify(secret, JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(400).json({ message: 'Password reset link is invalid or has expired!' });
     }
@@ -626,8 +1079,11 @@ router.post('/sync-password-reset', async (req, res) => {
     if (!user || (decoded?.id && getDocId(user) !== String(decoded.id))) {
       return res.status(404).json({ message: 'User not found.' });
     }
+    if (decoded?.pwv && decoded.pwv !== getPasswordFingerprint(user.password)) {
+      return res.status(400).json({ message: 'Password reset link has already been used. Please request a new link.' });
+    }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await safeUpdateUserRow(getDocId(user), {
       password: hashedPassword,
       passwordSetByUser: true,
@@ -647,8 +1103,8 @@ router.post('/sync-appwrite-password', async (req, res) => {
     const appwriteJwt = String(req.body.appwriteJwt || '').trim();
     const newPassword = String(req.body.newPassword || '');
 
-    if (!cleanEmail || !appwriteJwt || newPassword.length < 6 || newPassword.length > 100) {
-      return res.status(400).json({ message: 'Valid email, session token, and min 6 char password required.' });
+    if (!cleanEmail || !appwriteJwt || newPassword.length < 6 || newPassword.length > 72) {
+      return res.status(400).json({ message: 'Valid email, session token, and 6-72 char password required.' });
     }
 
     if (isDesignatedAdmin(cleanEmail)) {
@@ -676,7 +1132,7 @@ router.post('/sync-appwrite-password', async (req, res) => {
     const user = await findUserByEmail(cleanEmail);
     if (!user) return res.status(404).json({ message: 'User not found.' });
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await safeUpdateUserRow(getDocId(user), {
       password: hashedPassword,
       passwordSetByUser: true,
@@ -699,7 +1155,7 @@ router.post('/login', async (req, res) => {
     if (!cleanEmail) {
       return res.status(400).json({ message: 'Please enter a valid email address!' });
     }
-    if (!password) {
+    if (!password || password.length > 128) {
       return res.status(400).json({ message: 'Please enter your password!' });
     }
 
@@ -721,14 +1177,14 @@ router.post('/login', async (req, res) => {
 
     const role = resolveRoleForUser(user, user.role, true);
 
-    if (role === 'admin' && ADMIN_MASTER_KEY && !verifyAdminMasterKey(req)) {
+    if (role === 'admin' && (ADMIN_MASTER_KEY || process.env.NODE_ENV === 'production') && !verifyAdminMasterKey(req)) {
       return res.status(403).json({
         message: 'Strict admin verification failed: valid Admin Master Key required.'
       });
     }
 
     const userId = getDocId(user);
-    const token = jwt.sign({ id: userId, role }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: userId, role }, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
     res.json({
       token,
       user: serializeUser(user, role)
@@ -769,7 +1225,7 @@ router.post('/google', async (req, res) => {
 
     let user = await findUserByEmail(cleanEmail);
     if (!user) {
-      const randomPass = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
+      const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), BCRYPT_ROUNDS);
       const newUser = {
         name: String(verifiedAccount.name || req.body.name || cleanEmail.split('@')[0]).trim().slice(0, 150),
         email: cleanEmail,
@@ -796,7 +1252,7 @@ router.post('/google', async (req, res) => {
     const resolved = resolveRoleForUser(user, user.role, true);
     const finalRole = resolved === 'admin' ? DEFAULT_USER_ROLE : resolved;
     const userId = getDocId(user);
-    const token = jwt.sign({ id: userId, role: finalRole }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: userId, role: finalRole }, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
     res.json({
       token,
       user: serializeUser(user, finalRole)
@@ -809,12 +1265,18 @@ router.post('/google', async (req, res) => {
 
 router.put('/profile/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid user ID.' });
+    }
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'Session expired. Please login again.' });
+
     const existing = await getRow(TABLES.users, req.params.id);
     if (!existing) return res.status(404).json({ message: 'User not found.' });
 
     const targetId = getDocId(existing);
-    const callerRole = String(req.auth?.role || '').trim().toLowerCase();
-    if (String(req.auth?.id) !== targetId && callerRole !== 'admin') {
+    const callerRole = verifiedCaller.isAdmin ? 'admin' : 'user';
+    if (verifiedCaller.id !== targetId && !verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Forbidden: cannot update another user profile.' });
     }
 
@@ -838,7 +1300,36 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         updates.whatsappNumber = '';
       }
     }
-    if (req.body.college !== undefined) updates.college = String(req.body.college).trim().slice(0, 150);
+    if (req.body.college !== undefined) {
+      const nextCollege = String(req.body.college).trim().slice(0, 150);
+      const existingCollege = String(existing.college || '').trim();
+      const isChangingCollege = nextCollege.toLowerCase() !== existingCollege.toLowerCase();
+      if (callerRole !== 'admin') {
+        const existingRole = resolveRoleForUser(existing, existing.role, true);
+        if (existingRole === 'seller' || isPendingSellerRecord(existing)) {
+          const sellerDomainCheck = checkSellerCollegeEmailDomain(existing.email, nextCollege);
+          if (!sellerDomainCheck.ok) {
+            return res.status(403).json({ message: sellerDomainCheck.message });
+          }
+          if (existingCollege && isChangingCollege) {
+            return res.status(403).json({
+              message: `Your seller account is locked to your registered college (${existingCollege}).`
+            });
+          }
+          updates.college = sellerDomainCheck.college.slice(0, 150);
+        } else {
+          if (isChangingCollege) {
+            const domainCheck = checkCollegeEmailDomain(existing.email, nextCollege);
+            if (!domainCheck.ok) {
+              return res.status(400).json({ message: domainCheck.message });
+            }
+          }
+          updates.college = nextCollege;
+        }
+      } else {
+        updates.college = nextCollege;
+      }
+    }
     if (req.body.hostelTower !== undefined) updates.hostelTower = String(req.body.hostelTower).trim().slice(0, 100);
     if (req.body.roomNumber !== undefined) updates.roomNumber = String(req.body.roomNumber).trim().slice(0, 50);
     if (req.body.shopName !== undefined) updates.shopName = String(req.body.shopName).trim().slice(0, 150);
@@ -868,13 +1359,39 @@ router.put('/profile/:id', authenticate, async (req, res) => {
       updates.upiId = cleanUpi;
     }
 
+    let photoNotPersisted = false;
+    const existingRoleForPhoto = resolveRoleForUser(existing, existing.role, true);
+    const isSellerOrPending = existingRoleForPhoto === 'seller' || isPendingSellerRecord(existing);
+    const existingPhoto = String(existing.profilePhoto || '').trim();
+    const isPhotoLockedForSeller = callerRole !== 'admin' && isSellerOrPending && Boolean(existingPhoto);
+
     if (req.body.profilePhoto !== undefined) {
       const photoVal = String(req.body.profilePhoto || '').trim();
-      if (photoVal.length <= 2000) {
-        updates.profilePhoto = photoVal;
+      if (isPhotoLockedForSeller && photoVal !== existingPhoto) {
+        return res.status(403).json({
+          message: 'Your uploaded seller photo is locked and cannot be changed or removed until admin clears it from the database.'
+        });
+      }
+      const isChangingToNewPhoto = photoVal && photoVal !== existingPhoto;
+      if (
+        callerRole !== 'admin' &&
+        isChangingToNewPhoto &&
+        isSellerOrPending &&
+        req.body.hasHumanFace !== true
+      ) {
+        return res.status(400).json({
+          message: 'Sellers must capture a live camera photo with a clear human face. Saved photo uploads are not allowed.'
+        });
+      }
+      if (!isPhotoLockedForSeller) {
+        if (photoVal.length <= 2000 && isSafePhotoValue(photoVal)) {
+          updates.profilePhoto = photoVal;
+        } else {
+          photoNotPersisted = true;
+        }
       }
     }
-    if (req.body.hasHumanFace !== undefined) {
+    if (req.body.hasHumanFace !== undefined && !isPhotoLockedForSeller) {
       updates.hasHumanFace = Boolean(req.body.hasHumanFace);
     }
 
@@ -884,10 +1401,10 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         return res.status(403).json({ message: 'Admin password cannot be changed from profile.' });
       }
       const rawNewPass = String(req.body.newPassword);
-      if (rawNewPass.length < 6 || rawNewPass.length > 100) {
-        return res.status(400).json({ message: 'Password must be between 6 and 100 characters.' });
+      if (rawNewPass.length < 6 || rawNewPass.length > 72) {
+        return res.status(400).json({ message: 'Password must be between 6 and 72 characters.' });
       }
-      updates.password = await bcrypt.hash(rawNewPass, 10);
+      updates.password = await bcrypt.hash(rawNewPass, BCRYPT_ROUNDS);
       updates.passwordSetByUser = true;
       const prevProvider = String(existing.authProvider || 'email');
       if (!prevProvider.includes('email')) {
@@ -905,7 +1422,8 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     res.json({
       message: passwordUpdated
         ? 'Profile & password saved! You can now log in with your email and password too.'
-        : 'Profile updated!',
+        : (photoNotPersisted ? 'Profile saved, but photo was too large to store on server.' : 'Profile updated!'),
+      photoSaved: !photoNotPersisted,
       user: {
         ...serializeUser(updated, role),
         shopOpen: role === 'seller'
@@ -914,7 +1432,7 @@ router.put('/profile/:id', authenticate, async (req, res) => {
         hasPassword: passwordUpdated
           ? true
           : Boolean(updated.passwordSetByUser === true || updatedProvider.includes('email') || !updatedProvider.includes('google')),
-        profilePhoto: String(req.body.profilePhoto ?? updated.profilePhoto ?? ''),
+        profilePhoto: String(updated.profilePhoto || ''),
         hasHumanFace: typeof updates.hasHumanFace === 'boolean' ? updates.hasHumanFace : Boolean(updated.hasHumanFace)
       }
     });
@@ -927,11 +1445,17 @@ router.put('/profile/:id', authenticate, async (req, res) => {
 // User remains normal customer while seller request is pending admin approval
 router.post('/request-seller/:id', authenticate, async (req, res) => {
   try {
+    if (!isValidRowId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid user ID.' });
+    }
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'Session expired. Please login again.' });
+
     const existing = await getRow(TABLES.users, req.params.id);
     if (!existing) return res.status(404).json({ message: 'User not found.' });
 
     const targetId = getDocId(existing);
-    if (String(req.auth?.id) !== targetId && String(req.auth?.role || '').toLowerCase() !== 'admin') {
+    if (verifiedCaller.id !== targetId && !verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Forbidden.' });
     }
 
@@ -955,14 +1479,43 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
       sellerRequestPending: true,
       sellerRequestStatus: 'pending'
     };
-    if (req.body.college) {
+    const requestedCollege = String(req.body.college || existing.college || '').trim();
+    if (!verifiedCaller.isAdmin) {
+      const sellerDomainCheck = checkSellerCollegeEmailDomain(existing.email, requestedCollege);
+      if (!sellerDomainCheck.ok) {
+        return res.status(403).json({ message: sellerDomainCheck.message });
+      }
+      reqUpdates.college = sellerDomainCheck.college.slice(0, 150);
+    } else if (req.body.college) {
       reqUpdates.college = String(req.body.college).trim().slice(0, 150);
     }
-    if (req.body.verificationPhoto) {
-      const vp = String(req.body.verificationPhoto).trim();
-      if (vp.length <= 2000) reqUpdates.verificationPhoto = vp;
+    const existingVp = String(existing.verificationPhoto || '').trim();
+    const isVpLocked = !verifiedCaller.isAdmin && Boolean(existingVp);
+    if (!verifiedCaller.isAdmin) {
+      const vpCheck = String(req.body.verificationPhoto || '').trim();
+      if (isVpLocked && vpCheck && vpCheck !== existingVp) {
+        return res.status(403).json({
+          message: 'Your uploaded verification photo is locked and cannot be changed until admin clears it from the database.'
+        });
+      }
+      if (!isVpLocked) {
+        if (req.body.isLiveCameraVerified !== true) {
+          return res.status(400).json({
+            message: 'Live camera verification with a clear human face is required. Saved photos from phone or laptop are not allowed.'
+          });
+        }
+        if (!vpCheck) {
+          return res.status(400).json({
+            message: 'Please capture your live camera verification photo first.'
+          });
+        }
+      }
     }
-    if (req.body.isLiveCameraVerified !== undefined) {
+    if (req.body.verificationPhoto && !isVpLocked) {
+      const vp = String(req.body.verificationPhoto).trim();
+      if (vp.length <= 2000 && isSafePhotoValue(vp)) reqUpdates.verificationPhoto = vp;
+    }
+    if (req.body.isLiveCameraVerified !== undefined && !isVpLocked) {
       reqUpdates.hasHumanFace = Boolean(req.body.isLiveCameraVerified);
     }
     const updated = await safeUpdateUserRow(targetId, reqUpdates);
@@ -978,7 +1531,9 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
 
 router.get('/users', authenticate, async (req, res) => {
   try {
-    if (String(req.auth.role || '').toLowerCase() !== 'admin') {
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'Session expired. Please login again.' });
+    if (!verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Admin only' });
     }
     const users = await listRows(TABLES.users);
@@ -992,8 +1547,13 @@ router.get('/users', authenticate, async (req, res) => {
 
 router.put('/approve-seller/:id', authenticate, async (req, res) => {
   try {
-    if (String(req.auth.role || '').toLowerCase() !== 'admin') {
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'Session expired. Please login again.' });
+    if (!verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Admin only' });
+    }
+    if (!isValidRowId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid user ID.' });
     }
     const user = await getRow(TABLES.users, req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found.' });
@@ -1003,12 +1563,14 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
       role: 'seller',
       isApproved: nextStatus,
       sellerRequestPending: false,
+      sellerRequestStatus: nextStatus ? 'approved' : 'suspended',
       ...(nextStatus ? {} : { shopOpen: false })
     });
+    invalidateShopStateCache();
     res.json({
       message: nextStatus ? 'Seller approved!' : 'Seller suspended!',
       isApproved: nextStatus,
-      user: serializeUser(updated, 'seller')
+      user: serializeUser(updated, nextStatus ? 'seller' : DEFAULT_USER_ROLE)
     });
   } catch (err) {
     res.status(500).json({ message: 'Could not update seller status.' });
@@ -1018,8 +1580,13 @@ router.put('/approve-seller/:id', authenticate, async (req, res) => {
 // Admin can convert a seller back to normal customer (or set role)
 router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, async (req, res) => {
   try {
-    if (String(req.auth.role || '').toLowerCase() !== 'admin') {
+    const verifiedCaller = await getVerifiedCaller(req);
+    if (!verifiedCaller) return res.status(401).json({ message: 'Session expired. Please login again.' });
+    if (!verifiedCaller.isAdmin) {
       return res.status(403).json({ message: 'Admin only' });
+    }
+    if (!isValidRowId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid user ID.' });
     }
     const user = await getRow(TABLES.users, req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found.' });
@@ -1029,6 +1596,12 @@ router.put(['/set-role/:id', '/role/:id', '/users/:id/role'], authenticate, asyn
     const nextRole = [DEFAULT_USER_ROLE, 'seller', 'admin'].includes(requestedRole)
       ? requestedRole
       : DEFAULT_USER_ROLE;
+
+    if (nextRole === 'admin' && !isDesignatedAdmin(user.email)) {
+      return res.status(403).json({
+        message: 'Only designated emails in ADMIN_EMAILS can be assigned admin role.'
+      });
+    }
 
     const roleUpdates = nextRole === DEFAULT_USER_ROLE
       ? {

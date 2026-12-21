@@ -35,14 +35,57 @@ function normalizeDoc(doc) {
   return { _id: id, id, ...clean };
 }
 
+function hasExplicitPagination(queries = []) {
+  return queries.some((q) => {
+    const s = String(q || '');
+    return (
+      s.includes('"method":"limit"') ||
+      s.includes('"method":"offset"') ||
+      s.includes('"method":"cursorAfter"') ||
+      s.includes('"method":"cursorBefore"')
+    );
+  });
+}
+
 async function listRows(collectionId, queries = []) {
+  const baseQueries = Array.isArray(queries) ? [...queries] : [];
   try {
-    const res = await tablesDB.listRows({
-      databaseId: DATABASE_ID,
-      tableId: collectionId,
-      queries
-    });
-    return (res.rows || []).map(normalizeDoc).filter(Boolean);
+    if (hasExplicitPagination(baseQueries)) {
+      const res = await tablesDB.listRows({
+        databaseId: DATABASE_ID,
+        tableId: collectionId,
+        queries: baseQueries
+      });
+      return (res.rows || []).map(normalizeDoc).filter(Boolean);
+    }
+
+    const PAGE_SIZE = 100;
+    const MAX_PAGES = 50;
+    const allDocs = [];
+    let cursor = '';
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const pageQueries = [...baseQueries, sdk.Query.limit(PAGE_SIZE)];
+      if (cursor) {
+        pageQueries.push(sdk.Query.cursorAfter(cursor));
+      }
+      const res = await tablesDB.listRows({
+        databaseId: DATABASE_ID,
+        tableId: collectionId,
+        queries: pageQueries
+      });
+      const rows = Array.isArray(res?.rows) ? res.rows : [];
+      for (const row of rows) {
+        const normalized = normalizeDoc(row);
+        if (normalized) allDocs.push(normalized);
+      }
+      if (rows.length < PAGE_SIZE) break;
+      const lastId = String(rows[rows.length - 1]?.$id || rows[rows.length - 1]?._id || rows[rows.length - 1]?.id || '').trim();
+      if (!lastId || lastId === cursor) break;
+      cursor = lastId;
+    }
+
+    return allDocs;
   } catch (err) {
     console.error(`Appwrite listRows [${collectionId}] Error:`, err.message);
     throw err;

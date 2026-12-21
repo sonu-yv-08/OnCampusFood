@@ -365,18 +365,61 @@
   font-size: 0.82rem;
 }
 
-#seller-earnings-summary {
-  display: flex;
-  flex-wrap: wrap;
+#seller-earnings-summary,
+.seller-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin: 14px 0;
+  margin: 12px 0 14px;
 }
 
-#seller-earnings-summary .stat-pill {
-  background: var(--bg);
-  border: 1.5px solid var(--border);
-  border-radius: 12px;
-  padding: 8px 14px;
+.seller-mini-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 13px;
+  background: #FAF7F2;
+  border: 1px solid var(--border, #E6DED4);
+  border-radius: 10px;
+}
+
+.seller-mini-stat.is-done {
+  background: #F3FAF5;
+  border-color: #CBE4D1;
+}
+
+.seller-mini-stat.is-pending {
+  background: #FFF8EB;
+  border-color: #F2D7A1;
+}
+
+.seller-mini-stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted, #6E6258);
+  white-space: nowrap;
+}
+
+.seller-mini-stat-val {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--espresso, #1C1714);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.seller-mini-stat.is-done .seller-mini-stat-val {
+  color: #166534;
+}
+
+.seller-mini-stat.is-pending .seller-mini-stat-val {
+  color: #B45309;
 }
 
 #food-stock-qty {
@@ -526,7 +569,7 @@ details[open] > summary .seller-dd-chevron {
   padding: 7px 14px;
   min-height: 36px;
   border-radius: var(--radius-sm);
-  border-bottom: 3px solid #0E5A2B;
+  border: 1px solid var(--forest);
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -614,6 +657,763 @@ details[open] > summary .seller-dd-chevron {
 
   .seller-order-actions button {
     flex: 1 1 auto;
+  }
+}
+
+/* ================= SELLER DASHBOARD REFERENCE LAYOUT (SOLID THEME, NO GRADIENTS) ================= */
+.seller-main {
+  max-width: none !important;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+#seller-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.site-footer {
+  margin-top: 0 !important;
+}
+
+.seller-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  flex: 1;
+  width: 100%;
+}
+
+/* Left Solid Espresso Sidebar (touches header top & footer bottom, no gradient) */
+.seller-sidebar {
+  background: var(--espresso);
+  color: #FAF6F0;
+  border: none;
+  border-right: 1px solid var(--espresso-soft);
+  border-radius: 0;
+  padding: 20px 12px 18px;
+  box-shadow: none;
+  align-self: stretch;
+}
+
+.seller-sidebar-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 8px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 10px;
+  position: relative;
+}
+
+.seller-sidebar-close {
+  display: none;
+  position: absolute;
+  top: -2px;
+  right: 0;
+  background: transparent;
+  border: none;
+  color: rgba(250, 246, 240, 0.78);
+  font-size: 1.15rem;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.seller-sidebar-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+
+.seller-sidebar-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: var(--espresso-soft);
+  border: 2px solid rgba(250, 246, 240, 0.24);
+  color: #FAF6F0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Fraunces', serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.seller-sidebar-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.seller-sidebar-name {
+  font-weight: 700;
+  font-size: 0.94rem;
+  color: #FFFFFF;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seller-sidebar-role {
+  font-size: 0.74rem;
+  color: rgba(250, 246, 240, 0.65);
+  margin-top: 2px;
+}
+
+.seller-sidebar-rule {
+  width: 34px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+  margin-top: 10px;
+}
+
+.seller-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.seller-nav-item {
+  width: 100%;
+  min-height: 39px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(250, 246, 240, 0.8);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seller-nav-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #FFFFFF;
+}
+
+.seller-nav-item.active {
+  background: var(--brand);
+  color: #FFFFFF;
+}
+
+.seller-nav-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.seller-nav-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seller-nav-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+
+.seller-nav-item.active .seller-nav-badge {
+  background: rgba(28, 23, 20, 0.28);
+}
+
+.seller-nav-badge.pending {
+  background: var(--saffron);
+  color: var(--espresso);
+}
+
+.seller-nav-badge.hidden {
+  display: none !important;
+}
+
+.seller-nav-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 10px 8px;
+}
+
+.seller-nav-item.danger {
+  color: #FCA5A5;
+}
+
+.seller-nav-item.danger:hover {
+  background: rgba(185, 28, 28, 0.24);
+  color: #FFFFFF;
+}
+
+.seller-sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 23, 20, 0.45);
+  z-index: 55;
+}
+
+.seller-sidebar-backdrop.show {
+  display: block;
+}
+
+/* Right Workspace */
+.seller-workspace {
+  min-width: 0;
+  width: 100%;
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.seller-topbar-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 18px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.seller-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.seller-menu-btn {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.seller-topbar-title {
+  font-family: 'Fraunces', serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.seller-topbar-sub {
+  font-size: 0.79rem;
+  color: var(--ink-muted);
+}
+
+.seller-search-wrap {
+  position: relative;
+  min-width: 180px;
+  max-width: 240px;
+  flex: 1 1 180px;
+}
+
+.seller-search-wrap input {
+  width: 100%;
+  margin: 0;
+  padding: 8px 32px 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.83rem;
+}
+
+.seller-search-wrap input:focus {
+  border-color: var(--espresso);
+  background: var(--surface);
+  outline: none;
+}
+
+.seller-search-icon {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-muted);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+/* 4 KPI Stat Cards (matches reference top row!) */
+.seller-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.seller-kpi-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 15px 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.seller-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.seller-kpi-value {
+  font-family: 'Fraunces', serif;
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.seller-kpi-card.is-brand .seller-kpi-value { color: var(--brand); }
+.seller-kpi-card.is-good .seller-kpi-value { color: var(--forest); }
+
+.seller-kpi-hint {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  margin-top: 3px;
+  font-weight: 600;
+}
+
+.seller-kpi-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--surface-warm);
+  border: 1.5px solid var(--border);
+  color: var(--espresso);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.seller-kpi-card.is-brand .seller-kpi-icon {
+  background: var(--brand-tint);
+  border-color: #FDBA74;
+  color: var(--brand);
+}
+
+.seller-kpi-card.is-good .seller-kpi-icon {
+  background: var(--forest-tint);
+  border-color: #86EFAC;
+  color: var(--forest);
+}
+
+/* Row 2: Revenue Chart + Donut Chart (matches reference middle row!) */
+.seller-charts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: 16px;
+}
+
+.seller-chart-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.seller-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.seller-chart-head h3 {
+  font-family: 'Fraunces', serif;
+  font-size: 1.12rem;
+  color: var(--ink);
+  margin: 0;
+}
+
+.seller-chart-sub {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.seller-chart-total {
+  font-family: 'Fraunces', serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.seller-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.seller-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.seller-legend-dot.done { background: var(--forest); }
+.seller-legend-dot.active { background: var(--saffron); }
+.seller-legend-dot.other { background: #CBD5E1; }
+
+.seller-rev-chart {
+  width: 100%;
+  min-height: 150px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px 4px 4px;
+  border-bottom: 1.5px solid var(--border);
+  background: transparent;
+  overflow-x: auto;
+}
+
+.seller-rev-bar-group {
+  flex: 1 0 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 42px;
+}
+
+.seller-rev-bar-wrap {
+  width: 100%;
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.seller-rev-bar {
+  width: 22px;
+  border-radius: 6px 6px 0 0;
+  background: var(--brand);
+  min-height: 5px;
+  transition: height 0.25s ease, opacity 0.15s ease;
+}
+
+.seller-rev-bar.is-pending {
+  background: var(--espresso-soft);
+}
+
+.seller-rev-bar:hover {
+  opacity: 0.85;
+}
+
+.seller-rev-label {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+/* Donut Ring Chart (matches reference Email Sent ring!) */
+.seller-donut-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: 1;
+  padding: 6px 0;
+}
+
+.seller-donut-ring {
+  width: 138px;
+  height: 138px;
+  border-radius: 50%;
+  background: conic-gradient(var(--border) 0deg 360deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.seller-donut-hole {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.seller-donut-hole strong {
+  font-family: 'Fraunces', serif;
+  font-size: 1.3rem;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.seller-donut-hole span {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.seller-donut-legend {
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+/* Row 3: Bottom Split (Orders Left | Delivery In Progress Right) */
+.seller-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.seller-delivery-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 18px 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.seller-delivery-card h3 {
+  font-family: 'Fraunces', serif;
+  font-size: 1.12rem;
+  color: var(--ink);
+  margin: 0 0 2px;
+}
+
+.seller-delivery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.seller-progress-item {
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  padding: 12px 13px;
+  background: var(--bg);
+}
+
+.seller-progress-item.is-featured {
+  background: var(--espresso);
+  border-color: var(--espresso);
+  color: #FAF6F0;
+}
+
+.seller-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.seller-progress-item.is-featured .seller-progress-sub {
+  color: rgba(250, 246, 240, 0.72);
+}
+
+.seller-progress-sub {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.seller-progress-track-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seller-progress-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(28, 23, 20, 0.12);
+  overflow: hidden;
+}
+
+.seller-progress-item.is-featured .seller-progress-track {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.seller-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--saffron);
+}
+
+.seller-progress-item.is-featured .seller-progress-fill {
+  background: var(--brand);
+}
+
+.seller-progress-pct {
+  font-size: 0.74rem;
+  font-weight: 800;
+  min-width: 32px;
+  text-align: right;
+}
+
+.seller-section-hidden {
+  display: none !important;
+}
+
+.seller-dropdown-details > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  user-select: none;
+}
+
+.seller-dropdown-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.seller-dd-chevron {
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: transform 0.18s ease;
+}
+
+.seller-dropdown-details[open] > summary .seller-dd-chevron {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 1120px) {
+  .seller-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .seller-charts-row,
+  .seller-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 860px) {
+  .seller-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .seller-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 258px;
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-lg);
+    overflow-y: auto;
+  }
+
+  .seller-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .seller-sidebar-close,
+  .seller-menu-btn {
+    display: inline-flex;
+  }
+
+  .seller-workspace {
+    padding: 14px 14px 24px;
+  }
+
+  .seller-search-wrap {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .seller-kpi-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .seller-kpi-card {
+    padding: 12px;
+  }
+
+  .seller-kpi-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .seller-kpi-value {
+    font-size: 1.3rem;
   }
 }
 
