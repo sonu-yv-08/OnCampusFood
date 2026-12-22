@@ -503,6 +503,19 @@ export function isEmailAllowedForCollege(email = '', college = '') {
   return allowed.some(d => domain === d || domain.endsWith(`.${d}`));
 }
 
+export function isGmailEmail(email = '') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const atIdx = cleanEmail.lastIndexOf('@');
+  if (atIdx === -1) return false;
+  const domain = cleanEmail.slice(atIdx + 1).replace(/\.+$/, '');
+  return domain === 'gmail.com';
+}
+
+export function isAllowedEmailDomain(email = '') {
+  const matches = getMatchingCollegesForEmail(email);
+  return matches.length > 0 || isGmailEmail(email);
+}
+
 export function getCollegeEmailHint(college = '') {
   const allowed = getAllowedDomainsForCollege(college);
   if (!allowed.length) return '';

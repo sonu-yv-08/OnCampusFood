@@ -44,7 +44,28 @@ function getDetectedCollegeForEmail(email) {
   return matches.length === 1 ? matches[0] : '';
 }
 
-function resolveCollegeForUserRecord(email, currentCollege = '') {
+function isGmailEmail(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const atIdx = cleanEmail.lastIndexOf('@');
+  if (atIdx === -1) return false;
+  const domain = cleanEmail.slice(atIdx + 1).replace(/\.+$/, '');
+  return domain === 'gmail.com';
+}
+
+function canonicalizeCollegeName(collegeName) {
+  const clean = String(collegeName || '').trim().toLowerCase();
+  if (!clean) return '';
+  for (const key of Object.keys(COLLEGE_EMAIL_DOMAINS || {})) {
+    if (key.toLowerCase() === clean) return key;
+  }
+  return '';
+}
+
+function isTruthyFlag(val) {
+  return val === true || String(val).toLowerCase() === 'true' || val === 1;
+}
+
+function resolveCollegeForUserRecord(email, currentCollege = '', userRecord = null) {
   const matches = getMatchingCollegesForEmail(email);
   const cleanCurrent = String(currentCollege || '').trim();
   if (matches.length === 1) {
@@ -52,7 +73,12 @@ function resolveCollegeForUserRecord(email, currentCollege = '') {
       college: matches[0],
       locked: true,
       detectedCollege: matches[0],
-      allowedColleges: matches
+      allowedColleges: matches,
+      approvedByAdmin: false,
+      collegeApproved: true,
+      collegeRequestPending: false,
+      collegeRequestStatus: 'approved',
+      requestedCollege: ''
     };
   }
   if (matches.length > 1) {
@@ -61,14 +87,55 @@ function resolveCollegeForUserRecord(email, currentCollege = '') {
       college: matchedCurrent,
       locked: false,
       detectedCollege: '',
-      allowedColleges: matches
+      allowedColleges: matches,
+      approvedByAdmin: false,
+      collegeApproved: true,
+      collegeRequestPending: false,
+      collegeRequestStatus: 'approved',
+      requestedCollege: ''
+    };
+  }
+  if (userRecord && typeof userRecord === 'object') {
+    const approvedFlag = isTruthyFlag(userRecord.collegeApproved);
+    const approvedCol = approvedFlag ? (canonicalizeCollegeName(userRecord.college || cleanCurrent) || cleanCurrent) : '';
+    const reqStatusRaw = String(userRecord.collegeRequestStatus || '').trim().toLowerCase();
+    const isPending = !approvedCol && (isTruthyFlag(userRecord.collegeRequestPending) || reqStatusRaw === 'pending');
+    const reqCollege = String(userRecord.requestedCollege || '').trim();
+    if (approvedFlag && approvedCol) {
+      return {
+        college: approvedCol,
+        locked: true,
+        detectedCollege: '',
+        allowedColleges: [approvedCol],
+        approvedByAdmin: true,
+        collegeApproved: true,
+        collegeRequestPending: false,
+        collegeRequestStatus: 'approved',
+        requestedCollege: ''
+      };
+    }
+    return {
+      college: '',
+      locked: false,
+      detectedCollege: '',
+      allowedColleges: [],
+      approvedByAdmin: false,
+      collegeApproved: false,
+      collegeRequestPending: isPending,
+      collegeRequestStatus: isPending ? 'pending' : (reqStatusRaw === 'rejected' ? 'rejected' : 'none'),
+      requestedCollege: canonicalizeCollegeName(reqCollege) || reqCollege
     };
   }
   return {
     college: cleanCurrent,
     locked: false,
     detectedCollege: '',
-    allowedColleges: []
+    allowedColleges: [],
+    approvedByAdmin: false,
+    collegeApproved: false,
+    collegeRequestPending: false,
+    collegeRequestStatus: 'none',
+    requestedCollege: ''
   };
 }
 
@@ -76,5 +143,7 @@ module.exports = {
   COLLEGE_EMAIL_DOMAINS,
   getMatchingCollegesForEmail,
   getDetectedCollegeForEmail,
+  isGmailEmail,
+  canonicalizeCollegeName,
   resolveCollegeForUserRecord
 };

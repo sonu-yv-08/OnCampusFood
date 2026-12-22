@@ -43,7 +43,7 @@ function createCommunityRouter({ store, driveClient, appwrite, adminEmailSet, jw
       const role = isAdmin ? 'admin' : (String(user.role || '').toLowerCase() === 'seller' ? 'seller' : 'customer');
       const effectiveCollege = isAdmin
         ? String(user.college || '').trim()
-        : resolveCollegeForUserRecord(email, user.college).college;
+        : resolveCollegeForUserRecord(email, user.college, user).college;
       req.communityUser = {
         id: String(user._id || user.id || decoded.id),
         name: String(user.name || 'Student').trim().slice(0, 80),

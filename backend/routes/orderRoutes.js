@@ -114,10 +114,15 @@ async function getCallerUser(req) {
   const dbRole = String(user.role || '').trim().toLowerCase() || 'customer';
   const isAdmin = ADMIN_EMAIL_SET.has(email);
   const role = isAdmin ? 'admin' : (dbRole === 'seller' ? 'seller' : 'customer');
-  const resolvedCollege = isAdmin
-    ? String(user.college || '').trim()
-    : resolveCollegeForUserRecord(email, user.college).college;
-  return { ...user, role, college: resolvedCollege };
+  const emailCollege = isAdmin
+    ? { college: String(user.college || '').trim(), collegeApproved: true }
+    : resolveCollegeForUserRecord(email, user.college, user);
+  return {
+    ...user,
+    role,
+    college: emailCollege.college,
+    collegeApproved: isAdmin ? true : Boolean(emailCollege.collegeApproved)
+  };
 }
 
 function parseOrderSellerIds(order, parsedItems = []) {
@@ -249,7 +254,12 @@ router.post('/place', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Your cart is empty or the item limit has been exceeded!' });
     }
 
-    if (caller.role !== 'admin' && caller.college) {
+    if (caller.role !== 'admin') {
+      if (!caller.college || !caller.collegeApproved) {
+        return res.status(403).json({
+          message: 'Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.'
+        });
+      }
       const callerCol = String(caller.college).trim().toLowerCase();
       const orderCol = String(college || '').trim().toLowerCase();
       if (orderCol && orderCol !== callerCol) {

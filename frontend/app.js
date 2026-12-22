@@ -1,6 +1,9 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 import { getExactProductImage } from './productImages.js';
-import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail, getDetectedCollegeForEmail } from './colleges.js';
+import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail, getDetectedCollegeForEmail, isGmailEmail, isAllowedEmailDomain } from './colleges.js';
+const ADMIN_SUPPORT_EMAIL = 'oncampusfood14@gmail.com';
+const COLLEGE_APPROVAL_SHORT_MSG = 'Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.';
+const ONLY_COLLEGE_OR_GMAIL_MSG = 'Only official college email IDs or @gmail.com addresses are accepted.';
 const FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again or try after sometime.';
 
 function safeReadJson(key, fallback) {
@@ -1548,19 +1551,40 @@ if (currentUser && !localStorage.getItem('hb_token')) {
 }
 let activeCollege = getSelectedCollege(DEFAULT_COLLEGE);
 
+function isUnapprovedGmailUser(user = currentUser) {
+  if (!user || String(user.role || '').toLowerCase() === 'admin') return false;
+  const matches = getMatchingCollegesForEmail(user.email || '');
+  if (matches.length > 0) return false;
+  const approvedFlag = user.collegeApproved === true || String(user.collegeApproved).toLowerCase() === 'true';
+  return !(approvedFlag && String(user.college || '').trim());
+}
+
+function buildCollegeProofMailto(user = currentUser, requestedCol = '') {
+  const name = String(user?.name || 'Student').trim();
+  const email = String(user?.email || '').trim();
+  const col = String(requestedCol || user?.requestedCollege || user?.college || '').trim() || 'My College';
+  const subject = `College Approval Request - ${col}`;
+  const body = `Hi OnCampusFood Admin,\n\nPlease approve my Gmail account for shopping and selling.\nName: ${name}\nEmail: ${email}\nCollege: ${col}\n\nI have attached my college proof / ID card.\n`;
+  return `mailto:${ADMIN_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 function getUserCollegeLockInfo(user = currentUser) {
   if (!user || user.role === 'admin') {
-    return { locked: false, college: '', allowedColleges: [] };
+    return { locked: false, college: '', allowedColleges: [], approvedByAdmin: false, collegeApproved: true };
   }
   const matches = getMatchingCollegesForEmail(user.email || '');
   if (matches.length === 1) {
-    return { locked: true, college: matches[0], allowedColleges: matches };
+    return { locked: true, college: matches[0], allowedColleges: matches, approvedByAdmin: false, collegeApproved: true };
   }
-  if (user.collegeLocked === true && String(user.college || '').trim()) {
-    const col = String(user.college).trim();
-    return { locked: true, college: col, allowedColleges: [col] };
+  if (matches.length > 1) {
+    return { locked: false, college: String(user.college || '').trim(), allowedColleges: matches, approvedByAdmin: false, collegeApproved: true };
   }
-  return { locked: false, college: String(user.college || '').trim(), allowedColleges: matches };
+  const approvedFlag = user.collegeApproved === true || String(user.collegeApproved).toLowerCase() === 'true';
+  const cleanCol = String(user.college || '').trim();
+  if ((approvedFlag || user.collegeLocked === true) && cleanCol) {
+    return { locked: true, college: cleanCol, allowedColleges: [cleanCol], approvedByAdmin: true, collegeApproved: true };
+  }
+  return { locked: false, college: '', allowedColleges: [], approvedByAdmin: false, collegeApproved: false };
 }
 
 function enforceLockedCollegeFromUser(user = currentUser) {
@@ -1569,7 +1593,11 @@ function enforceLockedCollegeFromUser(user = currentUser) {
     if (user) {
       user.college = info.college;
       user.collegeLocked = true;
-      user.detectedCollege = info.college;
+      user.collegeApproved = true;
+      user.collegeApprovedByAdmin = Boolean(info.approvedByAdmin);
+      if (!info.approvedByAdmin) {
+        user.detectedCollege = info.college;
+      }
       user.allowedColleges = info.allowedColleges;
       try { localStorage.setItem('hb_user', JSON.stringify(user)); } catch {}
     }
@@ -1577,6 +1605,97 @@ function enforceLockedCollegeFromUser(user = currentUser) {
     return info.college;
   }
   return '';
+}
+
+function renderCollegeApprovalBanner() {
+  const existing = document.getElementById('ocf-college-approval-banner');
+  if (!isUnapprovedGmailUser(currentUser)) {
+    if (existing) existing.remove();
+    return;
+  }
+  const navbar = document.querySelector('.navbar');
+  let banner = existing;
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'ocf-college-approval-banner';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = [
+      'max-width:1180px',
+      'margin:8px auto 0',
+      'padding:10px 14px',
+      'border-radius:12px',
+      'border:1px solid rgba(234, 88, 12, 0.28)',
+      'background:rgba(255, 247, 237, 0.94)',
+      'color:#9a3412',
+      'font-size:0.82rem',
+      'font-weight:600',
+      'line-height:1.4',
+      'display:flex',
+      'align-items:center',
+      'justify-content:space-between',
+      'gap:10px',
+      'flex-wrap:wrap',
+      'box-sizing:border-box'
+    ].join(';');
+    if (navbar && navbar.parentNode) {
+      navbar.parentNode.insertBefore(banner, navbar.nextSibling);
+    } else {
+      document.body.prepend(banner);
+    }
+  }
+  const status = String(currentUser?.collegeRequestStatus || '').toLowerCase();
+  const pending = currentUser?.collegeRequestPending === true || status === 'pending';
+  const reqCol = String(currentUser?.requestedCollege || '').trim();
+  const mailHref = buildCollegeProofMailto(currentUser, reqCol);
+  let textHtml = '';
+  if (pending && reqCol) {
+    textHtml = `<span>⏳ Pending for <strong>${escapeHtml(reqCol)}</strong>: ${escapeHtml(COLLEGE_APPROVAL_SHORT_MSG)}</span>`;
+  } else if (status === 'rejected' && reqCol) {
+    textHtml = `<span>⚠ Request for <strong>${escapeHtml(reqCol)}</strong> was rejected. Pick your college again or mail admin with proof.</span>`;
+  } else {
+    textHtml = `<span>Select your college from the top dropdown. ${escapeHtml(COLLEGE_APPROVAL_SHORT_MSG)}</span>`;
+  }
+  banner.innerHTML = `${textHtml}<a href="${escapeHtml(mailHref)}" style="display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;background:#e8481d;color:#fff;text-decoration:none;font-size:0.78rem;font-weight:700;white-space:nowrap;">Mail Admin</a>`;
+}
+
+async function submitCollegeApprovalRequest(collegeName) {
+  const cleanCol = String(collegeName || '').trim();
+  if (!cleanCol || !currentUser) return false;
+  const uid = getUserId(currentUser);
+  if (!uid) return false;
+  try {
+    const res = await fetch(`${API_URL}/auth/request-college/${encodeURIComponent(uid)}`, {
+      method: 'POST',
+      headers: getAuthHeaders(true),
+      body: JSON.stringify({ college: cleanCol })
+    });
+    const { ok, status, data } = await parseJsonSafe(res);
+    if (!ok) {
+      showQuotaOrAuthNotice(data?.message || FRIENDLY_ERROR_MSG, isQuotaLimitResponse(status, data?.message));
+      return false;
+    }
+    if (data?.user) {
+      currentUser = { ...currentUser, ...data.user };
+      try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+    } else {
+      currentUser = {
+        ...currentUser,
+        college: '',
+        collegeApproved: false,
+        collegeRequestPending: true,
+        collegeRequestStatus: 'pending',
+        requestedCollege: cleanCol
+      };
+      try { localStorage.setItem('hb_user', JSON.stringify(currentUser)); } catch {}
+    }
+    syncCollegeDropdownUI();
+    renderCollegeApprovalBanner();
+    showQuotaOrAuthNotice(data?.message || COLLEGE_APPROVAL_SHORT_MSG, false, true);
+    return true;
+  } catch (err) {
+    showQuotaOrAuthNotice(err?.message || FRIENDLY_ERROR_MSG, false);
+    return false;
+  }
 }
 
 enforceLockedCollegeFromUser(currentUser);
@@ -2372,11 +2491,23 @@ function renderCollegePickerList(query = '') {
     : '';
 
   listEl.innerHTML = resetHtml + matches.map(c => {
-    const isAllowedForUser = lockInfo.allowedColleges.length > 1;
+    const isGmailPendingUser = isUnapprovedGmailUser(currentUser);
+    const isAllowedForUser = lockInfo.allowedColleges.length > 1 || isGmailPendingUser;
     const live = isAllowedForUser || isCollegeLive(c);
-    const isSelected = live && c === activeCollege;
+    const isPendingThis = isGmailPendingUser && String(currentUser?.requestedCollege || '').toLowerCase() === c.toLowerCase() && (currentUser?.collegeRequestPending || String(currentUser?.collegeRequestStatus || '').toLowerCase() === 'pending');
+    const isSelected = isGmailPendingUser ? isPendingThis : (live && c === activeCollege);
     const dom = (COLLEGE_EMAIL_DOMAINS[c] || [])[0] || '';
     const safeJs = escapeHtml(c.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    if (isGmailPendingUser) {
+      const badgeTxt = isPendingThis ? 'Pending' : 'Request';
+      return `<button type="button" class="nav-college-option${isSelected ? ' active' : ''}" role="option" aria-selected="${isSelected}" onclick="selectCollegeFromPicker('${safeJs}')">
+        <span class="nav-college-opt-row">
+          <span class="nav-college-opt-name">${escapeHtml(c)}</span>
+          <span class="nav-college-soon-badge">${badgeTxt}</span>
+        </span>
+        ${dom ? `<span class="nav-college-opt-domain">@${escapeHtml(dom)}</span>` : ''}
+      </button>`;
+    }
     if (!live) {
       return `<button type="button" class="nav-college-option unavailable" role="option" aria-selected="false" aria-disabled="true" onclick="selectCollegeFromPicker('${safeJs}')">
         <span class="nav-college-opt-row">
@@ -2446,7 +2577,18 @@ function selectCollegeFromPicker(college) {
   const lockInfo = getUserCollegeLockInfo(currentUser);
   if (lockInfo.locked && lockInfo.college) {
     closeCollegePicker();
-    showQuotaOrAuthNotice(`Your college is locked to ${lockInfo.college} based on your college email ID.`, false, true);
+    showQuotaOrAuthNotice(
+      lockInfo.approvedByAdmin
+        ? `Your college is locked to your admin-approved campus (${lockInfo.college}).`
+        : `Your college is locked to ${lockInfo.college} based on your college email ID.`,
+      false,
+      true
+    );
+    return;
+  }
+  if (isUnapprovedGmailUser(currentUser)) {
+    closeCollegePicker();
+    if (college) submitCollegeApprovalRequest(college);
     return;
   }
   if (lockInfo.allowedColleges.length > 1) {
@@ -2499,9 +2641,13 @@ function syncCollegeDropdownUI() {
     sel.disabled = Boolean(lockInfo.locked && lockInfo.college);
   }
   if (pickerLbl) {
-    pickerLbl.innerText = lockInfo.locked && lockInfo.college
-      ? `🔒 ${lockInfo.college}`
-      : (activeCollege || 'Select College');
+    if (lockInfo.locked && lockInfo.college) {
+      pickerLbl.innerText = `🔒 ${lockInfo.college}`;
+    } else if (isUnapprovedGmailUser(currentUser) && currentUser?.collegeRequestPending && currentUser?.requestedCollege) {
+      pickerLbl.innerText = `⏳ ${currentUser.requestedCollege}`;
+    } else {
+      pickerLbl.innerText = activeCollege || 'Select College';
+    }
   }
   if (pickerBtn) {
     const isLocked = Boolean(lockInfo.locked && lockInfo.college);
@@ -2524,6 +2670,11 @@ function handleCollegeChange(newCollege) {
     activeCollege = setSelectedCollege(lockInfo.college);
     syncCollegeDropdownUI();
     showQuotaOrAuthNotice(`Your college is locked to ${lockInfo.college} based on your college email ID.`, false, true);
+    return;
+  }
+  if (isUnapprovedGmailUser(currentUser)) {
+    if (newCollege) submitCollegeApprovalRequest(newCollege);
+    syncCollegeDropdownUI();
     return;
   }
   if (lockInfo.allowedColleges.length > 1) {
@@ -2726,6 +2877,19 @@ function openProfileModal() {
       profileCollegeEl.disabled = false;
       profileCollegeEl.title = 'Choose from campuses matching your official email domain';
       if (profileCollegeLbl) profileCollegeLbl.innerText = 'College (Matching your email domain)';
+    } else if (isUnapprovedGmailUser(currentUser)) {
+      const reqCol = String(currentUser?.requestedCollege || '').trim();
+      const pending = currentUser?.collegeRequestPending === true || String(currentUser?.collegeRequestStatus || '').toLowerCase() === 'pending';
+      renderCollegeSelectOptions(profileCollegeEl, reqCol || userCollege);
+      profileCollegeEl.disabled = false;
+      profileCollegeEl.title = 'Select your college to send an approval request to admin.';
+      if (profileCollegeLbl) {
+        profileCollegeLbl.innerText = pending && reqCol
+          ? `College (Pending Approval: ${reqCol})`
+          : (String(currentUser?.collegeRequestStatus || '').toLowerCase() === 'rejected'
+            ? 'College (Previous request rejected — pick again)'
+            : 'College (Admin Approval Required)');
+      }
     } else {
       renderCollegeSelectOptions(profileCollegeEl, userCollege);
       profileCollegeEl.disabled = false;
@@ -2789,7 +2953,7 @@ async function saveUserProfile(e) {
   if (!lockInfo.locked && lockInfo.allowedColleges.length > 1 && targetCollegeVal && !lockInfo.allowedColleges.some(c => c.toLowerCase() === targetCollegeVal.toLowerCase())) {
     return showQuotaOrAuthNotice(`Your email ID only allows: ${lockInfo.allowedColleges.join(' or ')}.`, false);
   }
-  const college = setSelectedCollege(targetCollegeVal);
+  const college = isUnapprovedGmailUser(currentUser) ? activeCollege : setSelectedCollege(targetCollegeVal);
   const hostelTower = document.getElementById('profile-tower').value.trim();
   const roomNumber = document.getElementById('profile-room').value.trim();
   const shopName = document.getElementById('profile-shop').value.trim();
@@ -2820,12 +2984,16 @@ async function saveUserProfile(e) {
     name,
     phone,
     whatsappNumber: phone,
-    college,
     hostelTower,
     roomNumber,
     shopName,
     profilePhoto: resolvedPhotoUrl
   };
+  if (isUnapprovedGmailUser(currentUser)) {
+    if (targetCollegeVal) updatedFields.college = targetCollegeVal;
+  } else {
+    updatedFields.college = college;
+  }
 
   if (canSetPassword && newPassword) {
     updatedFields.newPassword = newPassword;
@@ -2846,10 +3014,12 @@ async function saveUserProfile(e) {
       const serverPhoto = data?.user?.profilePhoto !== undefined
         ? String(data.user.profilePhoto || '')
         : (data?.photoSaved === false ? String(currentUser.profilePhoto || '') : resolvedPhotoUrl);
+      const serverCollege = data?.user?.college !== undefined ? String(data.user.college || '') : safeLocalFields.college;
       currentUser = {
         ...currentUser,
         ...data.user,
         ...safeLocalFields,
+        college: serverCollege,
         profilePhoto: serverPhoto,
         sellerUpiHolderName: data?.user?.sellerUpiHolderName ?? currentUser.sellerUpiHolderName ?? '',
         upiHolderName: data?.user?.upiHolderName ?? currentUser.upiHolderName ?? '',
@@ -2858,6 +3028,9 @@ async function saveUserProfile(e) {
         hasPassword: newPassword ? true : Boolean(data?.user?.hasPassword ?? currentUser.hasPassword)
       };
       customerProfilePhotoDataUrl = serverPhoto;
+      if (data?.collegeRequestSubmitted) {
+        showQuotaOrAuthNotice(data?.message || COLLEGE_APPROVAL_SHORT_MSG, false, true);
+      }
       if (data?.photoSaved === false) {
         showQuotaOrAuthNotice('Profile saved, but your photo could not be uploaded to storage. Please retry.', false);
       }
@@ -2867,19 +3040,23 @@ async function saveUserProfile(e) {
     }
 
     localStorage.setItem('hb_user', JSON.stringify(currentUser));
-    activeCollege = college;
+    if (!isUnapprovedGmailUser(currentUser)) {
+      activeCollege = college;
+    }
     syncCollegeDropdownUI();
     updateUIByRole();
     syncDeliveryPhoneFromProfile(true);
     applyFoodFilters(true);
     closeProfileModal();
-    showQuotaOrAuthNotice(
-      newPassword
-        ? 'Profile & password saved! You can now log in with your email and password.'
-        : 'Profile updated!',
-      false,
-      true
-    );
+    if (!isUnapprovedGmailUser(currentUser) || !targetCollegeVal) {
+      showQuotaOrAuthNotice(
+        newPassword
+          ? 'Profile & password saved! You can now log in with your email and password.'
+          : 'Profile updated!',
+        false,
+        true
+      );
+    }
   } catch {
     showQuotaOrAuthNotice('Could not save profile to server. Please try again.', false);
   } finally {
@@ -3821,6 +3998,7 @@ function updateUIByRole() {
       </div>
     `;
     syncCollegeDropdownUI();
+    renderCollegeApprovalBanner();
     if (typeof window.renderCustomerNotifs === 'function') window.renderCustomerNotifs();
     custView.classList.remove('hidden');
     document.getElementById('customer-orders-section').classList.add('hidden');
@@ -3846,6 +4024,7 @@ function updateUIByRole() {
     </div>
   `;
   syncCollegeDropdownUI();
+  renderCollegeApprovalBanner();
   if (typeof window.renderCustomerNotifs === 'function') window.renderCustomerNotifs();
 
   custView.classList.remove('hidden');
@@ -3867,6 +4046,9 @@ function updateUIByRole() {
 
 function openSellerRequestModal() {
   if (!currentUser) return openAuthModal('login');
+  if (isUnapprovedGmailUser(currentUser)) {
+    return showQuotaOrAuthNotice(COLLEGE_APPROVAL_SHORT_MSG, false, true);
+  }
   if (isSellerRequestPendingForUser(currentUser)) {
     return showQuotaOrAuthNotice(
       'Seller approval pending: Admin has not accepted your request yet. You can continue using OnCampusFood as a customer.',
@@ -3893,14 +4075,12 @@ async function submitBecomeSeller(e) {
     return showQuotaOrAuthNotice('Please enter a valid 10-digit mobile number.', false);
   }
 
-  const allowedSellerColleges = getMatchingCollegesForEmail(currentUser?.email || '');
+  const sellerLockInfo = getUserCollegeLockInfo(currentUser);
+  const allowedSellerColleges = sellerLockInfo.allowedColleges;
   if (!allowedSellerColleges.length) {
-    return showQuotaOrAuthNotice(
-      'Only official college email IDs can become a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
-      false
-    );
+    return showQuotaOrAuthNotice(COLLEGE_APPROVAL_SHORT_MSG, false, true);
   }
-  const detectedSellerCollege = allowedSellerColleges.length === 1 ? allowedSellerColleges[0] : '';
+  const detectedSellerCollege = sellerLockInfo.locked && sellerLockInfo.college ? sellerLockInfo.college : '';
   const matchedSellerCollege = detectedSellerCollege || allowedSellerColleges.find(
     c => c.toLowerCase() === String(activeCollege || currentUser?.college || '').trim().toLowerCase()
   );
@@ -4149,7 +4329,9 @@ function syncSignupDetectedCollegeUI() {
 
   const typedEmail = String(emailEl.value || '').trim().toLowerCase();
   const matches = typedEmail.includes('@') ? getMatchingCollegesForEmail(typedEmail) : [];
-  if (!matches.length) {
+  const isGmail = typedEmail.includes('@') && !matches.length && isGmailEmail(typedEmail);
+  const isUnsupportedDomain = typedEmail.includes('@') && typedEmail.split('@')[1]?.includes('.') && !matches.length && !isGmail;
+  if (!matches.length && !isGmail && !isUnsupportedDomain) {
     if (box) box.classList.add('hidden');
     return;
   }
@@ -4164,6 +4346,21 @@ function syncSignupDetectedCollegeUI() {
     } else {
       regFields.appendChild(box);
     }
+  }
+
+  if (isUnsupportedDomain) {
+    box.innerHTML = `<span class="auth-detected-college-lock" aria-hidden="true">⚠</span><div class="auth-detected-college-copy"><strong>Email not supported</strong><small>${escapeHtml(ONLY_COLLEGE_OR_GMAIL_MSG)}</small></div>`;
+    box.classList.remove('hidden');
+    return;
+  }
+
+  if (isGmail) {
+    const prevSel = document.getElementById('auth-detected-college-select');
+    const prevVal = prevSel ? String(prevSel.value || '').trim() : String(activeCollege || '').trim();
+    const chosen = COLLEGES.find(c => c.toLowerCase() === prevVal.toLowerCase()) || '';
+    box.innerHTML = `<span class="auth-detected-college-lock" aria-hidden="true">⏳</span><div class="auth-detected-college-copy"><small>Gmail ID: Select your college (admin proof approval required to shop &amp; sell):</small><select id="auth-detected-college-select" class="auth-detected-college-select"><option value="">Select College (Optional now)</option>${COLLEGES.map(c => `<option value="${escapeHtml(c)}"${c === chosen ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select></div>`;
+    box.classList.remove('hidden');
+    return;
   }
 
   if (matches.length === 1) {
@@ -4193,10 +4390,28 @@ function getSignupResolvedCollege(email, role) {
     }
     return { ok: true, college: matched, locked: false, matches };
   }
+  if (!isAllowedEmailDomain(email)) {
+    return {
+      ok: false,
+      message: ONLY_COLLEGE_OR_GMAIL_MSG,
+      matches
+    };
+  }
+  if (isGmailEmail(email)) {
+    if (role === 'seller') {
+      return {
+        ok: false,
+        message: COLLEGE_APPROVAL_SHORT_MSG,
+        matches
+      };
+    }
+    const selVal = String(document.getElementById('auth-detected-college-select')?.value || '').trim();
+    return { ok: true, college: selVal || String(activeCollege || '').trim(), locked: false, isGmail: true, matches };
+  }
   if (role === 'seller') {
     return {
       ok: false,
-      message: 'Only official college email IDs can register as a seller. Normal email accounts (like Gmail/Yahoo) are not allowed.',
+      message: COLLEGE_APPROVAL_SHORT_MSG,
       matches
     };
   }
@@ -4415,6 +4630,9 @@ async function sendEmailVerificationLink() {
 
   if (!email.includes('@')) {
     return showQuotaOrAuthNotice('Please enter a valid email address.', false);
+  }
+  if (!isAllowedEmailDomain(email)) {
+    return showQuotaOrAuthNotice(ONLY_COLLEGE_OR_GMAIL_MSG, false);
   }
 
   const remainingCooldown = getVerifyCooldownRemainingSec(email);
@@ -5224,6 +5442,9 @@ function renderCart() {
 
 async function initiateCheckout() {
   if (!currentUser) return openAuthModal('login');
+  if (isUnapprovedGmailUser(currentUser)) {
+    return showQuotaOrAuthNotice(COLLEGE_APPROVAL_SHORT_MSG, false, true);
+  }
   if (!cart.length) return showQuotaOrAuthNotice('Your order tray is empty. Add an item first.', false);
   const hasOwnShopItems = cart.some(c => {
     const matched = allFood.find(f => f._id === c.foodId);
@@ -5929,6 +6150,7 @@ Object.assign(window, {
   toggleCollegePicker,
   renderCollegePickerList,
   selectCollegeFromPicker,
+  submitCollegeApprovalRequest,
   openProfileModal,
   closeProfileModal,
   saveUserProfile,

@@ -216,11 +216,11 @@ router.post('/add', authenticate, async (req, res) => {
 
     let verifiedCollege = String(req.body.college || caller.college || '').trim().slice(0, 150);
     if (caller.role !== 'admin') {
-      const emailCollegeInfo = resolveCollegeForUserRecord(caller.email, caller.college);
+      const emailCollegeInfo = resolveCollegeForUserRecord(caller.email, caller.college, caller);
       const matchingColleges = emailCollegeInfo.allowedColleges;
       if (!matchingColleges.length) {
         return res.status(403).json({
-          message: 'Only official college email accounts can publish products. Normal email IDs (like Gmail/Yahoo) are not allowed.'
+          message: 'Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.'
         });
       }
       if (emailCollegeInfo.locked) {

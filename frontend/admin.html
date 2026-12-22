@@ -286,6 +286,7 @@
                       <p class="admin-panel-sub">Click to search &amp; manage pending requests, sellers, and customers.</p>
                     </div>
                     <div class="admin-users-summary-right">
+                      <span id="users-dd-college-pending" class="admin-dd-pill pending">0 College</span>
                       <span id="users-dd-pending" class="admin-dd-pill pending">0 Pending</span>
                       <span id="users-dd-sellers" class="admin-dd-pill seller">0 Sellers</span>
                       <span id="users-dd-customers" class="admin-dd-pill">0 Customers</span>
@@ -313,7 +314,8 @@
 
                       <select id="admin-users-filter" class="admin-users-filter-select" aria-label="Filter user group" onchange="handleUsersDropdownFilter(this.value)">
                         <option value="all">All Users</option>
-                        <option value="pending">Pending Requests</option>
+                        <option value="college_pending">College Requests</option>
+                        <option value="pending">Pending Seller Requests</option>
                         <option value="sellers">Approved Sellers</option>
                         <option value="customers">Customers</option>
                       </select>
@@ -1301,6 +1303,14 @@
       return val === true || String(val).toLowerCase() === 'true' || val === 1;
     }
 
+    function isPendingCollegeUser(u) {
+      if (!u || String(u.role || '').toLowerCase() === 'admin') return false;
+      const status = String(u.collegeRequestStatus || '').trim().toLowerCase();
+      const pending = u.collegeRequestPending === true || String(u.collegeRequestPending).toLowerCase() === 'true' || status === 'pending';
+      const approved = isTruthyApproved(u.collegeApproved);
+      return Boolean(pending && !approved && String(u.requestedCollege || '').trim());
+    }
+
     function isPendingSellerUser(u) {
       const role = String(u?.role || '').trim().toLowerCase();
       const reqStatus = String(u?.sellerRequestStatus || u?.sellerStatus || u?.status || '').trim().toLowerCase();
@@ -1861,10 +1871,12 @@
       const users = cachedUsers;
       const orders = cachedOrders;
 
+      const pendingColleges = users.filter(isPendingCollegeUser);
       const pendingSellers = users.filter(isPendingSellerUser);
       const approvedSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller' && isTruthyApproved(u?.isApproved));
       const customers = users.filter(u => String(u?.role || '').toLowerCase() === 'customer' && !isPendingSellerUser(u));
       const allSellers = users.filter(u => String(u?.role || '').toLowerCase() === 'seller');
+      const totalPendingBadge = pendingSellers.length + pendingColleges.length;
 
       const excludedOnlineStatuses = new Set([
         'Cancelled by Customer',
@@ -1882,18 +1894,19 @@
       setText('stat-online-pool-amount', `₹${onlinePoolTotal}`);
       setText('stat-sellers', `Sellers: ${allSellers.length}`);
 
-      setText('kpi-pending', pendingSellers.length);
+      setText('kpi-pending', totalPendingBadge);
       setText('kpi-sellers', approvedSellers.length);
       setText('kpi-customers', customers.length);
       setText('kpi-unsettled', unsettledOrders.length);
-      setBadge('nav-badge-pending', pendingSellers.length);
+      setBadge('nav-badge-pending', totalPendingBadge);
       setBadge('nav-badge-orders', unsettledOrders.length);
 
       renderSellerPerformanceSection(orders, allSellers);
 
+      const collegePendingFiltered = pendingColleges.filter(u => matchesUsersFilter(u.name, u.email, u.phone, u.requestedCollege, u.college));
       const pendingFiltered = pendingSellers.filter(u => matchesUsersFilter(u.shopName, u.name, u.email, u.phone, u.college));
       const activeFiltered = approvedSellers.filter(u => matchesUsersFilter(u.shopName, u.name, u.email, u.phone, u.college));
-      const customersFiltered = customers.filter(u => matchesUsersFilter(u.name, u.email, u.phone, u.college));
+      const customersFiltered = customers.filter(u => matchesUsersFilter(u.name, u.email, u.phone, u.college, u.requestedCollege));
       const ordersFiltered = onlineOrders.filter(o => {
         const isSettled = Boolean(settledPayouts[getDocId(o)]);
         if (ordersDropdownFilter === 'unsettled' && isSettled) return false;
@@ -1903,9 +1916,34 @@
 
       setText('orders-dd-unsettled', `${unsettledOrders.length} Unsettled`);
       setText('orders-dd-total', `${onlineOrders.length} Total`);
+      setText('users-dd-college-pending', `${pendingColleges.length} College`);
       setText('users-dd-pending', `${pendingSellers.length} Pending`);
       setText('users-dd-sellers', `${approvedSellers.length} Sellers`);
       setText('users-dd-customers', `${customers.length} Customers`);
+
+      const collegePendingHtml = collegePendingFiltered.length
+        ? `<div class="admin-users-grid">${collegePendingFiltered.map(u => {
+            const uid = getDocId(u);
+            const rawName = String(u.name || 'User');
+            const reqCol = String(u.requestedCollege || '').trim();
+            return `
+              <div class="admin-user-card">
+                <div class="admin-user-row">
+                  <div class="admin-mini-avatar pending">${escapeHtml(getInitials(rawName))}</div>
+                  <div class="admin-user-meta">
+                    <strong>${escapeHtml(rawName)}</strong>
+                    <div style="margin-top:2px;"><span class="role-chip pending">College Approval: ${escapeHtml(reqCol)}</span></div>
+                    <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}</small>
+                  </div>
+                </div>
+                <div class="admin-action-group">
+                  <button type="button" class="btn-action accept" onclick="acceptCollegeRequest('${escapeHtml(escapeJsArg(uid))}', '${escapeHtml(escapeJsArg(reqCol))}')">Accept</button>
+                  <button type="button" class="btn-action reject" onclick="rejectCollegeRequest('${escapeHtml(escapeJsArg(uid))}', '${escapeHtml(escapeJsArg(rawName))}', '${escapeHtml(escapeJsArg(reqCol))}')">Reject</button>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`
+        : `<p class="muted" style="font-size:0.83rem;">${(usersDropdownSearch || adminSearchQuery) ? 'No matching college requests.' : 'No pending college approval requests.'}</p>`;
 
       const pendingHtml = pendingFiltered.length
         ? `<div class="admin-users-grid">${pendingFiltered.map(u => {
@@ -1978,8 +2016,8 @@
                   <div class="admin-mini-avatar customer">${escapeHtml(getInitials(rawName))}</div>
                   <div class="admin-user-meta">
                     <strong>${escapeHtml(rawName)}</strong>
-                    <div style="margin-top:2px;"><span class="role-chip customer">Customer</span></div>
-                    <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : ''}</small>
+                    <div style="margin-top:2px;"><span class="role-chip customer">Customer</span>${u.collegeApprovedByAdmin && u.college ? ` <span class="role-chip active-seller" style="margin-left:4px;">Gmail Approved</span>` : (isPendingCollegeUser(u) ? ` <span class="role-chip pending" style="margin-left:4px;">College Pending</span>` : (String(u.collegeRequestStatus || '').toLowerCase() === 'rejected' ? ` <span class="role-chip pending" style="margin-left:4px;">College Rejected</span>` : ''))}</div>
+                    <small class="muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''}${u.college ? ` · ${escapeHtml(u.college)}` : (u.requestedCollege ? ` · Requested: ${escapeHtml(u.requestedCollege)}` : '')}</small>
                   </div>
                 </div>
                 <div class="admin-action-group">
@@ -1994,12 +2032,16 @@
 
       const usersEl = document.getElementById('admin-users-list');
       if (usersEl) {
+        const showCollegePending = usersDropdownFilter === 'all' || usersDropdownFilter === 'college_pending';
         const showPending = usersDropdownFilter === 'all' || usersDropdownFilter === 'pending';
         const showSellers = usersDropdownFilter === 'all' || usersDropdownFilter === 'sellers';
         const showCustomers = usersDropdownFilter === 'all' || usersDropdownFilter === 'customers';
         const parts = [];
+        if (showCollegePending && (collegePendingFiltered.length || usersDropdownFilter === 'college_pending')) {
+          parts.push(`<div class="admin-group-title">Pending College Approval Requests (${collegePendingFiltered.length})</div>${collegePendingHtml}`);
+        }
         if (showPending) {
-          parts.push(`<div class="admin-group-title">Pending Seller Requests (${pendingFiltered.length})</div>${pendingHtml}`);
+          parts.push(`<div class="admin-group-title" style="${parts.length ? 'margin-top:14px;' : ''}">Pending Seller Requests (${pendingFiltered.length})</div>${pendingHtml}`);
         }
         if (showSellers) {
           parts.push(`<div class="admin-group-title" style="${parts.length ? 'margin-top:14px;' : ''}">Approved Sellers (${activeFiltered.length})</div>${activeSellersHtml}`);
@@ -2117,6 +2159,42 @@
       }
     }
 
+    async function acceptCollegeRequest(id, college) {
+      if (!confirm(`Approve ${college} for this Gmail user? Once approved, they will be locked to ${college} and allowed to shop & sell there.`)) return;
+      try {
+        const res = await fetch(`${API_URL}/auth/approve-college/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ action: 'approve', college })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data?.message || 'Could not approve college request.');
+        }
+        await loadAdminData();
+      } catch (err) {
+        alert('Error approving college: ' + (err?.message || 'Network error'));
+      }
+    }
+
+    async function rejectCollegeRequest(id, name, college) {
+      if (!confirm(`Reject college request (${college}) for ${name}?`)) return;
+      try {
+        const res = await fetch(`${API_URL}/auth/approve-college/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ action: 'reject', college })
+        });
+        const { ok, data } = await parseJsonSafe(res);
+        if (!ok) {
+          return alert(data?.message || 'Could not reject college request.');
+        }
+        await loadAdminData();
+      } catch (err) {
+        alert('Error rejecting college: ' + (err?.message || 'Network error'));
+      }
+    }
+
     async function acceptSellerRequest(id) {
       try {
         const res = await fetch(`${API_URL}/auth/approve-seller/${encodeURIComponent(id)}`, {
@@ -2226,6 +2304,8 @@
       submitStrictAdminLogin,
       loadAdminData,
       markPayoutSettled,
+      acceptCollegeRequest,
+      rejectCollegeRequest,
       acceptSellerRequest,
       rejectSellerRequest,
       toggleSellerSuspend,

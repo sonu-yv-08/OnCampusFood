@@ -1018,6 +1018,17 @@
       return String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
     }
 
+    function getAllowedCollegesForSeller(user = currentUser) {
+      if (!user) return [];
+      if (user.role === 'admin') return null;
+      const matches = getMatchingCollegesForEmail(user.email || '');
+      if (matches.length > 0) return matches;
+      const approved = user.collegeApproved === true || String(user.collegeApproved).toLowerCase() === 'true' || user.collegeLocked === true;
+      const approvedCol = String(user.college || '').trim();
+      if (approved && approvedCol) return [approvedCol];
+      return [];
+    }
+
     function applyRestrictedSellerCollegeOptions(selectEl, preferredVal = '') {
       if (!selectEl) return [];
       const escapeOpt = (v) => String(v)
@@ -1026,16 +1037,14 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-      const allowed = currentUser?.role === 'admin'
-        ? null
-        : getMatchingCollegesForEmail(currentUser?.email || '');
+      const allowed = getAllowedCollegesForSeller(currentUser);
 
       if (Array.isArray(allowed)) {
         if (!allowed.length) {
-          selectEl.innerHTML = `<option value="">Official college email required (no normal email)</option>`;
+          selectEl.innerHTML = `<option value="">Admin college approval required</option>`;
           selectEl.value = '';
           selectEl.disabled = true;
-          selectEl.title = 'Only official college email IDs can select a college.';
+          selectEl.title = 'Wait for admin confirmation of your college proof, or mail admin to get approval.';
           return [];
         }
         const preferredClean = String(preferredVal || '').trim();
@@ -1060,8 +1069,8 @@
 
     function enforceLockedSellerCollege() {
       if (!currentUser || currentUser.role === 'admin') return '';
-      const allowed = getMatchingCollegesForEmail(currentUser.email || '');
-      if (allowed.length === 1) {
+      const allowed = getAllowedCollegesForSeller(currentUser);
+      if (Array.isArray(allowed) && allowed.length === 1) {
         const lockedCol = allowed[0];
         currentUser.college = lockedCol;
         currentUser.collegeLocked = true;
@@ -2173,9 +2182,9 @@
       const phone = normalizeIndianPhone(rawPhone);
       let rawCollegeVal = String(document.getElementById('sprof-college').value || '').trim();
       if (currentUser?.role !== 'admin') {
-        const allowedCols = getMatchingCollegesForEmail(currentUser?.email || '');
+        const allowedCols = getAllowedCollegesForSeller(currentUser);
         if (!allowedCols.length) {
-          return alert('Only official college email IDs can select a college. Normal email accounts (like Gmail/Yahoo) are not allowed.');
+          return alert('Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.');
         }
         if (allowedCols.length === 1) {
           rawCollegeVal = allowedCols[0];
@@ -2551,9 +2560,7 @@
       const btn = document.getElementById('publish-dish-btn');
       const presetVal = document.getElementById('food-preset').value;
       const isOther = presetVal === 'OTHER';
-      const allowedForProd = currentUser?.role === 'admin'
-        ? null
-        : getMatchingCollegesForEmail(currentUser?.email || '');
+      const allowedForProd = getAllowedCollegesForSeller(currentUser);
       const targetCollege = Array.isArray(allowedForProd) && allowedForProd.length === 1
         ? allowedForProd[0]
         : String(document.getElementById('seller-product-college').value || '').trim();
@@ -2569,18 +2576,18 @@
       const manualImageUrl = isMarketplace ? (document.getElementById('food-image')?.value.trim() || '') : '';
 
       if (!targetCollege) {
-        if (currentUser?.role !== 'admin' && !getMatchingCollegesForEmail(currentUser?.email || '').length) {
-          return alert('Only official college email IDs can publish products. Normal email accounts (like Gmail/Yahoo) are not allowed.');
+        if (currentUser?.role !== 'admin' && !(getAllowedCollegesForSeller(currentUser) || []).length) {
+          return alert('Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.');
         }
         return alert('Please select a Target College!');
       }
       if (currentUser?.role !== 'admin') {
-        const allowedCols = getMatchingCollegesForEmail(currentUser?.email || '');
+        const allowedCols = getAllowedCollegesForSeller(currentUser);
         if (!allowedCols.length) {
-          return alert('Only official college email IDs can publish products. Normal email accounts (like Gmail/Yahoo) are not allowed.');
+          return alert('Wait for admin confirmation of your college proof, or mail admin to get approval for shopping and selling products here.');
         }
         if (!allowedCols.some(c => c.toLowerCase() === targetCollege.toLowerCase())) {
-          return alert(`You can only publish products for your email's college (${allowedCols.join(' or ')}).`);
+          return alert(`You can only publish products for your approved college (${allowedCols.join(' or ')}).`);
         }
       }
       if (!presetVal) return alert('Please choose a product option or "+ Other"!');
