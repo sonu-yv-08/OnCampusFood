@@ -213,7 +213,7 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 24px 24px 84px;
+      padding: 24px 24px 104px;
       background-color: var(--bg, #FAF7F2);
       background-image: none;
       opacity: 1;
@@ -272,19 +272,51 @@
       line-height: 1.38;
       animation: ocfWelcomeRise 0.65s ease-out 0.18s both;
     }
-    #ocf-app-welcome .ocf-welcome-spinner {
+    #ocf-app-welcome .ocf-welcome-footer {
       position: absolute;
-      bottom: max(36px, calc(env(safe-area-inset-bottom, 0px) + 28px));
+      bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 22px));
       left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      width: max-content;
+      max-width: calc(100vw - 32px);
+    }
+    #ocf-app-welcome .ocf-welcome-spinner {
       width: 26px;
       height: 26px;
-      margin-left: -13px;
       border-radius: 50%;
       border: 2.5px solid rgba(232, 72, 29, 0.2);
       border-top-color: var(--brand, #E8481D);
       border-right-color: var(--saffron, #F59E0B);
       animation: ocfWelcomeSpin 0.85s linear infinite;
       pointer-events: none;
+    }
+    #ocf-app-welcome .ocf-welcome-credit {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--ink-secondary, #5D534B);
+      white-space: nowrap;
+      animation: ocfWelcomeRise 0.7s ease-out 0.22s both;
+    }
+    #ocf-app-welcome .ocf-welcome-credit strong {
+      font-weight: 700;
+      color: var(--espresso, #1C1714);
+    }
+    #ocf-app-welcome .ocf-welcome-heart {
+      width: 13px;
+      height: 13px;
+      color: #E11D48;
+      flex-shrink: 0;
     }
     @keyframes ocfWelcomeSpin {
       from { transform: rotate(0deg); }
@@ -314,7 +346,8 @@
       #ocf-app-welcome .ocf-welcome-content,
       #ocf-app-welcome .ocf-welcome-title,
       #ocf-app-welcome .ocf-welcome-rule,
-      #ocf-app-welcome .ocf-welcome-tagline {
+      #ocf-app-welcome .ocf-welcome-tagline,
+      #ocf-app-welcome .ocf-welcome-credit {
         animation: none;
       }
     }
@@ -461,7 +494,15 @@
       <span class="ocf-welcome-rule" aria-hidden="true"></span>
       <p class="ocf-welcome-tagline">Knock knock! It's your food era.</p>
     </div>
-    <span class="ocf-welcome-spinner" aria-hidden="true"></span>
+    <div class="ocf-welcome-footer">
+      <span class="ocf-welcome-spinner" aria-hidden="true"></span>
+      <p class="ocf-welcome-credit">
+        Developed by <strong>Sonu</strong>
+        <svg class="ocf-welcome-heart" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="heart">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+        </svg>
+      </p>
+    </div>
   </div>
   <div id="ocf-marketplace-popup" class="ocf-marketplace-popup" role="dialog" aria-live="polite" aria-label="Marketplace info">
     <button type="button" class="ocf-marketplace-popup-close" aria-label="Close" onclick="hideMarketplaceInfoPopup()">✕</button>
