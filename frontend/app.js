@@ -35,7 +35,7 @@ const PROFILE_PHOTO_BUCKET_ID = 'profile-photos';
 const PRODUCT_PHOTO_BUCKET_ID = 'profile-photos'; // Change to 'product-photos' if you created a separate bucket
 
 // Public GitHub Release APK direct download link (browser-only Download App button)
-const APK_DOWNLOAD_URL = 'https://github.com/sonu-yv-08/oncampusfood-app-releases/releases/download/v1.0.0/oncampusfood-app.apk';
+const APK_DOWNLOAD_URL = 'https://github.com/sonu-yv-08/oncampusfood-app-releases/releases/download/v1.0.1/oncampusfood-app.apk';
 // Repo stays private until 5 Jan 2027 (IST) — button auto-activates at launch without redeploying
 const APK_PUBLIC_AT_ISO = '2027-01-05T00:00:00+05:30';
 const APK_PUBLIC_AT_MS = Date.parse(APK_PUBLIC_AT_ISO);
