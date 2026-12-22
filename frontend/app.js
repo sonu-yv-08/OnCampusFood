@@ -1,6 +1,5 @@
 import { Storage } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
 import { getExactProductImage } from './productImages.js';
-import { detectSingleHumanFace } from './faceCheck.js';
 import { COLLEGES, COLLEGE_EMAIL_DOMAINS, isEmailAllowedForCollege, getCollegeEmailHint, getMatchingCollegesForEmail, getDetectedCollegeForEmail } from './colleges.js';
 const FRIENDLY_ERROR_MSG = 'Oops! Something went wrong. Please try again or try after sometime.';
 
@@ -930,10 +929,13 @@ function showQuotaOrAuthNotice(message, isQuota = false, isSuccess = false) {
     'left:50%',
     'transform:translateX(-50%)',
     'max-width:min(92vw, 560px)',
-    'padding:4px 8px',
-    'background:transparent',
-    'border:none',
-    'box-shadow:none',
+    'padding:8px 16px',
+    'background:rgba(255, 255, 255, 0.84)',
+    'backdrop-filter:blur(8px)',
+    '-webkit-backdrop-filter:blur(8px)',
+    'border:1px solid rgba(255, 255, 255, 0.65)',
+    'border-radius:12px',
+    'box-shadow:0 6px 20px rgba(28, 23, 20, 0.1)',
     'font-size:0.86rem',
     'font-weight:700',
     'line-height:1.4',
@@ -1854,12 +1856,12 @@ function ensureLiveCameraModal() {
     modal.innerHTML = `
       <div class="modal-card" style="max-width:420px;">
         <button type="button" class="close-btn" onclick="closeLiveCameraModal()">✕</button>
-        <h3>Live Camera Verification</h3>
-        <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Capture a live photo directly from your camera (saved gallery/laptop photos are not allowed).</p>
+        <h3>Take Photo (Optional)</h3>
+        <p class="muted" style="font-size:0.82rem; margin-bottom:10px;">Capture a photo with your camera if you want, or cancel to skip.</p>
         <video id="live-cam-video" autoplay muted playsinline style="width:100%; aspect-ratio:4/3; max-height:340px; border-radius:12px; background:#111; object-fit:cover; object-position:center;"></video>
         <div id="live-cam-status" style="margin-top:8px; font-size:0.82rem; font-weight:600; color:#dc2626; min-height:18px; text-align:center;"></div>
         <div style="display:flex; gap:10px; margin-top:12px;">
-          <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Live Photo</button>
+          <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Photo</button>
           <button type="button" class="btn-outline" onclick="closeLiveCameraModal()">Cancel</button>
         </div>
       </div>
@@ -1916,20 +1918,20 @@ async function openLiveCameraCapture(onCapture, facingMode = 'user') {
         videoEl.srcObject = activeCameraStream;
         await videoEl.play?.().catch(() => {});
       }
-      if (statusEl) statusEl.innerText = 'Position 1 clear face in frame and tap Capture.';
+      if (statusEl) statusEl.innerText = 'Frame your photo and tap Capture.';
       if (snapBtn) snapBtn.disabled = false;
       return;
     } catch {
-      // Never fall back to saved file / gallery picker
+      // Camera unavailable or permission denied; photo is optional
     }
   }
 
   if (statusEl) {
     statusEl.style.color = '#dc2626';
-    statusEl.innerText = 'Live camera access is required. Saved photos from phone or laptop cannot be uploaded. Please allow camera permission and retry.';
+    statusEl.innerText = 'Could not access camera. You can upload a photo from your device or skip it.';
   }
   showQuotaOrAuthNotice(
-    'Live camera access is required for seller verification. Saved photos from phone or laptop are not allowed.',
+    'Camera unavailable. You can upload a photo instead or continue without a photo.',
     false
   );
 }
@@ -1962,29 +1964,12 @@ async function captureLiveCameraFrame() {
   // Draw raw un-mirrored frame so saved photo matches a normal camera photo (not flipped)
   ctx.drawImage(videoEl, 0, 0, srcW, srcH, 0, 0, outW, outH);
 
-  if (snapBtn) snapBtn.disabled = true;
-  if (statusEl) {
-    statusEl.style.color = '#57534e';
-    statusEl.innerText = 'Checking for 1 clear face...';
-  }
-  const check = await detectSingleHumanFace(canvas);
-  if (snapBtn) snapBtn.disabled = false;
-
-  if (!check.ok) {
-    if (statusEl) {
-      statusEl.style.color = '#dc2626';
-      statusEl.innerText = check.message;
-    }
-    showQuotaOrAuthNotice(check.message, false);
-    return;
-  }
-
   if (statusEl) statusEl.innerText = '';
   const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
   const cb = onLiveCameraCapturedCallback;
   closeLiveCameraModal();
   if (typeof cb === 'function') {
-    cb(dataUrl, 'live-camera.jpg');
+    cb(dataUrl, 'Photo Added');
   }
 }
 
@@ -2156,7 +2141,7 @@ function applyProfilePhotoCrop() {
 }
 
 function isSellerPhotoLocked() {
-  return String(currentUser?.role || '').toLowerCase() === 'seller' && Boolean(String(currentUser?.profilePhoto || '').trim());
+  return false;
 }
 
 function syncProfileModalAvatarAndRole(role = 'customer') {
@@ -2167,7 +2152,6 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
   const verifiedBadge = document.getElementById('profile-email-verified-badge');
 
   const hasPhoto = Boolean(customerProfilePhotoDataUrl);
-  const sellerPhotoLocked = isSellerPhotoLocked();
   if (previewImg) {
     previewImg.src = hasPhoto ? customerProfilePhotoDataUrl : '';
     previewImg.classList.toggle('hidden', !hasPhoto);
@@ -2176,69 +2160,20 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
     placeholderEl.classList.toggle('hidden', hasPhoto);
   }
   if (labelEl) {
-    const isSellerRole = String(role || currentUser?.role || '').toLowerCase() === 'seller';
-    if (isSellerRole && sellerPhotoLocked) {
-      labelEl.innerHTML = `<span>🔒 Photo Locked (Admin Reset Only)</span>`;
-      labelEl.onclick = (ev) => {
-        ev.preventDefault();
-        showQuotaOrAuthNotice(
-          'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
-          false
-        );
-      };
-    } else if (isSellerRole) {
-      labelEl.innerHTML = `
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-          <circle cx="12" cy="13" r="4"></circle>
-        </svg>
-        <span>${hasPhoto ? 'Retake Live Photo' : 'Capture Live Photo'}</span>
-      `;
-      labelEl.onclick = (ev) => {
-        ev.preventDefault();
-        openLiveCameraCapture((dataUrl) => {
-          customerProfilePhotoDataUrl = dataUrl;
-          if (currentUser) currentUser.hasHumanFace = true;
-          syncProfileModalAvatarAndRole('seller');
-        }, 'user');
-      };
-    } else {
-      labelEl.onclick = null;
-      labelEl.innerHTML = `
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="17 8 12 3 7 8"></polyline>
-          <line x1="12" y1="3" x2="12" y2="15"></line>
-        </svg>
-        <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
-      `;
-    }
+    labelEl.onclick = null;
+    labelEl.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+      <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
+    `;
   }
   const badgeEditEl = document.querySelector('.profile-avatar-edit-badge');
   if (badgeEditEl) {
-    const isSellerRole = String(role || currentUser?.role || '').toLowerCase() === 'seller';
-    if (isSellerRole && sellerPhotoLocked) {
-      badgeEditEl.onclick = (ev) => {
-        ev.preventDefault();
-        showQuotaOrAuthNotice(
-          'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
-          false
-        );
-      };
-      badgeEditEl.classList.add('hidden');
-    } else {
-      badgeEditEl.classList.remove('hidden');
-      badgeEditEl.onclick = isSellerRole
-        ? (ev) => {
-            ev.preventDefault();
-            openLiveCameraCapture((dataUrl) => {
-              customerProfilePhotoDataUrl = dataUrl;
-              if (currentUser) currentUser.hasHumanFace = true;
-              syncProfileModalAvatarAndRole('seller');
-            }, 'user');
-          }
-        : null;
-    }
+    badgeEditEl.classList.remove('hidden');
+    badgeEditEl.onclick = null;
   }
   if (roleChip) {
     roleChip.innerText = String(role || 'customer').toUpperCase();
@@ -2250,28 +2185,6 @@ function syncProfileModalAvatarAndRole(role = 'customer') {
 }
 
 function handleCustomerProfilePhotoSelect(event) {
-  // Sellers cannot change/remove their locked live photo until admin clears it from DB
-  if (isSellerPhotoLocked()) {
-    if (event?.target) event.target.value = '';
-    return showQuotaOrAuthNotice(
-      'Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.',
-      false
-    );
-  }
-  // Sellers must NEVER upload a saved photo from phone/laptop gallery — live camera with face only
-  if (String(currentUser?.role || '').toLowerCase() === 'seller') {
-    if (event?.target) event.target.value = '';
-    showQuotaOrAuthNotice(
-      'Sellers cannot upload saved photos from phone or laptop. Use live camera capture with face verification only.',
-      false
-    );
-    openLiveCameraCapture((dataUrl) => {
-      customerProfilePhotoDataUrl = dataUrl;
-      if (currentUser) currentUser.hasHumanFace = true;
-      syncProfileModalAvatarAndRole('seller');
-    }, 'user');
-    return;
-  }
   const file = event?.target?.files?.[0];
   if (!file || !file.type.startsWith('image/')) return;
 
@@ -2304,12 +2217,6 @@ function handleCustomerProfilePhotoSelect(event) {
 }
 
 function clearCustomerProfilePhoto() {
-  if (isSellerPhotoLocked()) {
-    return showQuotaOrAuthNotice(
-      'Your uploaded seller photo is locked and cannot be removed until admin deletes it from the database.',
-      false
-    );
-  }
   customerProfilePhotoDataUrl = '';
   const inputEl = document.getElementById('profile-photo-file');
   if (inputEl) inputEl.value = '';
@@ -2320,7 +2227,7 @@ function openSellerApplyLiveCamera() {
   openLiveCameraCapture((dataUrl, label) => {
     sellerApplyPhotoDataUrl = dataUrl;
     const lbl = document.getElementById('req-seller-cam-label');
-    if (lbl) lbl.innerText = label || 'Live Camera Photo Captured';
+    if (lbl) lbl.innerText = label || 'Photo Added';
     const img = document.getElementById('req-seller-preview-img');
     const wrap = document.getElementById('req-seller-preview-wrap');
     if (img) img.src = sellerApplyPhotoDataUrl;
@@ -2328,10 +2235,49 @@ function openSellerApplyLiveCamera() {
   }, 'user');
 }
 
+function handleSellerApplyPhotoSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const srcUrl = typeof e.target?.result === 'string' ? e.target.result : '';
+    if (!srcUrl) return;
+    const probeImg = new Image();
+    probeImg.onload = () => {
+      const maxDim = 720;
+      let { width, height } = probeImg;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      c.getContext('2d').drawImage(probeImg, 0, 0, width, height);
+      sellerApplyPhotoDataUrl = c.toDataURL('image/jpeg', 0.85);
+      const lbl = document.getElementById('req-seller-cam-label');
+      if (lbl) lbl.innerText = 'Photo Added';
+      const img = document.getElementById('req-seller-preview-img');
+      const wrap = document.getElementById('req-seller-preview-wrap');
+      if (img) img.src = sellerApplyPhotoDataUrl;
+      if (wrap) wrap.classList.remove('hidden');
+    };
+    probeImg.src = srcUrl;
+  };
+  reader.readAsDataURL(file);
+}
+
 function clearSellerApplyPhoto() {
   sellerApplyPhotoDataUrl = '';
+  const inputEl = document.getElementById('req-seller-photo-file');
+  if (inputEl) inputEl.value = '';
   const lbl = document.getElementById('req-seller-cam-label');
-  if (lbl) lbl.innerText = 'Seller Verification Photo (Live Camera Only)';
+  if (lbl) lbl.innerText = 'Seller Photo (Optional)';
   const wrap = document.getElementById('req-seller-preview-wrap');
   if (wrap) wrap.classList.add('hidden');
 }
@@ -3946,9 +3892,6 @@ async function submitBecomeSeller(e) {
   if (!phone) {
     return showQuotaOrAuthNotice('Please enter a valid 10-digit mobile number.', false);
   }
-  if (!sellerApplyPhotoDataUrl) {
-    return showQuotaOrAuthNotice('Please capture a live camera verification photo.', false);
-  }
 
   const allowedSellerColleges = getMatchingCollegesForEmail(currentUser?.email || '');
   if (!allowedSellerColleges.length) {
@@ -3974,16 +3917,19 @@ async function submitBecomeSeller(e) {
 
   try {
     const uid = getUserId(currentUser);
+    const reqPayload = {
+      shopName,
+      phone,
+      college: matchedSellerCollege
+    };
+    if (sellerApplyPhotoDataUrl) {
+      const uploadedSellerPhoto = await uploadProfilePhotoToAppwriteBucket(sellerApplyPhotoDataUrl, uid || 'seller');
+      if (uploadedSellerPhoto) reqPayload.verificationPhoto = uploadedSellerPhoto;
+    }
     const res = await fetch(`${API_URL}/auth/request-seller/${encodeURIComponent(uid)}`, {
       method: 'POST',
       headers: getAuthHeaders(true),
-      body: JSON.stringify({
-        shopName,
-        phone,
-        college: matchedSellerCollege,
-        verificationPhoto: sellerApplyPhotoDataUrl,
-        isLiveCameraVerified: true
-      })
+      body: JSON.stringify(reqPayload)
     });
     const { ok, status, data } = await parseJsonSafe(res);
     if (!ok) {
@@ -5994,6 +5940,7 @@ Object.assign(window, {
   closeProfileCropperModal,
   applyProfilePhotoCrop,
   openSellerApplyLiveCamera,
+  handleSellerApplyPhotoSelect,
   clearSellerApplyPhoto,
   openLiveCameraCapture,
   captureLiveCameraFrame,

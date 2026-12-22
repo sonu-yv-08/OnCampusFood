@@ -1452,38 +1452,16 @@ router.put('/profile/:id', authenticate, async (req, res) => {
     }
 
     let photoNotPersisted = false;
-    const existingRoleForPhoto = resolveRoleForUser(existing, existing.role, true);
-    const isSellerOrPending = existingRoleForPhoto === 'seller' || isPendingSellerRecord(existing);
-    const existingPhoto = String(existing.profilePhoto || '').trim();
-    const isPhotoLockedForSeller = callerRole !== 'admin' && isSellerOrPending && Boolean(existingPhoto);
 
     if (req.body.profilePhoto !== undefined) {
       const photoVal = String(req.body.profilePhoto || '').trim();
-      if (isPhotoLockedForSeller && photoVal !== existingPhoto) {
-        return res.status(403).json({
-          message: 'Your uploaded seller photo is locked and cannot be changed or removed until admin clears it from the database.'
-        });
-      }
-      const isChangingToNewPhoto = photoVal && photoVal !== existingPhoto;
-      if (
-        callerRole !== 'admin' &&
-        isChangingToNewPhoto &&
-        isSellerOrPending &&
-        req.body.hasHumanFace !== true
-      ) {
-        return res.status(400).json({
-          message: 'Sellers must capture a live camera photo with a clear human face. Saved photo uploads are not allowed.'
-        });
-      }
-      if (!isPhotoLockedForSeller) {
-        if (photoVal.length <= 2000 && isSafePhotoValue(photoVal)) {
-          updates.profilePhoto = photoVal;
-        } else {
-          photoNotPersisted = true;
-        }
+      if (photoVal.length <= 2000 && isSafePhotoValue(photoVal)) {
+        updates.profilePhoto = photoVal;
+      } else {
+        photoNotPersisted = true;
       }
     }
-    if (req.body.hasHumanFace !== undefined && !isPhotoLockedForSeller) {
+    if (req.body.hasHumanFace !== undefined) {
       updates.hasHumanFace = Boolean(req.body.hasHumanFace);
     }
 
@@ -1592,33 +1570,15 @@ router.post('/request-seller/:id', authenticate, async (req, res) => {
     } else if (req.body.college) {
       reqUpdates.college = String(req.body.college).trim().slice(0, 150);
     }
-    const existingVp = String(existing.verificationPhoto || '').trim();
-    const isVpLocked = !verifiedCaller.isAdmin && Boolean(existingVp);
-    if (!verifiedCaller.isAdmin) {
-      const vpCheck = String(req.body.verificationPhoto || '').trim();
-      if (isVpLocked && vpCheck && vpCheck !== existingVp) {
-        return res.status(403).json({
-          message: 'Your uploaded verification photo is locked and cannot be changed until admin clears it from the database.'
-        });
-      }
-      if (!isVpLocked) {
-        if (req.body.isLiveCameraVerified !== true) {
-          return res.status(400).json({
-            message: 'Live camera verification with a clear human face is required. Saved photos from phone or laptop are not allowed.'
-          });
-        }
-        if (!vpCheck) {
-          return res.status(400).json({
-            message: 'Please capture your live camera verification photo first.'
-          });
-        }
+    if (req.body.verificationPhoto !== undefined) {
+      const vp = String(req.body.verificationPhoto || '').trim();
+      if (vp && vp.length <= 2000 && isSafePhotoValue(vp)) {
+        reqUpdates.verificationPhoto = vp;
+      } else if (!vp) {
+        reqUpdates.verificationPhoto = '';
       }
     }
-    if (req.body.verificationPhoto && !isVpLocked) {
-      const vp = String(req.body.verificationPhoto).trim();
-      if (vp.length <= 2000 && isSafePhotoValue(vp)) reqUpdates.verificationPhoto = vp;
-    }
-    if (req.body.isLiveCameraVerified !== undefined && !isVpLocked) {
+    if (req.body.isLiveCameraVerified !== undefined) {
       reqUpdates.hasHumanFace = Boolean(req.body.isLiveCameraVerified);
     }
     const updated = await safeUpdateUserRow(targetId, reqUpdates);

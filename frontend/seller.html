@@ -719,27 +719,26 @@
       </div>
 
       <h3 class="profile-main-heading">Seller Profile <span id="sprof-verified-badge" class="profile-verified-pill hidden">✓ Verified</span></h3>
-      <p id="sprof-verify-hint" class="muted profile-sub-heading">Add human face to verify your shop</p>
+      <p id="sprof-verify-hint" class="muted profile-sub-heading">Profile photo is optional</p>
 
       <form onsubmit="saveSellerProfile(event)">
         <div class="photo-upload-box" style="margin-bottom:10px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
             <div>
-              <strong id="sprof-photo-label">Live Camera Photo (Human Face)</strong>
-              <span id="sprof-photo-sub" class="muted ocf-hint-text" style="display:block; font-size:0.74rem;">Live camera only</span>
+              <strong id="sprof-photo-label">Shop / Profile Photo (Optional)</strong>
+              <span id="sprof-photo-sub" class="muted ocf-hint-text" style="display:block; font-size:0.74rem;">Optional — upload or take a photo</span>
             </div>
-            <button type="button" id="sprof-open-cam-btn" class="btn-outline nav-btn" onclick="openSellerLiveCamera()">📷 Open Camera</button>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="file" id="sprof-photo-file" accept="image/*" class="hidden" onchange="handleSellerProfilePhotoSelect(event)" />
+              <label for="sprof-photo-file" class="btn-outline nav-btn" style="cursor:pointer;">Upload</label>
+              <button type="button" id="sprof-open-cam-btn" class="btn-outline nav-btn" onclick="openSellerLiveCamera()">📷 Camera</button>
+            </div>
           </div>
 
           <div id="sprof-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
             <img id="sprof-preview-img" src="" alt="Seller Profile Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
             <button type="button" id="sprof-remove-photo-btn" class="remove-photo-btn" onclick="clearSellerProfilePhoto()">✕ Remove</button>
           </div>
-
-          <label class="availability-toggle" style="margin-top:8px; font-size:0.8rem;">
-            <input type="checkbox" id="sprof-face-confirm" onchange="syncSellerVerificationPreview()" />
-            <span>I confirm this live photo shows a clear human face</span>
-          </label>
         </div>
 
         <label for="sprof-name" class="field-label">Full Name</label>
@@ -794,16 +793,16 @@
     </div>
   </div>
 
-  <!-- LIVE CAMERA MODAL FOR SELLER VERIFICATION -->
+  <!-- OPTIONAL CAMERA MODAL FOR SELLER PROFILE PHOTO -->
   <div id="live-camera-modal" class="modal hidden">
     <div class="modal-card" style="max-width:420px;">
       <button type="button" class="close-btn" onclick="closeLiveCameraModal()">✕</button>
-      <h3>Live Camera Verification</h3>
-      <p class="muted ocf-hint-text" style="font-size:0.82rem; margin-bottom:10px;">Live camera only</p>
+      <h3>Take Photo (Optional)</h3>
+      <p class="muted ocf-hint-text" style="font-size:0.82rem; margin-bottom:10px;">Optional camera capture</p>
       <video id="live-cam-video" autoplay muted playsinline style="width:100%; aspect-ratio:4/3; max-height:340px; border-radius:12px; background:#111; object-fit:cover; object-position:center;"></video>
       <div id="live-cam-status" style="margin-top:8px; font-size:0.82rem; font-weight:600; color:#dc2626; min-height:18px; text-align:center;"></div>
       <div style="display:flex; gap:10px; margin-top:12px;">
-        <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Live Photo</button>
+        <button type="button" id="live-cam-snap-btn" class="btn-primary full" onclick="captureLiveCameraFrame()">Capture Photo</button>
         <button type="button" class="btn-outline" onclick="closeLiveCameraModal()">Cancel</button>
       </div>
     </div>
@@ -904,7 +903,6 @@
   <script type="module">
     import { Client, Storage, Account } from 'https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm';
     import { getExactProductImage } from './productImages.js';
-    import { detectSingleHumanFace } from './faceCheck.js';
 
     let APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
     let APPWRITE_PROJECT_ID = '6b1ee03500170d904dc6';
@@ -1791,17 +1789,17 @@
             videoEl.srcObject = activeCameraStream;
             await videoEl.play?.().catch(() => {});
           }
-          if (statusEl) statusEl.innerText = 'Position 1 clear face in frame and tap Capture.';
+          if (statusEl) statusEl.innerText = 'Frame your photo and tap Capture.';
           if (snapBtn) snapBtn.disabled = false;
           return;
         } catch {
-          // Never fall back to saved file / gallery picker
+          // Camera unavailable or permission denied; photo is optional
         }
       }
 
       if (statusEl) {
         statusEl.style.color = '#dc2626';
-        statusEl.innerText = 'Live camera access is required. Saved photos from phone or laptop cannot be uploaded. Please allow camera permission and retry.';
+        statusEl.innerText = 'Could not access camera. You can upload a photo instead or leave it blank.';
       }
     }
 
@@ -1833,27 +1831,11 @@
       // Draw raw un-mirrored frame so saved photo matches a normal camera photo (not flipped)
       ctx.drawImage(videoEl, 0, 0, srcW, srcH, 0, 0, outW, outH);
 
-      if (snapBtn) snapBtn.disabled = true;
-      if (statusEl) {
-        statusEl.style.color = '#57534e';
-        statusEl.innerText = 'Checking for 1 clear face...';
-      }
-      const check = await detectSingleHumanFace(canvas);
-      if (snapBtn) snapBtn.disabled = false;
-
-      if (!check.ok) {
-        if (statusEl) {
-          statusEl.style.color = '#dc2626';
-          statusEl.innerText = check.message;
-        }
-        return;
-      }
-
       if (statusEl) statusEl.innerText = '';
       const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
       const cb = onLiveCameraCapturedCallback;
       closeLiveCameraModal();
-      if (typeof cb === 'function') cb(dataUrl, 'live-camera.jpg');
+      if (typeof cb === 'function') cb(dataUrl, 'Photo Added');
     }
 
     function closeLiveCameraModal() {
@@ -1864,30 +1846,22 @@
     }
 
     function isSellerPhotoLocked() {
-      return currentUser?.role !== 'admin' && Boolean(String(currentUser?.profilePhoto || '').trim());
+      return false;
     }
 
     function applySellerPhotoLockUI() {
-      const locked = isSellerPhotoLocked();
       const camBtn = document.getElementById('sprof-open-cam-btn');
       const removeBtn = document.getElementById('sprof-remove-photo-btn');
-      const confirmCb = document.getElementById('sprof-face-confirm');
       const labelEl = document.getElementById('sprof-photo-label');
       const subEl = document.getElementById('sprof-photo-sub');
 
-      if (camBtn) camBtn.classList.toggle('hidden', locked);
-      if (removeBtn) removeBtn.classList.toggle('hidden', locked);
-      if (confirmCb) {
-        confirmCb.disabled = locked;
-        if (locked) confirmCb.checked = Boolean(currentUser?.hasHumanFace);
-      }
+      if (camBtn) camBtn.classList.remove('hidden');
+      if (removeBtn) removeBtn.classList.remove('hidden');
       if (labelEl) {
-        labelEl.innerText = locked
-          ? 'Live Photo Locked 🔒'
-          : (sellerProfilePhotoDataUrl ? 'Live Camera Photo Captured' : 'Live Camera Photo (Human Face)');
+        labelEl.innerText = sellerProfilePhotoDataUrl ? 'Profile Photo Added' : 'Shop / Profile Photo (Optional)';
       }
       if (subEl) {
-        subEl.innerText = locked ? 'Locked · Contact admin to reset' : 'Live camera only';
+        subEl.innerText = 'Optional — upload or take a photo';
       }
     }
 
@@ -1896,16 +1870,14 @@
       const badge = document.getElementById('sprof-verified-badge');
       const hint = document.getElementById('sprof-verify-hint');
       const shopBadge = document.getElementById('seller-shop-badge');
-      const confirmCb = document.getElementById('sprof-face-confirm');
 
       if (badge) badge.classList.toggle('hidden', !isVerified);
       if (hint) {
         hint.innerText = isVerified
-          ? 'Verified shop — human face photo added'
-          : 'Add human face to verify your shop';
-        hint.classList.toggle('hidden', isVerified);
+          ? 'Verified shop'
+          : 'Profile photo is optional';
+        hint.classList.toggle('hidden', false);
       }
-      if (confirmCb) confirmCb.checked = isVerified;
       applySellerPhotoLockUI();
 
       if (shopBadge && currentUser) {
@@ -1916,57 +1888,84 @@
           : '';
         const vTag = isVerified
           ? ` <span class="status-tag badge-confirmed" style="margin-left:6px; font-size:0.72rem;">✓ Verified</span>`
-          : ` <small class="muted" style="display:block; font-size:0.72rem; margin-top:2px;">Add human face to verify your shop</small>`;
+          : '';
         shopBadge.innerHTML = `${avatarHtml}<span>${baseShop}</span>${vTag}`;
       }
     }
 
     function syncSellerVerificationPreview() {
-      const confirmCb = document.getElementById('sprof-face-confirm');
-      sellerHumanFaceVerified = Boolean(sellerProfilePhotoDataUrl && confirmCb?.checked);
+      sellerHumanFaceVerified = Boolean(sellerProfilePhotoDataUrl && currentUser?.hasHumanFace);
       const badge = document.getElementById('sprof-verified-badge');
       const hint = document.getElementById('sprof-verify-hint');
       const isVerified = Boolean(sellerProfilePhotoDataUrl && sellerHumanFaceVerified);
       if (badge) badge.classList.toggle('hidden', !isVerified);
       if (hint) {
         hint.innerText = isVerified
-          ? 'Verified shop — human face photo added'
-          : 'Add human face to verify your shop';
-        hint.classList.toggle('hidden', isVerified);
+          ? 'Verified shop'
+          : 'Profile photo is optional';
+        hint.classList.toggle('hidden', false);
       }
+      applySellerPhotoLockUI();
+    }
+
+    function handleSellerProfilePhotoSelect(event) {
+      const file = event?.target?.files?.[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const srcUrl = typeof e.target?.result === 'string' ? e.target.result : '';
+        if (!srcUrl) return;
+        const probeImg = new Image();
+        probeImg.onload = () => {
+          const maxDim = 720;
+          let { width, height } = probeImg;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const c = document.createElement('canvas');
+          c.width = width;
+          c.height = height;
+          c.getContext('2d').drawImage(probeImg, 0, 0, width, height);
+          sellerProfilePhotoDataUrl = c.toDataURL('image/jpeg', 0.85);
+          const imgEl = document.getElementById('sprof-preview-img');
+          const wrapEl = document.getElementById('sprof-preview-wrap');
+          if (imgEl) imgEl.src = sellerProfilePhotoDataUrl;
+          if (wrapEl) wrapEl.classList.remove('hidden');
+          syncSellerVerificationPreview();
+        };
+        probeImg.src = srcUrl;
+      };
+      reader.readAsDataURL(file);
     }
 
     function openSellerLiveCamera() {
-      if (isSellerPhotoLocked()) {
-        return alert('Your uploaded seller photo is locked and cannot be changed until admin removes it from the database.');
-      }
       openLiveCameraCapture((dataUrl, label) => {
         sellerProfilePhotoDataUrl = dataUrl;
         const labelEl = document.getElementById('sprof-photo-label');
-        if (labelEl) labelEl.innerText = label || 'Live Camera Photo Captured';
+        if (labelEl) labelEl.innerText = label || 'Profile Photo Added';
         const imgEl = document.getElementById('sprof-preview-img');
         const wrapEl = document.getElementById('sprof-preview-wrap');
         if (imgEl) imgEl.src = sellerProfilePhotoDataUrl;
         if (wrapEl) wrapEl.classList.remove('hidden');
-
-        const confirmCb = document.getElementById('sprof-face-confirm');
-        if (confirmCb) confirmCb.checked = true;
         syncSellerVerificationPreview();
       }, 'user');
     }
 
     function clearSellerProfilePhoto() {
-      if (isSellerPhotoLocked()) {
-        return alert('Your uploaded seller photo is locked and cannot be removed until admin deletes it from the database.');
-      }
       sellerProfilePhotoDataUrl = '';
       sellerHumanFaceVerified = false;
+      const inputEl = document.getElementById('sprof-photo-file');
+      if (inputEl) inputEl.value = '';
       const labelEl = document.getElementById('sprof-photo-label');
-      if (labelEl) labelEl.innerText = 'Live Camera Photo (Human Face)';
+      if (labelEl) labelEl.innerText = 'Shop / Profile Photo (Optional)';
       const wrap = document.getElementById('sprof-preview-wrap');
       if (wrap) wrap.classList.add('hidden');
-      const confirmCb = document.getElementById('sprof-face-confirm');
-      if (confirmCb) confirmCb.checked = false;
       syncSellerVerificationPreview();
     }
 
@@ -2185,10 +2184,7 @@
         }
       }
       const college = setSelectedCollege(rawCollegeVal);
-      const photoLocked = isSellerPhotoLocked();
-      const hasFaceConfirmed = photoLocked
-        ? Boolean(currentUser?.hasHumanFace)
-        : Boolean(sellerProfilePhotoDataUrl && document.getElementById('sprof-face-confirm')?.checked);
+      const hasFaceConfirmed = Boolean(sellerProfilePhotoDataUrl && currentUser?.hasHumanFace);
       const newPassword = document.getElementById('sprof-new-password')?.value || '';
       const confirmPassword = document.getElementById('sprof-confirm-password')?.value || '';
 
@@ -2203,11 +2199,9 @@
       btn.innerText = 'Saving...';
 
       const uidForPhoto = getUserId(currentUser);
-      const resolvedPhoto = photoLocked
-        ? String(currentUser.profilePhoto || '').trim()
-        : (sellerProfilePhotoDataUrl
-            ? await uploadProductPhotoToBucket(sellerProfilePhotoDataUrl, uidForPhoto || 'seller')
-            : '');
+      const resolvedPhoto = sellerProfilePhotoDataUrl
+        ? await uploadProductPhotoToBucket(sellerProfilePhotoDataUrl, uidForPhoto || 'seller')
+        : '';
       sellerProfilePhotoDataUrl = resolvedPhoto;
 
       const updated = {
@@ -2243,7 +2237,7 @@
           };
           sellerProfilePhotoDataUrl = serverPhoto;
           if (data?.photoSaved === false) {
-            alert('Profile saved, but the live photo was too large to persist on the server. Please retry uploading.');
+            alert('Profile saved, but the photo was too large to persist on the server. Please retry uploading.');
           }
         } else {
           const { newPassword: _omitPass, ...safeLocal } = updated;
@@ -3458,6 +3452,7 @@
       validateSellerPasswordLive,
       saveSellerProfile,
       openSellerLiveCamera,
+      handleSellerProfilePhotoSelect,
       clearSellerProfilePhoto,
       syncSellerVerificationPreview,
       openLiveCameraCapture,

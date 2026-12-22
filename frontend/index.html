@@ -1079,21 +1079,25 @@
     <div class="modal-card">
       <button type="button" class="close-btn" aria-label="Close Seller Request Modal" onclick="closeModals()">✕</button>
       <h3 id="seller-req-heading">Become a Campus Seller</h3>
-      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details and capture a live camera photo for verification. Once Admin accepts, you can publish items and manage orders.</p>
+      <p class="muted" style="margin-bottom:10px;">Submit your shop/canteen details. Adding a photo is optional. Once Admin accepts, you can publish items and manage orders.</p>
       <form onsubmit="submitBecomeSeller(event)">
         <input type="text" id="req-shop-name" placeholder="Canteen / Shop Name (e.g. Block B Night Mart)" required />
         <input type="tel" id="req-seller-phone" maxlength="10" placeholder="10-Digit Mobile Number" required />
 
         <div class="photo-upload-box" style="margin-bottom:10px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
             <div>
-              <strong id="req-seller-cam-label">Seller Verification Photo (Live Camera Only)</strong>
-              <span class="muted" style="display:block; font-size:0.74rem;">Saved phone/laptop images are not allowed for seller verification</span>
+              <strong id="req-seller-cam-label">Seller Photo (Optional)</strong>
+              <span class="muted" style="display:block; font-size:0.74rem;">Optional — upload a photo or use camera</span>
             </div>
-            <button type="button" class="btn-outline nav-btn" onclick="openSellerApplyLiveCamera()">📷 Live Camera</button>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="file" id="req-seller-photo-file" accept="image/*" class="hidden" onchange="handleSellerApplyPhotoSelect(event)" />
+              <label for="req-seller-photo-file" class="btn-outline nav-btn" style="cursor:pointer;">Upload</label>
+              <button type="button" class="btn-outline nav-btn" onclick="openSellerApplyLiveCamera()">📷 Camera</button>
+            </div>
           </div>
           <div id="req-seller-preview-wrap" class="dish-preview-wrap hidden" style="margin-top:8px;">
-            <img id="req-seller-preview-img" src="" alt="Seller Verification Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
+            <img id="req-seller-preview-img" src="" alt="Seller Photo Preview" style="width:72px; height:72px; object-fit:cover; border-radius:50%;" />
             <button type="button" class="remove-photo-btn" onclick="clearSellerApplyPhoto()">✕ Remove</button>
           </div>
         </div>
